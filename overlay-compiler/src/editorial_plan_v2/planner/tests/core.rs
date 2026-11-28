@@ -1686,3 +1686,90 @@ fn registry_metadata_overrides_the_id_prefix() {
     );
     assert!(pool.contains(&"date_fade_rise"), "{pool:?}");
 }
+
+/// ED-12: a date the same sentence states next to the entity mention hangs
+/// from the entity card instead of competing for its own window.
+#[test]
+fn a_date_in_the_entity_sentence_becomes_an_attachment() {
+    let mut request = request();
+    request.scenes[0].text = "Tim Cook nasce nel 1955.".to_string();
+    request.scenes[0].annotations = Some(
+        serde_json::from_value(serde_json::json!({
+            "numbers": [
+                {"text": "1955", "type": "DATE", "start_us": 0, "duration_us": 500000}
+            ]
+        }))
+        .expect("annotations"),
+    );
+    request.budgets.as_mut().expect("budgets").max_per_scene = 10;
+    let compiled = compile_plan(&request).expect("plan");
+    assert!(
+        !compiled
+            .plan
+            .items
+            .iter()
+            .any(|item| item.template_id == "TIMELINE_DATE_CARD"),
+        "the date must not keep a standalone window: {:?}",
+        compiled.plan.items
+    );
+    let card = compiled
+        .plan
+        .items
+        .iter()
+        .find(|item| item.kind == "entity_image")
+        .expect("entity image");
+    let attachment = &card.params.as_ref().expect("card params")["attachments"][0];
+    assert_eq!("date", attachment["role"].as_str().unwrap());
+    assert_eq!("1955", attachment["value"].as_str().unwrap());
+    assert_eq!("1955", attachment["evidence"]["text"].as_str().unwrap());
+    assert_eq!(500_000, attachment["evidence"]["duration_us"].as_i64().unwrap());
+    assert_eq!(
+        Some(&1),
+        compiled.plan.intake.dropped_by_reason.get("date_attached"),
+        "the folded card is accounted for: intake={:?}",
+        compiled.plan.intake
+    );
+}
+
+/// ED-12/ED-14: with no entity card in the sentence the date keeps its own
+/// window and nothing is attached, so no value is ever shown twice.
+#[test]
+fn a_date_outside_the_entity_sentence_stays_a_standalone_card() {
+    let mut request = request();
+    request.scenes[0].text =
+        "Tim Cook guida Apple. Il fatturato cresce nel 2011.".to_string();
+    request.scenes[0].annotations = Some(
+        serde_json::from_value(serde_json::json!({
+            "numbers": [
+                {"text": "2011", "type": "DATE", "start_us": 0, "duration_us": 500000}
+            ]
+        }))
+        .expect("annotations"),
+    );
+    request.budgets.as_mut().expect("budgets").max_per_scene = 10;
+    let compiled = compile_plan(&request).expect("plan");
+    assert!(
+        compiled
+            .plan
+            .items
+            .iter()
+            .any(|item| item.template_id == "TIMELINE_DATE_CARD"),
+        "a date with no co-sentenced card is the only copy: {:?}",
+        compiled.plan.items
+    );
+    let card = compiled
+        .plan
+        .items
+        .iter()
+        .find(|item| item.kind == "entity_image")
+        .expect("entity image");
+    assert!(
+        card.params.as_ref().and_then(|params| params.get("attachments")).is_none(),
+        "a date from another sentence is never attached: {:?}",
+        card.params
+    );
+    assert_eq!(
+        None,
+        compiled.plan.intake.dropped_by_reason.get("date_attached")
+    );
+}

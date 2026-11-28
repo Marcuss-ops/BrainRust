@@ -353,6 +353,39 @@
       "requested": 8,
       "materialized": 3,
       "dropped": 0
-    }
+    },
+    "editorial_compositions": [
+      {
+        "composition_id": "chain-fixture:s1:micro-summary",
+        "members": [
+          {
+            "duration_us": 2700000,
+            "kind": "summary",
+            "member_id": "s1-micro-summary",
+            "points": [
+              {
+                "duration_us": 1200000,
+                "start_us": 500000,
+                "text": "Nike corre al museo"
+              },
+              {
+                "duration_us": 1200000,
+                "start_us": 2000000,
+                "text": "Il museo apre domani"
+              }
+            ],
+            "reveal": "progressive",
+            "start_us": 500000,
+            "z": 1
+          }
+        ],
+        "scene_id": "s1",
+        "schema_version": "editorial_composition.v1",
+        "window": {
+          "duration_us": 7000000,
+          "start_us": 0
+        }
+      }
+    ]
   }
 }

@@ -126,6 +126,7 @@ mod tests {
 
     fn request() -> EditorialPlanV2Request {
         EditorialPlanV2Request {
+            motion_capabilities: None,
             operation: "compile_editorial_plan".to_string(),
             schema_version: EDITORIAL_PLAN_V2_SCHEMA_VERSION.to_string(),
             plan: plan(),

@@ -190,7 +190,9 @@ pub(super) fn role(item: &PlanItemV2) -> &str {
 fn category_for(item: &PlanItemV2) -> &'static str {
     match item.kind.as_str() {
         "text_phrase" => match role(item) {
-            "scene_title" => "titles",
+            // An authored chapter title is a title card: it opens the chapter
+            // and shares the titles toggle, never the phrase budget.
+            "scene_title" | "chapter_title" => "titles",
             "scene_bullet" | "chapter_bullet" => "bullets",
             _ => "phrases",
         },

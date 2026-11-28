@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use super::*;
 
+use crate::editorial_composition::Catalog;
 use crate::editorial_plan_v2::is_chain_kind;
 
 /// Default handoff between two chain segments. It is a real gap in the plan:
@@ -42,6 +43,10 @@ pub(super) fn coalesce_chained_overlays(
     else {
         return items;
     };
+    // Chain admission is a declared capability (ED-08). The producer ships the
+    // catalog in every request; without it the legacy id-prefix rule below is
+    // the only fallback, so an older producer keeps its exact behaviour.
+    let capabilities = request.motion_capabilities.as_ref();
     // `chain_camera` is the run-level choreography knob: 0 (default) keeps the
     // legacy per-segment fly-under handoff; 1..4 select the four certified
     // camera-pan directions. Only image chains consume it.
@@ -86,6 +91,7 @@ pub(super) fn coalesce_chained_overlays(
             0,
             &request.canvas.image_motions,
             &creative_seed(request),
+            capabilities,
         ));
         out.sort_by(|left, right| {
             left.window_us()
@@ -105,6 +111,7 @@ pub(super) fn coalesce_chained_overlays(
             0,
             &request.canvas.image_motions,
             &creative_seed(request),
+            capabilities,
         ),
         chain_camera,
     )
@@ -197,7 +204,7 @@ pub(super) fn resolve_chain_overlaps(items: Vec<PlanItemV2>) -> Vec<PlanItemV2> 
 const DATE_CARD_READABLE_FLOOR_US: i64 = 2_000_000;
 const DATE_CARD_CHAIN_SHIFT_LIMIT_US: i64 = 250_000;
 
-fn is_timeline_date_card(item: &PlanItemV2) -> bool {
+pub(super) fn is_timeline_date_card(item: &PlanItemV2) -> bool {
     item.kind == "number" && item.template_id.trim() == "TIMELINE_DATE_CARD"
 }
 
@@ -360,6 +367,7 @@ fn coalesce_chain_subset(
     chain_index_start: u64,
     image_motions: &[String],
     seed: &str,
+    capabilities: Option<&Catalog>,
 ) -> Vec<PlanItemV2> {
     let mut sorted = items;
     sorted.sort_by(|left, right| {
@@ -372,7 +380,7 @@ fn coalesce_chain_subset(
     let mut index = 0;
     let mut chain_index = chain_index_start;
     while index < sorted.len() {
-        if !chainable(&sorted[index]) {
+        if !chainable(&sorted[index], capabilities) {
             out.push(sorted[index].clone());
             index += 1;
             continue;
@@ -383,7 +391,7 @@ fn coalesce_chain_subset(
         let mut next = index + 1;
         while next < sorted.len() && (max_segments == 0 || group.len() < max_segments) {
             let candidate = &sorted[next];
-            if !chainable(candidate) || candidate.scene_id != scene_id {
+            if !chainable(candidate, capabilities) || candidate.scene_id != scene_id {
                 break;
             }
             let gap = candidate.window_us().0.saturating_sub(group_end);
@@ -431,7 +439,7 @@ fn coalesce_chain_subset(
 /// and LOD assets, so it must keep its standalone window. The wire contract
 /// still accepts an explicitly authored `map_chain`; this compiler never
 /// produces one.
-fn chainable(item: &PlanItemV2) -> bool {
+fn chainable(item: &PlanItemV2, capabilities: Option<&Catalog>) -> bool {
     if item.params.as_ref().is_some_and(|params| {
         params.get("chart_card") == Some(&Value::Bool(true))
             || params.get("chart_bar") == Some(&Value::Bool(true))
@@ -459,8 +467,17 @@ fn chainable(item: &PlanItemV2) -> bool {
     if item.sound_effect.is_some() || item.window_us().1 <= item.window_us().0 {
         return false;
     }
-    if family == "text" && item.motion_id.starts_with("short_phrase_") {
-        return false;
+    if family == "text" {
+        // A declared capability always wins: a `short_phrase_*` motion that the
+        // catalog certifies for a shared canvas is admitted, and a motion it
+        // refuses stays standalone whatever its id looks like (ED-08). The
+        // prefix survives only for ids the catalog does not declare.
+        if let Some(motion) = capabilities.and_then(|catalog| catalog.lookup(&item.motion_id)) {
+            return motion.supports_chain && motion.supports_shared_canvas;
+        }
+        if item.motion_id.starts_with("short_phrase_") {
+            return false;
+        }
     }
     true
 }

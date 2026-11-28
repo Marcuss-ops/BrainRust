@@ -22,12 +22,22 @@ pub(crate) fn append_editorial(
     let chapter = phrases
         .iter()
         .find(|phrase| phrase.presentation_role == "chapter_bullet");
+    // The authored chapter title opens the chapter. It is editorial
+    // authorship, so it is a card of its own even when it is a two-word
+    // title: the short-phrase word floor does not apply to it.
+    let chapter_title = phrases
+        .iter()
+        .find(|phrase| phrase.presentation_role == crate::CHAPTER_TITLE_ROLE);
     let mut selected = Vec::new();
     selected.extend(title);
     selected.extend(bullets);
     selected.extend(chapter);
+    selected.extend(chapter_title);
     for (ordinal, phrase) in selected.into_iter().enumerate() {
-        if !scene.short_phrase_overlay && word_count(&phrase.text) < 3 {
+        if phrase.presentation_role != crate::CHAPTER_TITLE_ROLE
+            && !scene.short_phrase_overlay
+            && word_count(&phrase.text) < 3
+        {
             // Go filters every phrase lane through `phrasesAtLeastThreeWords`
             // after the editorial projection. A two-word title is not a
             // renderable block overlay unless the scene explicitly owns the
@@ -59,6 +69,16 @@ pub(crate) fn append_editorial(
         }));
         items.push(item);
     }
+}
+
+/// True for the candidates the chapter lane owns. A `chapter_only` scene keeps
+/// only these; every other lane is suppressed there.
+pub(crate) fn is_chapter_item(item: &PlanItemV2) -> bool {
+    item.params
+        .as_ref()
+        .and_then(|params| params.get("editorial_role"))
+        .and_then(Value::as_str)
+        .is_some_and(|role| matches!(role, "chapter_title" | "chapter_bullet"))
 }
 
 pub(crate) fn append_annotations(

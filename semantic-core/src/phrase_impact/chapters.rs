@@ -280,7 +280,11 @@ pub(super) fn build_chapters(
 ) -> Vec<Chapter> {
     let min_sentences = options.min_sentences.max(1);
     let max_sentences = options.max_sentences.max(min_sentences);
-    if ranked.is_empty() {
+    // The producer can switch the chapter layer off for a run. The contract
+    // already rejects a mode/titles disagreement, so this only decides whether
+    // the segmentation runs at all.
+    let overlay = options.overlay.as_ref();
+    if overlay.is_some_and(|overlay| !overlay.chapters_enabled()) || ranked.is_empty() {
         return Vec::new();
     }
 
@@ -378,6 +382,10 @@ pub(super) fn build_chapters(
             continue;
         }
         let mut scene_ids = Vec::new();
+        // A scene can straddle a chapter boundary, so the scene ids used for
+        // topic coverage include every overlapping scene while the authored
+        // title may only belong to the chapter that opens on it.
+        let mut opening_scenes: Vec<usize> = Vec::new();
         for (scene_pos, &(scene_begin, scene_id)) in scene_starts.iter().enumerate() {
             let scene_end = scene_starts
                 .get(scene_pos + 1)
@@ -385,13 +393,23 @@ pub(super) fn build_chapters(
                 .unwrap_or(ranked.len());
             let overlap = end.min(scene_end).saturating_sub(begin.max(scene_begin));
             scene_ids.extend(std::iter::repeat_n(scene_id, overlap));
+            if scene_begin >= begin && scene_begin < end {
+                opening_scenes.push(scene_id);
+            }
         }
         let text = ranked[begin..end]
             .iter()
             .map(|s| s.text.as_str())
             .collect::<Vec<_>>()
             .join(" ");
-        let (title, title_source) = chapter_title(&text, topics, &scene_ids, stopwords);
+        // An authored title is editorial authorship, not a transcript quote:
+        // it is exempt from verbatim grounding and therefore wins over the
+        // extractive candidate for the chapter that opens on its scene.
+        let (title, title_source) =
+            match overlay.and_then(|overlay| overlay.authored_title(&opening_scenes)) {
+                Some(authored) => (authored.to_string(), "authored".to_string()),
+                None => chapter_title(&text, topics, &scene_ids, stopwords),
+            };
         let mut candidates: Vec<usize> = (begin..end).collect();
         candidates.sort_by(|&a, &b| {
             ranked[b]
@@ -489,6 +507,7 @@ pub(super) fn build_chapters(
             start_ms,
             end_ms,
             bullets,
+            opening_scene_id: None,
         });
     }
     chapters

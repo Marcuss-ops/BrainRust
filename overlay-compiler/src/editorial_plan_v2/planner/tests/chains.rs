@@ -837,3 +837,179 @@ fn chain_text_split_and_scene_clamp_stay_chronological() {
         .sum();
     assert_eq!(12_000_000, total, "split and clamp must conserve the window");
 }
+
+/// Builds the request with the declared capability catalog the producer now
+/// ships in every call (ED-08).
+fn chain_request_with_capabilities(
+    counts: &[(&str, i64)],
+    motions: serde_json::Value,
+) -> EditorialPlanV2Request {
+    let mut request = chain_request(counts);
+    request.motion_capabilities = Some(
+        crate::editorial_composition::Catalog::from_value(&serde_json::json!({
+            "schema_version": "motion_capabilities.v1",
+            "motions": motions,
+        }))
+        .expect("declared capabilities"),
+    );
+    request
+}
+
+#[test]
+fn declared_capability_admits_a_short_phrase_into_a_chain() {
+    let capabilities = serde_json::json!([
+        {
+            "motion_id": "short_phrase_editorial_focus_resolve",
+            "target": "phrase",
+            "supports_chain": true,
+            "supports_shared_canvas": true
+        }
+    ]);
+    let items = vec![
+        chain_phrase(
+            "a",
+            "alpha",
+            0,
+            2_500_000,
+            "short_phrase_editorial_focus_resolve",
+        ),
+        chain_phrase(
+            "b",
+            "beta",
+            2_700_000,
+            2_500_000,
+            "short_phrase_editorial_focus_resolve",
+        ),
+    ];
+    let fused = super::coalesce_chained_overlays(
+        items,
+        &chain_request_with_capabilities(&[("chain_enabled", 1)], capabilities),
+        &chain_ends(10_000_000),
+    );
+    assert_eq!(1, fused.len());
+    assert_eq!("phrase_chain", fused[0].kind);
+}
+
+#[test]
+fn declared_capability_refuses_a_motion_without_the_short_phrase_prefix() {
+    let capabilities = serde_json::json!([
+        {
+            "motion_id": "phrase_motion",
+            "target": "phrase",
+            "supports_chain": false,
+            "supports_shared_canvas": false
+        }
+    ]);
+    let items = vec![
+        chain_phrase("a", "alpha", 0, 2_500_000, "phrase_motion"),
+        chain_phrase("b", "beta", 2_700_000, 2_500_000, "phrase_motion"),
+    ];
+    let fused = super::coalesce_chained_overlays(
+        items,
+        &chain_request_with_capabilities(&[("chain_enabled", 1)], capabilities),
+        &chain_ends(10_000_000),
+    );
+    assert_eq!(2, fused.len());
+    assert!(fused.iter().all(|item| item.kind == "text_phrase"));
+}
+
+#[test]
+fn undeclared_short_phrase_still_uses_the_legacy_prefix_rule() {
+    // The catalog declares one motion and stays silent about `short_phrase_burst`:
+    // the prefix fallback keeps it standalone, exactly as before ED-08.
+    let capabilities = serde_json::json!([
+        {
+            "motion_id": "short_phrase_editorial_focus_resolve",
+            "target": "phrase",
+            "supports_chain": true,
+            "supports_shared_canvas": true
+        }
+    ]);
+    let items = vec![
+        chain_phrase("a", "alpha", 0, 2_500_000, "short_phrase_burst"),
+        chain_phrase("b", "beta", 2_700_000, 2_500_000, "short_phrase_burst"),
+    ];
+    let fused = super::coalesce_chained_overlays(
+        items,
+        &chain_request_with_capabilities(&[("chain_enabled", 1)], capabilities),
+        &chain_ends(10_000_000),
+    );
+    assert_eq!(2, fused.len());
+}
+
+#[test]
+fn the_declared_catalog_survives_the_request_wire() {
+    let capabilities = serde_json::json!([
+        {
+            "motion_id": "short_phrase_editorial_focus_resolve",
+            "target": "phrase",
+            "supports_chain": true,
+            "supports_shared_canvas": true
+        },
+        {
+            "motion_id": "short_phrase_burst",
+            "target": "phrase",
+            "supports_chain": false,
+            "supports_shared_canvas": false
+        }
+    ]);
+    let request = chain_request_with_capabilities(&[("chain_enabled", 1)], capabilities);
+    let encoded = serde_json::to_value(&request).expect("encode request");
+    assert!(encoded["motion_capabilities"]["motions"].is_array());
+    let decoded: EditorialPlanV2Request =
+        serde_json::from_value(encoded).expect("decode request");
+    let catalog = decoded.motion_capabilities.expect("catalog survives the wire");
+    assert_eq!(2, catalog.len());
+    assert!(catalog.chain_capable("short_phrase_editorial_focus_resolve"));
+    assert!(!catalog.chain_capable("short_phrase_burst"));
+}
+
+/// ED-12/ED-14: once the date hangs from the entity card it must survive the
+/// chain as one attachment, never as a second standalone card. Both cards fuse
+/// into one `image_chain`, so the assertion also proves the segment carries the
+/// attachment through `fuse_chain` and that a duplicate date candidate is
+/// folded into the same value instead of rendering twice.
+#[test]
+fn a_date_attached_to_a_chained_entity_card_is_never_replayed_standalone() {
+    let mut request = chain_request(&[("chain_enabled", 1)]);
+    request.scenes[0].text = "Tim Cook nasce nel 1955.".to_string();
+    request.scenes[0].annotations = Some(
+        serde_json::from_value(serde_json::json!({
+            "numbers": [
+                {"text": "1955", "type": "DATE", "start_us": 0, "duration_us": 500000}
+            ]
+        }))
+        .expect("annotations"),
+    );
+    let mut first = chain_entity_image("tim", "Tim Cook", 0, 2_000_000);
+    first.entity_id = "person-tim".to_string();
+    let second = chain_entity_image("grace", "Grace Hopper", 2_400_000, 2_000_000);
+    let mut date = overlay_item("date-1955", "number", "TIMELINE_DATE_CARD", 0, 2_000_000);
+    date.text = "1955".to_string();
+    let mut duplicate = date.clone();
+    duplicate.id = "date-1955-copy".to_string();
+
+    let mut items = vec![date, duplicate, first, second];
+    let attached = attach_dates_to_entities(&mut items, &request, &mut Vec::new());
+    assert_eq!(2, attached, "both date cards fold into one attachment");
+
+    let fused = super::coalesce_chained_overlays(items, &request, &chain_ends(20_000_000));
+    assert_eq!(1, fused.len(), "the two cards fuse, the date adds no item");
+    assert_eq!("image_chain", fused[0].kind);
+    let segments = fused[0].params.as_ref().unwrap()["chain_segments"]
+        .as_array()
+        .unwrap();
+    assert_eq!(2, segments.len());
+    let attachments = segments[0]["params"]["attachments"]
+        .as_array()
+        .expect("the segment keeps its date attachment");
+    assert_eq!(1, attachments.len(), "one value, one attachment: {attachments:?}");
+    assert_eq!("date", attachments[0]["role"].as_str().unwrap());
+    assert_eq!("1955", attachments[0]["value"].as_str().unwrap());
+    assert!(
+        !fused
+            .iter()
+            .any(|item| item.template_id == "TIMELINE_DATE_CARD"),
+        "the chain must not replay the attached date as a standalone card: {fused:?}"
+    );
+}

@@ -5,6 +5,7 @@
 mod bullets;
 mod chapters_behavior;
 mod chapters_core;
+mod chapters_overlay;
 mod common;
 mod corpus_metrics;
 mod intro_agenda;

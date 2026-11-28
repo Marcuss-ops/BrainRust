@@ -10,6 +10,7 @@ use super::super::response::{PlanDecisionV2, PlanItemV2};
 
 pub(super) const STAGE_CANDIDATES: &str = "candidates";
 pub(super) const STAGE_ADMISSION: &str = "admission";
+pub(super) const STAGE_DEDUP: &str = "dedup";
 pub(super) const STAGE_OVERLAP: &str = "overlap";
 pub(super) const STAGE_CLIP: &str = "clip";
 pub(super) const OUTCOME_DROPPED: &str = "dropped";
@@ -37,6 +38,13 @@ pub(super) const REASON_CLIPPED_OUT: &str = "CLIPPED_OUT";
 pub(super) const REASON_OCCLUDED_BY_ENTITY_CARD: &str = "OCCLUDED_BY_ENTITY_CARD";
 /// A phrase duplicates a named entity or organization card in the same window.
 pub(super) const REASON_DUPLICATE_NAMED_PHRASE: &str = "DUPLICATE_NAMED_PHRASE";
+/// The producer declared the scene `chapter_only`: it admits the chapter and
+/// nothing else, so every other candidate in it was dropped before admission.
+pub(super) const STAGE_CHAPTER_ONLY: &str = "chapter_only";
+pub(super) const REASON_CHAPTER_ONLY_SCENE: &str = "CHAPTER_ONLY_SCENE";
+/// The date card was folded into the entity card the same sentence names:
+/// the value is attached to that card, so the standalone window is redundant.
+pub(super) const REASON_DATE_ATTACHED: &str = "DATE_ATTACHED";
 /// The candidate carried no certified word-timing anchor, so the gap pass may
 /// not promote it into an uncovered interval: it would place copy at a guessed
 /// instant. The phrase lane reports this as `unanchored_in_transcript`.

@@ -386,6 +386,7 @@ mod tests {
 
     fn request(group_nearby: bool, cap: i64) -> EditorialPlanV2Request {
         EditorialPlanV2Request {
+            motion_capabilities: None,
             operation: String::new(),
             schema_version: "editorial_plan.v2".to_string(),
             plan: PlanIdentityV2 {

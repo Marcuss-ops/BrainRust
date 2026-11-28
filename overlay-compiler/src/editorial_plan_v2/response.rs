@@ -82,6 +82,11 @@ pub struct FinalPlanV2 {
     /// shortfall warning used to lack (AUGRENDER-05).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase_shortfall: Option<PhraseShortfallV2>,
+    /// Planner-selected local editorial compositions. These are typed,
+    /// transcript-grounded sidecars; the legacy item list remains unchanged
+    /// until the renderer adopts the shared composition contract.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub editorial_compositions: Vec<serde_json::Value>,
 }
 
 /// Uniform-coverage measurement of the sealed plan.
@@ -431,7 +436,8 @@ impl EditorialPlanV2Compiled {
                 ));
             }
         }
-        self.plan.validate_against_scenes(&request.scenes)
+        self.plan.validate_against_scenes(&request.scenes)?;
+        self.plan.validate_editorial_compositions(request)
     }
 }
 
@@ -562,6 +568,98 @@ impl FinalPlanV2 {
         Ok(())
     }
 
+    fn validate_editorial_compositions(
+        &self,
+        request: &EditorialPlanV2Request,
+    ) -> Result<(), EditorialPlanError> {
+        let catalog = match &request.motion_capabilities {
+            Some(catalog) => catalog.clone(),
+            None => crate::editorial_composition::Catalog::from_value(&serde_json::json!({
+                "schema_version": crate::editorial_composition::CAPABILITIES_SCHEMA_VERSION,
+                "catalog_revision": "editorial-plan-validation",
+                "motions": [],
+            }))
+            .map_err(|error| {
+                EditorialPlanError::invalid("plan.editorial_compositions", error.to_string())
+            })?,
+        };
+        let scenes: BTreeMap<&str, &SceneV2> = request
+            .scenes
+            .iter()
+            .map(|scene| (scene.id.as_str(), scene))
+            .collect();
+        let mut composition_ids = BTreeSet::<String>::new();
+        let mut summary_scenes = BTreeSet::<String>::new();
+        for (index, value) in self.editorial_compositions.iter().enumerate() {
+            let path = format!("plan.editorial_compositions[{index}]");
+            let raw = serde_json::to_vec(value)
+                .map_err(|error| EditorialPlanError::invalid(&path, error.to_string()))?;
+            let composition = crate::editorial_composition::decode(&raw)
+                .map_err(|error| EditorialPlanError::invalid(&path, error.to_string()))?;
+            composition
+                .validate(&catalog)
+                .map_err(|error| EditorialPlanError::invalid(&path, error.to_string()))?;
+            if !composition_ids.insert(composition.composition_id.clone()) {
+                return Err(EditorialPlanError::invalid(
+                    &path,
+                    "duplicate composition id",
+                ));
+            }
+            if composition.members.len() != 1 {
+                return Err(EditorialPlanError::invalid(
+                    &path,
+                    "a planner micro-summary composition must contain exactly one summary member",
+                ));
+            }
+            let crate::editorial_composition::Member::Summary(summary) = &composition.members[0]
+            else {
+                return Err(EditorialPlanError::invalid(
+                    &path,
+                    "expected a summary member",
+                ));
+            };
+            if !summary_scenes.insert(composition.scene_id.clone()) {
+                return Err(EditorialPlanError::invalid(
+                    &path,
+                    "at most one local micro-summary is allowed per scene",
+                ));
+            }
+            let Some(scene) = scenes.get(composition.scene_id.as_str()) else {
+                return Err(EditorialPlanError::invalid(
+                    &path,
+                    format!("unknown scene {:?}", composition.scene_id),
+                ));
+            };
+            if composition.window.start_us != scene.timeline_start_us
+                || composition.window.duration_us != scene.duration_us
+            {
+                return Err(EditorialPlanError::invalid(
+                    &path,
+                    "composition window must match its certified scene window",
+                ));
+            }
+            let Some(annotations) = &scene.annotations else {
+                return Err(EditorialPlanError::invalid(
+                    &path,
+                    "summary has no source annotations for grounding",
+                ));
+            };
+            for (point_index, point) in summary.points.iter().enumerate() {
+                if !annotations.phrases.iter().any(|phrase| {
+                    phrase.text == point.text
+                        && phrase.start_us == point.start_us
+                        && phrase.duration_us == point.duration_us
+                }) {
+                    return Err(EditorialPlanError::invalid(
+                        format!("{path}.members[0].points[{point_index}]"),
+                        "summary point is not an exact grounded phrase candidate",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Validates every item against the scene that owns it. A map is allowed to
     /// outlive its scene: the planner extends it to the certified camera beat
     /// and only the plan end bounds that presentation window (a map may start
@@ -659,7 +757,7 @@ impl EditorialPlanV2Response {
                 }
                 if !matches!(
                     phrase.presentation_role.as_str(),
-                    "scene_title" | "scene_bullet" | "chapter_bullet"
+                    "scene_title" | "scene_bullet" | "chapter_bullet" | "chapter_title"
                 ) {
                     return Err(EditorialPlanError::invalid(
                         format!("response.scene_phrases.{scene_id}"),

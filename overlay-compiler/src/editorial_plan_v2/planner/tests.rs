@@ -1,8 +1,8 @@
 // Unit tests for the editorial-plan v2 planner.
 use super::{
-    assign_long_phrase_motions, assign_short_phrase_motions, clip_items_to_scene_bounds,
-    compile_plan, date_motion_pool, resolve_chain_overlaps, seeded_index_in,
-    EditorialPlanV2Request, PlanItemV2,
+    assign_long_phrase_motions, assign_short_phrase_motions, attach_dates_to_entities,
+    clip_items_to_scene_bounds, compile_plan, date_motion_pool, resolve_chain_overlaps,
+    seeded_index_in, EditorialPlanV2Request, PlanItemV2,
 };
 
 /// Certified-pool fixture for the planner tests. Production sends the whole
@@ -272,3 +272,4 @@ include!("tests/entity_image_priority.rs");
 include!("tests/phrases.rs");
 include!("tests/gap_pacing.rs");
 include!("tests/chains.rs");
+include!("tests/chapter_overlay.rs");

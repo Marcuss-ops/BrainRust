@@ -449,7 +449,38 @@ impl ChapterManifestV2 {
                 expected: CHAPTER_MANIFEST_SCHEMA_VERSION.to_string(),
             });
         }
+        if !matches!(
+            self.mode.trim(),
+            "" | "off" | "auto" | "explicit" | "chapter_only"
+        ) {
+            return Err(EditorialPlanError::invalid(
+                "chapters.mode",
+                format!("unsupported chapter mode {:?}", self.mode),
+            ));
+        }
+        if self.duration_ms < 0 {
+            return Err(EditorialPlanError::invalid(
+                "chapters.duration_ms",
+                "duration must not be negative",
+            ));
+        }
+        if self
+            .chapter_only_scene_ids
+            .iter()
+            .any(|scene_id| scene_id.trim().is_empty())
+        {
+            return Err(EditorialPlanError::invalid(
+                "chapters.chapter_only_scene_ids",
+                "chapter-only scenes must name a scene",
+            ));
+        }
         for chapter in &self.chapters {
+            if chapter.title_source.trim() == "authored" && chapter.title.trim().is_empty() {
+                return Err(EditorialPlanError::invalid(
+                    "chapters.title",
+                    "an authored chapter requires its title",
+                ));
+            }
             for bullet in &chapter.bullets {
                 if bullet.text.trim().is_empty() {
                     return Err(EditorialPlanError::invalid(

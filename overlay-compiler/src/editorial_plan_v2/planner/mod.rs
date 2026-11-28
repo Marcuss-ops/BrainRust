@@ -29,18 +29,21 @@ use super::response::{
 use super::EDITORIAL_PLAN_V2_SCHEMA_VERSION;
 
 mod admission;
+mod attachments;
 mod candidates;
 mod coalesce;
 mod decisions;
 mod gap_pacing;
 mod map_groups;
 mod media;
+mod micro_summary;
 mod motion_bag;
 mod presentation;
 mod selection_origin;
 mod visual_recipes;
 
 use admission::*;
+use attachments::*;
 use candidates::*;
 use coalesce::*;
 use decisions::*;
@@ -145,6 +148,19 @@ pub fn compile_plan_owned(
         }
         editorial.covered_scenes = chapters.covered_scenes;
     }
+    // An authored chapter title opens the chapter with its own card. It is
+    // editorial authorship, so it is placed at the chapter's opening scene for
+    // the declared beat instead of being located in the spoken timing; the
+    // extracted scene title of that scene yields to it (one title per scene).
+    if request.chapters.is_some() {
+        let titles = crate::project_chapter_titles(request);
+        for (scene_id, phrases) in &titles.scene_phrases {
+            let entry = editorial.scene_phrases.entry(scene_id.clone()).or_default();
+            // One title per scene: the authored chapter title owns it.
+            entry.retain(|phrase| phrase.presentation_role != "scene_title");
+            entry.extend(phrases.iter().cloned());
+        }
+    }
     let mut decisions = Vec::new();
     let mut candidates = build_base_candidates(request, &editorial)?;
     trim_maps(request, &mut candidates);
@@ -157,6 +173,28 @@ pub fn compile_plan_owned(
     // image/map > still > text > number), so append order no longer decides
     // which lane loses a full ceiling.
     candidates.extend(build_entity_card_candidates(request, &mut decisions)?);
+    // `chapter_only` is a producer declaration, not a budget: the scene admits
+    // the chapter and nothing else, so every other lane is removed here, before
+    // admission, and cannot be re-admitted by a later pass.
+    if let Some(chapters) = request.chapters.as_ref() {
+        let only = chapters.chapter_only_scenes();
+        if !only.is_empty() {
+            let mut kept = Vec::with_capacity(candidates.len());
+            for item in candidates {
+                if only.contains(item.scene_id.as_str()) && !is_chapter_item(&item) {
+                    push_decision(
+                        &mut decisions,
+                        STAGE_CHAPTER_ONLY,
+                        REASON_CHAPTER_ONLY_SCENE,
+                        &item,
+                    );
+                    continue;
+                }
+                kept.push(item);
+            }
+            candidates = kept;
+        }
+    }
     let intake = new_intake(&validated, &candidates);
     let (mut items, mut intake, rejected) = admit(&validated, candidates, intake, &mut decisions);
     // Selection origin (ANIMRAND-16): anything that arrived with an entrance
@@ -193,6 +231,19 @@ pub fn compile_plan_owned(
         &mut intake,
         "occluded_by_entity_card",
         before_occlusion,
+        items.len(),
+    );
+    // A date spoken in the same sentence as an entity mention is a property of
+    // that card, not a second window: it hangs from the admitted card and its
+    // standalone `TIMELINE_DATE_CARD` leaves the plan. Running after admission
+    // keeps the date when the card lost its budget, and after the numeric
+    // dedup keeps the card free to shadow a duplicate phrase first.
+    let before_date_attachments = items.len();
+    attach_dates_to_entities(&mut items, request, &mut decisions);
+    record_drops(
+        &mut intake,
+        "date_attached",
+        before_date_attachments,
         items.len(),
     );
     // Gap-aware pacing (ITCLOSE-05): primary admission is score-ordered, so
@@ -564,6 +615,7 @@ fn seal(
         output_profile_id: seal.output_profile_id.clone(),
         coverage: Some(coverage),
         phrase_shortfall: Some(phrase_shortfall),
+        editorial_compositions: micro_summary::build_local_micro_summaries(request),
     }
 }
 

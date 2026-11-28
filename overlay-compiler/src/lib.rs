@@ -13,6 +13,9 @@ use serde_json::Value;
 use semantic_core::entity_capabilities::EntityKind;
 
 mod chapter_bullet;
+/// Contract-only editorial composition envelope; nothing in the compile path
+/// calls it yet. See `docs/tickets/editorial-composition-2026-11-28`.
+pub mod editorial_composition;
 mod editorial_plan_v2;
 mod numeric;
 pub use chapter_bullet::*;

@@ -62,6 +62,12 @@ pub struct EditorialPlanV2Request {
     /// and overlap resolver authority; it is not recomputed in Rust.
     #[serde(default)]
     pub scene_windows: BTreeMap<String, [i64; 2]>,
+    /// Declared motion capabilities (`motion_capabilities.v1`). When present,
+    /// automatic chain admission reads `supports_chain` instead of the
+    /// `short_phrase_` id prefix (ED-08). When absent the planner keeps the
+    /// legacy prefix rule, so an older producer is unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_capabilities: Option<crate::editorial_composition::Catalog>,
 }
 
 /// Immutable identity of one compiled plan. Motion entropy is derived from
@@ -625,19 +631,61 @@ pub struct EditorialBulletV2 {
     pub text: String,
 }
 
-/// The chapter manifest is an extractive projection of the same transcript.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// The chapter manifest is an extractive projection of the same transcript,
+/// plus the chapter policy the worker applied to it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ChapterManifestV2 {
     pub schema_version: String,
     #[serde(default)]
     pub chapters: Vec<ChapterV2>,
+    /// off, auto, explicit or chapter_only. Empty keeps the historical
+    /// automatic extraction.
+    #[serde(default)]
+    pub mode: String,
+    /// The declared chapter style family. It travels with the card so the
+    /// renderer can select the certified family; an unknown family never
+    /// invents a layout here.
+    #[serde(default)]
+    pub style_family: String,
+    /// The fixed readable beat of a chapter card, in milliseconds.
+    #[serde(default)]
+    pub duration_ms: i64,
+    /// Scenes that admit the chapter and nothing else.
+    #[serde(default)]
+    pub chapter_only_scene_ids: Vec<String>,
 }
 
-/// One chapter; only its bullets participate in the overlay projection.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// One chapter. Its bullets participate in the editorial projection; an
+/// authored title opens the chapter with its own card.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ChapterV2 {
     #[serde(default)]
     pub bullets: Vec<ChapterBulletV2>,
+    /// The chapter title. `authored` titles are editorial authorship, not a
+    /// transcript quote, so they are placed at the scene opening instead of
+    /// being located in the spoken timing.
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub title_source: String,
+    #[serde(default)]
+    pub chapter_number: usize,
+    /// The scene the chapter opens on. The authored card is placed there, so a
+    /// card never lands mid-chapter on the first scene that quotes a bullet.
+    #[serde(default)]
+    pub opening_scene_id: String,
+}
+
+impl ChapterManifestV2 {
+    /// The scenes the producer declared chapter-only, as a set for the
+    /// admission boundary.
+    pub fn chapter_only_scenes(&self) -> std::collections::BTreeSet<&str> {
+        self.chapter_only_scene_ids
+            .iter()
+            .map(|scene_id| scene_id.trim())
+            .filter(|scene_id| !scene_id.is_empty())
+            .collect()
+    }
 }
 
 /// One chapter bullet. The text must ground verbatim in the owning body scene.

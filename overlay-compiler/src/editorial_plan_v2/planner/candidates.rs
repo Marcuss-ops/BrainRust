@@ -198,7 +198,7 @@ fn has_editorial_role(item: &PlanItemV2) -> bool {
         .is_some_and(|role| !role.is_empty())
 }
 
-fn normalized_overlay_surface(text: &str) -> String {
+pub(super) fn normalized_overlay_surface(text: &str) -> String {
     text.chars()
         .filter(|ch| ch.is_alphanumeric())
         .flat_map(char::to_lowercase)

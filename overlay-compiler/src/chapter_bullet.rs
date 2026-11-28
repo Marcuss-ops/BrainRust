@@ -21,6 +21,92 @@ use crate::editorial_plan_v2::{
     TimingV2, CHAPTER_MANIFEST_SCHEMA_VERSION, EDITORIAL_PLAN_V2_SCHEMA_VERSION,
 };
 
+/// Wire value of the chapter-opening card role.
+pub const CHAPTER_TITLE_ROLE: &str = "chapter_title";
+/// A chapter card opens the chapter, so it ranks with the editorial title.
+pub const CHAPTER_TITLE_SCORE: f64 = 1.0;
+/// Fixed readable beat when the producer declared no duration.
+pub const CHAPTER_TITLE_WINDOW_US: i64 = 3_500_000;
+/// Only an authored title is placed this way: an extracted one already reaches
+/// the plan as the scene's editorial title.
+pub const CHAPTER_AUTHORED_SOURCE: &str = "authored";
+
+/// Projects the authored chapter cards onto the scenes they open.
+///
+/// A card exists only for a title the producer authored (`title_source ==
+/// "authored"`): that text is editorial authorship, not a transcript quote, so
+/// it is NOT located in the spoken timing. It opens the chapter at the scene
+/// the manifest names, for the declared fixed beat, clamped to the scene window.
+/// Every chapter is placed at most once and only on a body scene.
+pub fn project_chapter_titles(request: &EditorialPlanV2Request) -> EditorialPlanV2Response {
+    let mut response = EditorialPlanV2Response {
+        schema_version: EDITORIAL_PLAN_V2_SCHEMA_VERSION.to_string(),
+        scene_phrases: BTreeMap::new(),
+        covered_scenes: Vec::new(),
+    };
+    if request.schema_version != EDITORIAL_PLAN_V2_SCHEMA_VERSION {
+        return response;
+    }
+    let Some(chapters) = &request.chapters else {
+        return response;
+    };
+    if chapters.schema_version != CHAPTER_MANIFEST_SCHEMA_VERSION {
+        return response;
+    }
+    if !request.source_language.trim().is_empty()
+        && !request
+            .source_language
+            .eq_ignore_ascii_case(&request.language)
+    {
+        return response;
+    }
+    if !chapters.chapters.iter().any(|chapter| {
+        chapter.title_source == CHAPTER_AUTHORED_SOURCE && !chapter.title.trim().is_empty()
+    }) {
+        return response;
+    }
+    let beat_us = if chapters.duration_ms > 0 {
+        chapters.duration_ms.saturating_mul(1000)
+    } else {
+        CHAPTER_TITLE_WINDOW_US
+    };
+    let mut placed = BTreeSet::new();
+    for scene in &request.scenes {
+        if is_fixed_media(&scene.execution_mode) {
+            continue;
+        }
+        let scene_start_us = scene.timeline_start_us;
+        let scene_end_us = scene_start_us.saturating_add(scene.duration_us);
+        let window_us = scene_end_us.saturating_sub(scene_start_us);
+        if window_us <= 0 {
+            continue;
+        }
+        for (index, chapter) in chapters.chapters.iter().enumerate() {
+            if placed.contains(&index)
+                || chapter.title_source != CHAPTER_AUTHORED_SOURCE
+                || chapter.title.trim().is_empty()
+                || chapter.opening_scene_id.trim() != scene.id.as_str()
+            {
+                continue;
+            }
+            response
+                .scene_phrases
+                .entry(scene.id.clone())
+                .or_default()
+                .push(ScenePhraseV2 {
+                    text: chapter.title.trim().to_string(),
+                    start_us: scene_start_us,
+                    duration_us: beat_us.min(window_us),
+                    score: CHAPTER_TITLE_SCORE,
+                    presentation_role: CHAPTER_TITLE_ROLE.to_string(),
+                    candidate: "title".to_string(),
+                });
+            placed.insert(index);
+        }
+    }
+    response
+}
+
 /// Wire value of the chapter-card presentation role.
 pub const CHAPTER_BULLET_ROLE: &str = "chapter_bullet";
 /// Ranks below the editorial title (1.0) and bullet (0.99).
@@ -362,6 +448,7 @@ mod tests {
 
     fn request() -> EditorialPlanV2Request {
         EditorialPlanV2Request {
+            motion_capabilities: None,
             schema_version: EDITORIAL_PLAN_V2_SCHEMA_VERSION.to_string(),
             plan: PlanIdentityV2 {
                 plan_id: "plan".to_string(),
@@ -401,6 +488,7 @@ mod tests {
                             start_sentence: 0,
                             end_sentence: 1,
                         }],
+                        ..ChapterV2::default()
                     },
                     ChapterV2 {
                         bullets: vec![ChapterBulletV2 {
@@ -408,8 +496,10 @@ mod tests {
                             start_sentence: 1,
                             end_sentence: 2,
                         }],
+                        ..ChapterV2::default()
                     },
                 ],
+                ..ChapterManifestV2::default()
             }),
         }
     }

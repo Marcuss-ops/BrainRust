@@ -100,6 +100,11 @@ pub struct ChapterOptions {
     pub evidence_weight: f64,
     pub complexity_penalty: f64,
     pub bullet_count: usize,
+    /// Producer chapter directive (`chapter_overlay` in the generation
+    /// envelope). Absent keeps the historical automatic segmentation, which
+    /// is exactly `mode=auto` with transcript grounding.
+    #[serde(default, rename = "chapter_overlay")]
+    pub overlay: Option<ChapterOverlay>,
 }
 
 impl Default for ChapterOptions {
@@ -116,6 +121,103 @@ impl Default for ChapterOptions {
             evidence_weight: 1.0,
             complexity_penalty: 1.0,
             bullet_count: 3,
+            overlay: None,
+        }
+    }
+}
+
+/// One chapter policy from the producer payload.
+///
+/// The modes and the grounding rule are the ones the shared contract
+/// (`editorial_composition.v1`, `chapter`) already defines: `auto` is
+/// transcript-grounded, `explicit` and `chapter_only` carry authored titles
+/// that are editorial authorship and therefore exempt from verbatim grounding.
+/// This layer only decides which titles the extractive segmentation must
+/// respect; the planner owns the card itself.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
+pub struct ChapterOverlay {
+    pub mode: String,
+    pub style_family: String,
+    pub duration_ms: u32,
+    pub grounding: String,
+    pub titles: Vec<ChapterOverlayTitle>,
+}
+
+/// One authored chapter title, anchored to the scene that opens the chapter.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct ChapterOverlayTitle {
+    pub scene_id: String,
+    pub title: String,
+    #[serde(default)]
+    pub chapter_number: usize,
+    /// Index of `scene_id` in the request's ordered scene list. It is resolved
+    /// by `run_with_scene_inputs` against the verified scene identities and is
+    /// never read from or written to the wire: a title whose scene is not in
+    /// the request stays unresolved and contributes nothing.
+    #[serde(default, skip_serializing)]
+    pub scene_index: Option<usize>,
+}
+
+/// Chapter overlay modes and grounds, mirroring `editorial_composition.v1`.
+pub const CHAPTER_MODE_OFF: &str = "off";
+pub const CHAPTER_MODE_AUTO: &str = "auto";
+pub const CHAPTER_MODE_EXPLICIT: &str = "explicit";
+pub const CHAPTER_MODE_ONLY: &str = "chapter_only";
+pub const CHAPTER_GROUNDING_AUTHORED: &str = "authored";
+pub const CHAPTER_GROUNDING_TRANSCRIPT: &str = "transcript";
+
+impl ChapterOverlay {
+    /// A chapter layer is emitted for every mode except `off`.
+    pub fn chapters_enabled(&self) -> bool {
+        self.mode != CHAPTER_MODE_OFF
+    }
+
+    /// The authored title of the chapter that covers `scene_indices`, if the
+    /// producer declared one. A chapter is one contiguous sentence span, so a
+    /// title belongs to it when the title's scene opens inside that span.
+    pub fn authored_title(&self, scene_indices: &[usize]) -> Option<&str> {
+        self.titles
+            .iter()
+            .find(|title| {
+                title
+                    .scene_index
+                    .is_some_and(|index| scene_indices.contains(&index))
+                    && !title.title.trim().is_empty()
+            })
+            .map(|title| title.title.trim())
+    }
+
+    /// The fixed readable beat of the chapter card, in microseconds. Zero
+    /// keeps the planner's own default instead of inventing a hold.
+    pub fn duration_us(&self) -> i64 {
+        i64::from(self.duration_ms) * 1000
+    }
+
+    /// Scenes the payload declares as chapter-only. Only an authored-
+    /// grounded chapter names its scenes; transcript grounding picks the
+    /// opening scene itself, so it declares none.
+    pub fn chapter_only_scene_ids(&self) -> Vec<String> {
+        if self.mode != CHAPTER_MODE_ONLY {
+            return Vec::new();
+        }
+        let mut out: Vec<String> = self
+            .titles
+            .iter()
+            .map(|title| title.scene_id.trim().to_string())
+            .filter(|scene_id| !scene_id.is_empty())
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// Resolves every authored title onto the verified scene list. Scene ids
+    /// the request does not contain stay `None`.
+    pub fn resolve_scene_indices(&mut self, scene_ids: &[String]) {
+        for title in self.titles.iter_mut() {
+            let target = title.scene_id.trim();
+            title.scene_index = scene_ids.iter().position(|scene_id| scene_id == target);
         }
     }
 }
@@ -345,6 +447,13 @@ pub struct Chapter {
     pub start_ms: Option<i64>,
     pub end_ms: Option<i64>,
     pub bullets: Vec<ChapterBullet>,
+    /// The scene the chapter opens on, i.e. the scene that holds
+    /// `start_sentence`. The planner places the chapter card there, so the
+    /// card never lands on the first scene that happens to quote a bullet.
+    /// Filled by `run_with_scene_inputs`, which is the only caller that knows
+    /// the verified scene identities.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening_scene_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -361,6 +470,20 @@ pub struct ChapterBullet {
 pub struct ChapterManifest {
     pub schema_version: String,
     pub chapters: Vec<Chapter>,
+    /// The applied chapter mode. Empty means the producer declared none, which
+    /// is the historical automatic segmentation.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mode: String,
+    /// The applied style family. It travels to the planner as the declared
+    /// family; the certified style rendering remains the renderer's work.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub style_family: String,
+    /// The fixed readable beat of the chapter card in milliseconds.
+    #[serde(default)]
+    pub duration_ms: u32,
+    /// Scenes that admit the chapter and nothing else.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chapter_only_scene_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -417,7 +540,17 @@ pub fn run_with_scene_inputs(
         .iter()
         .map(|s| s.topic.clone().unwrap_or_default())
         .collect();
-    let mut doc = run_with_chapter_options(request.clone(), &scenes, &topics, chapter_options)?;
+    // Authored titles name scenes, while the segmentation works on sentence
+    // spans: resolve the identities once against the verified scene order.
+    let mut chapter_options = chapter_options.clone();
+    if let Some(overlay) = chapter_options.overlay.as_mut() {
+        let scene_ids: Vec<String> = inputs
+            .iter()
+            .map(|input| input.scene_id.trim().to_string())
+            .collect();
+        overlay.resolve_scene_indices(&scene_ids);
+    }
+    let mut doc = run_with_chapter_options(request.clone(), &scenes, &topics, &chapter_options)?;
     let segments = split_sentences(&request.transcript, &request.language);
     let mut importance_by_index = vec![0.5; segments.len()];
     for ranked in &doc.ranked {
@@ -439,6 +572,17 @@ pub fn run_with_scene_inputs(
         return Err("incoherent scene identity".into());
     }
     doc.scene_highlights = highlights;
+    // Link every chapter to the scene it opens on. The sentence→scene map is
+    // only known here, where the verified identities are available.
+    let (scene_starts, _) = resolve_scene_context(&request, &scenes, &topics, &segments);
+    for chapter in doc.chapter_manifest.chapters.iter_mut() {
+        chapter.opening_scene_id = scene_starts
+            .iter()
+            .rev()
+            .find(|(start, _)| *start <= chapter.start_sentence)
+            .and_then(|(_, scene_index)| inputs.get(*scene_index))
+            .map(|input| input.scene_id.trim().to_string());
+    }
     Ok(doc)
 }
 
@@ -513,6 +657,7 @@ pub fn run_with_chapter_options(
         &request.language,
     );
     let elapsed_ms = total.elapsed().as_secs_f64() * 1000.0;
+    let overlay = chapter_options.overlay.as_ref();
     Ok(ResultDocument {
         summary,
         bullet_points: bullets,
@@ -522,6 +667,18 @@ pub fn run_with_chapter_options(
         chapter_manifest: ChapterManifest {
             schema_version: "chapter_manifest.v1".into(),
             chapters,
+            mode: overlay
+                .map(|overlay| overlay.mode.trim().to_string())
+                .unwrap_or_default(),
+            style_family: overlay
+                .map(|overlay| overlay.style_family.trim().to_string())
+                .unwrap_or_default(),
+            duration_ms: overlay
+                .map(|overlay| overlay.duration_ms)
+                .unwrap_or_default(),
+            chapter_only_scene_ids: overlay
+                .map(ChapterOverlay::chapter_only_scene_ids)
+                .unwrap_or_default(),
         },
         scene_highlights: Vec::new(),
         intro_agenda,
@@ -608,7 +765,75 @@ fn topic_tokens(text: &str) -> HashSet<String> {
 }
 
 /// Reject chapter weights and sentence bounds outside the documented ranges.
+/// One chapter policy is validated against the same rules the shared contract
+/// applies, so a producer that skipped its own validation still cannot make
+/// the worker invent a title or a grounding.
+fn validate_chapter_overlay(overlay: &ChapterOverlay) -> Result<(), String> {
+    if !overlay.style_family.is_empty()
+        && !matches!(
+            overlay.style_family.trim(),
+            "documentary" | "editorial_minimal"
+        )
+    {
+        return Err(format!(
+            "unsupported chapter style family {:?}",
+            overlay.style_family
+        ));
+    }
+    let mode = overlay.mode.trim();
+    match mode {
+        CHAPTER_MODE_OFF => {
+            if !overlay.titles.is_empty() {
+                return Err("off chapter mode declares titles".into());
+            }
+            return Ok(());
+        }
+        CHAPTER_MODE_AUTO => {
+            if overlay.grounding.trim() != CHAPTER_GROUNDING_TRANSCRIPT {
+                return Err("auto chapter mode requires transcript grounding".into());
+            }
+        }
+        CHAPTER_MODE_EXPLICIT => {
+            if overlay.grounding.trim() != CHAPTER_GROUNDING_AUTHORED {
+                return Err("explicit chapter mode requires authored grounding".into());
+            }
+        }
+        CHAPTER_MODE_ONLY => {
+            if !matches!(
+                overlay.grounding.trim(),
+                CHAPTER_GROUNDING_AUTHORED | CHAPTER_GROUNDING_TRANSCRIPT
+            ) {
+                return Err("chapter_only requires an authored or transcript ground".into());
+            }
+        }
+        other => return Err(format!("unsupported chapter mode {other:?}")),
+    }
+    if overlay.duration_ms == 0 {
+        return Err("chapter duration must be positive".into());
+    }
+    if overlay.grounding.trim() == CHAPTER_GROUNDING_AUTHORED {
+        if overlay.titles.is_empty() {
+            return Err("authored chapter grounding requires titles".into());
+        }
+    } else if !overlay.titles.is_empty() {
+        return Err("transcript grounding picks the chapter titles".into());
+    }
+    let mut numbers = std::collections::HashSet::new();
+    for title in &overlay.titles {
+        if title.scene_id.trim().is_empty() || title.title.trim().is_empty() {
+            return Err("chapter title requires a scene id and a title".into());
+        }
+        if title.chapter_number < 1 || !numbers.insert(title.chapter_number) {
+            return Err("chapter numbers must be unique and positive".into());
+        }
+    }
+    Ok(())
+}
+
 fn validate_chapter_options(chapter_options: &ChapterOptions) -> Result<(), String> {
+    if let Some(overlay) = chapter_options.overlay.as_ref() {
+        validate_chapter_overlay(overlay)?;
+    }
     if chapter_options.min_sentences == 0
         || chapter_options.max_sentences < chapter_options.min_sentences
         || chapter_options.max_sentences > 200
