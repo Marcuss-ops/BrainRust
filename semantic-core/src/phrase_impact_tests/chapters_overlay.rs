@@ -199,3 +199,42 @@ fn an_invalid_chapter_policy_fails_closed() {
         );
     }
 }
+
+#[test]
+fn an_authored_title_opens_the_chapter_at_a_later_scene() {
+    // The automatic minimum keeps this transcript in one chapter that opens on
+    // scene_00; the authored title on scene_01 must still define the boundary,
+    // otherwise the card would land on the wrong scene.
+    let sentences = generated_chapter_sentences(4);
+    let mut inputs = Vec::new();
+    for (index, chunk) in sentences.chunks(2).enumerate() {
+        inputs.push(SceneInput {
+            scene_id: format!("scene_{index:02}"),
+            text: chunk.join(" "),
+            topic: None,
+            start_byte: None,
+            end_byte: None,
+        });
+    }
+    let request = lexical_chapter_request(&sentences);
+    let authored = "Parte seconda: la rinascita";
+    let options = ChapterOptions {
+        overlay: Some(overlay(
+            CHAPTER_MODE_EXPLICIT,
+            CHAPTER_GROUNDING_AUTHORED,
+            vec![authored_title("scene_01", authored, 1)],
+        )),
+        ..chapter_test_options()
+    };
+    let doc = run_with_scene_inputs(request, &inputs, &options).unwrap();
+    assert_eq!(
+        doc.chapter_manifest.chapters.len(),
+        1,
+        "one authored title, one chapter"
+    );
+    let chapter = &doc.chapter_manifest.chapters[0];
+    assert_eq!(chapter.opening_scene_id.as_deref(), Some("scene_01"));
+    assert_eq!(chapter.start_sentence, 2);
+    assert_eq!(chapter.title_source, "authored");
+    assert_eq!(chapter.title, authored);
+}

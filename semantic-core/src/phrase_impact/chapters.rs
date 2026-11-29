@@ -288,6 +288,46 @@ pub(super) fn build_chapters(
         return Vec::new();
     }
 
+    // An authored-grounded chapter layer is defined by the producer's titles:
+    // every title opens its own chapter at the scene it names. The automatic
+    // partition must not move that boundary, or the card would land on a
+    // different scene than the one the producer authored.
+    let mut authored_chapters: Vec<(usize, &str)> = match overlay {
+        Some(overlay)
+            if matches!(
+                overlay.mode.trim(),
+                CHAPTER_MODE_EXPLICIT | CHAPTER_MODE_ONLY
+            ) && overlay.grounding.trim() == CHAPTER_GROUNDING_AUTHORED =>
+        {
+            overlay
+                .titles
+                .iter()
+                .filter(|title| !title.title.trim().is_empty())
+                .filter_map(|title| {
+                    let scene_index = title.scene_index?;
+                    let (start, _) = scene_starts
+                        .iter()
+                        .find(|(_, index)| *index == scene_index)?;
+                    (*start < ranked.len()).then_some((*start, title.title.trim()))
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    authored_chapters.sort_unstable_by_key(|(start, _)| *start);
+    authored_chapters.dedup_by_key(|(start, _)| *start);
+    // A partially resolved layer (unknown scene, duplicate anchor, empty title)
+    // cannot define the chapter structure: fall back to the automatic
+    // partition instead of silently dropping a producer title.
+    let authored_partition = overlay.is_some_and(|overlay| {
+        !overlay.titles.is_empty()
+            && overlay
+                .titles
+                .iter()
+                .all(|title| title.scene_index.is_some() && !title.title.trim().is_empty())
+            && overlay.titles.len() == authored_chapters.len()
+    });
+
     // Dynamic programming maximizes within-chapter pair cohesion plus the
     // evidence at each selected boundary, while charging a profile-level
     // complexity penalty for every additional chapter.
@@ -374,6 +414,13 @@ pub(super) fn build_chapters(
         cursor = begin;
     }
     boundaries.sort_unstable();
+    if authored_partition {
+        // An authored layer replaces the automatic partition: only the
+        // producer's chapters exist, each starting at the scene its title
+        // names, so no sentence before the first title becomes a chapter.
+        boundaries = authored_chapters.iter().map(|(start, _)| *start).collect();
+        boundaries.push(n);
+    }
 
     let mut chapters = Vec::new();
     for pair in boundaries.windows(2) {
@@ -405,11 +452,18 @@ pub(super) fn build_chapters(
         // An authored title is editorial authorship, not a transcript quote:
         // it is exempt from verbatim grounding and therefore wins over the
         // extractive candidate for the chapter that opens on its scene.
-        let (title, title_source) =
+        let (title, title_source) = if authored_partition {
+            authored_chapters
+                .iter()
+                .find(|(start, _)| *start == begin)
+                .map(|(_, authored)| ((*authored).to_string(), "authored".to_string()))
+                .unwrap_or_else(|| chapter_title(&text, topics, &scene_ids, stopwords))
+        } else {
             match overlay.and_then(|overlay| overlay.authored_title(&opening_scenes)) {
                 Some(authored) => (authored.to_string(), "authored".to_string()),
                 None => chapter_title(&text, topics, &scene_ids, stopwords),
-            };
+            }
+        };
         let mut candidates: Vec<usize> = (begin..end).collect();
         candidates.sort_by(|&a, &b| {
             ranked[b]
