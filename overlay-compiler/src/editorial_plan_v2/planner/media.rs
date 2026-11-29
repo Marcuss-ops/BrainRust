@@ -378,9 +378,8 @@ fn entity_card_kind(entity_type: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
-pub(super) fn word_count(text: &str) -> usize {
-    text.split_whitespace().count()
-}
+// ONE owner: the canonical word count lives in `semantic_core::text`.
+pub(super) use semantic_core::text::word_count;
 
 /// The planner-owned identity of one card. Emitted only when the three fields
 /// the plan contract requires are non-empty, so a malformed occurrence degrades

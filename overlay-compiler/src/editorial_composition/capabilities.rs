@@ -1,9 +1,9 @@
 //! Declared motion capabilities for linked editorial compositions.
 //!
 //! Chain participation is a declared capability, never an id prefix. The
-//! planner reads this catalog from the request (`motion_capabilities`); when
-//! the catalog is absent it keeps the legacy `short_phrase_` prefix rule, so an
-//! older producer keeps its exact behaviour.
+//! planner reads this catalog from the request (`motion_capabilities`); an
+//! undeclared motion, or a request without a catalog, is not chain admitted.
+//! There is no `short_phrase_` prefix fallback.
 
 use std::collections::BTreeMap;
 use std::fmt;

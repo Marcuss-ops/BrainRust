@@ -1,3 +1,4 @@
+use super::budget::SemanticResourceBudget;
 use super::*;
 use crate::analyze_script_with_scene_cache;
 use crate::cache::scene::SceneCache;
@@ -24,6 +25,8 @@ impl Worker {
             disk,
             scene_cache,
             in_flight: Mutex::new(HashMap::new()),
+            disk_open_error: None,
+            budget: SemanticResourceBudget::observed(),
         }
     }
 
@@ -31,11 +34,23 @@ impl Worker {
     /// operator configured `SEMANTIC_CACHE_DIR`. The scene cache is opened
     /// once here, not on every request.
     pub fn from_env() -> Self {
-        Self::with_caches(
-            CACHE_ENTRIES,
-            DiskCache::from_env().map(Arc::new),
-            SceneCache::from_env().map(Arc::new),
-        )
+        // A configured store that cannot be opened keeps its reason: the
+        // worker still runs, but `health` must not present the degraded cache
+        // as a deliberate memory-only configuration.
+        let (disk, disk_open_error) = match DiskCache::from_env_result() {
+            Ok(disk) => (disk.map(Arc::new), None),
+            Err(reason) => (None, Some(reason)),
+        };
+        Self {
+            cache: Arc::new(Mutex::new(ManifestCache::new(CACHE_ENTRIES))),
+            disk,
+            scene_cache: SceneCache::from_env().map(Arc::new),
+            in_flight: Mutex::new(HashMap::new()),
+            disk_open_error,
+            // Installed once, before any request: the Rayon pool and the ONNX
+            // thread limit are process-global, not per-call settings.
+            budget: SemanticResourceBudget::resolve().install(),
+        }
     }
 
     /// Handles one request line and returns exactly one response line.
@@ -88,6 +103,11 @@ impl Worker {
                         "model_installed": ner.model_installed,
                         "model_dir": ner.model_dir,
                         "worker_started": ner.worker_started,
+                        // Effective queue/timeout values, not the requested
+                        // ones: they are what a diagnosis has to reason about.
+                        "queue_capacity": ner.queue_capacity,
+                        "queued_requests": ner.queued_requests,
+                        "timeouts": ner.timeouts,
                     },
                     "cache": {
                         "entries": cache.len(),
@@ -98,6 +118,28 @@ impl Worker {
                         "max_bytes": max_bytes,
                         "disk_enabled": self.disk.is_some(),
                         "scene_cache_enabled": self.scene_cache.is_some(),
+                    },
+                    "disk_cache": self.disk.as_ref().map(|disk| {
+                        let stats = disk.stats();
+                        json!({
+                            "bytes": stats.bytes,
+                            "max_bytes": stats.max_bytes,
+                            "entries": stats.entries,
+                            "read_errors": stats.read_errors,
+                            "write_errors": stats.write_errors,
+                            "invalid_entries": stats.invalid_entries,
+                            "load_micros": stats.load_micros,
+                            "store_micros": stats.store_micros,
+                        })
+                    }),
+                    "disk_unavailable_reason": &self.disk_open_error,
+                    // Effective concurrency, not the requested environment:
+                    // a clamped value is the one that actually runs.
+                    "resources": {
+                        "cpus": self.budget.cpus,
+                        "ndjson_workers": self.budget.ndjson_workers,
+                        "rayon_threads": rayon::current_num_threads().max(1),
+                        "ort_threads": visualner::ner_ort_threads(),
                     },
                 })
                 .to_string()
@@ -160,7 +202,7 @@ impl Worker {
             .map(|_| DiskCache::key(&request, &analyzers));
         if let (Some(disk), Some(disk_key)) = (self.disk.as_ref(), disk_key.as_deref()) {
             if let Some(manifest) = disk.load(disk_key, &fingerprint) {
-                let encoded = match Self::encode_manifest(manifest.as_ref(), version) {
+                let encoded = match Self::encode_manifest(manifest.as_ref(), version, None) {
                     Ok(encoded) => encoded,
                     Err(err) => return error_response(ErrorCode::Encode, &err),
                 };
@@ -174,59 +216,76 @@ impl Worker {
         // The closure runs only for the leader. It stores the result before
         // completing the flight, so a waiter wakes after the caches are
         // populated and a subsequent request is a normal cache hit.
+        //
+        // The flight key is the analysis identity (`fingerprint`), not the wire
+        // identity: a v3 and a v4 request for the same script share one
+        // analysis and differ only in the encoder applied afterwards.
         let reused = std::cell::Cell::new(false);
-        let (result, leader) = self.run_single_flight(&key, || {
+        let (result, leader) = self.run_single_flight(&fingerprint, || {
             // A caller can miss the cache, then reach the flight map only after
             // the previous leader stored its result and removed the entry. Re-check
             // under the leader slot so that window cannot duplicate the analysis.
             if let Ok(cache) = self.cache.lock() {
-                if let Some((manifest, encoded)) = cache.peek_encoded(&key) {
+                if let Some((manifest, _encoded)) = cache.peek_encoded(&key) {
                     reused.set(true);
-                    return Ok((manifest, encoded));
+                    return Ok((manifest, None));
                 }
             }
             let manifest = Arc::new(analyze_script_with_scene_cache(
                 &request,
                 self.scene_cache.as_deref(),
             )?);
-            // The disk store always keeps the canonical v3 encoding; the
-            // memory entry and the response body use the requested version.
-            let v3_encoded = serde_json::to_vec(manifest.as_ref())
-                .map_err(|err| format!("encode manifest: {err}"))?;
-            let encoded: Arc<[u8]> = match version {
-                semantic_core::ManifestVersion::V3 => Arc::from(v3_encoded.clone()),
-                semantic_core::ManifestVersion::V4 => {
-                    Self::encode_manifest(manifest.as_ref(), version)?
+            // Only the disk store needs the canonical v3 bytes: it always
+            // keeps v3 and re-projects a v4 hit. A v4 request without the disk
+            // store therefore skips the v3 serialization entirely, and a v3
+            // request reuses these bytes instead of encoding a second copy.
+            let canonical_v3 = match (self.disk.as_ref(), disk_key.as_deref()) {
+                (Some(disk), Some(disk_key)) => {
+                    let encoded = serde_json::to_vec(manifest.as_ref())
+                        .map_err(|err| format!("encode manifest: {err}"))?;
+                    disk.store_bytes(disk_key, &encoded);
+                    Some(Arc::from(encoded))
                 }
+                _ => None,
             };
-            if let (Some(disk), Some(disk_key)) = (self.disk.as_ref(), disk_key.as_deref()) {
-                disk.store_bytes(disk_key, &v3_encoded);
-            }
-            if let Ok(mut cache) = self.cache.lock() {
-                cache.insert_encoded(key.clone(), Arc::clone(&manifest), Arc::clone(&encoded));
-            }
-            Ok((manifest, encoded))
+            Ok((manifest, canonical_v3))
         });
-        match result {
-            Ok((manifest, encoded)) => {
-                let cached = !leader || reused.get();
-                manifest_response_bytes(&encoded, manifest.as_ref(), cached)
-            }
-            Err(message) => error_response(ErrorCode::Execution, &message),
+        let (manifest, canonical_v3) = match result {
+            Ok(outcome) => outcome,
+            Err(message) => return error_response(ErrorCode::Execution, &message),
+        };
+        let encoded = match Self::encode_manifest(manifest.as_ref(), version, canonical_v3.as_ref())
+        {
+            Ok(encoded) => encoded,
+            Err(err) => return error_response(ErrorCode::Encode, &err),
+        };
+        // The key carries the version, so the leader and a waiter of another
+        // version each store their own representation, never the other's.
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.insert_encoded(key, Arc::clone(&manifest), Arc::clone(&encoded));
         }
+        let cached = !leader || reused.get();
+        manifest_response_bytes(&encoded, manifest.as_ref(), cached)
     }
 
     /// Encode one manifest for the requested wire version. v3 is the canonical
     /// serde encoding; v4 is the normalized projection from
     /// `semantic_core::to_v4_value`.
+    ///
+    /// `canonical_v3` lets a caller reuse bytes that were already produced (the
+    /// disk store needs them regardless); it never crosses a wire version.
     fn encode_manifest(
         manifest: &SemanticManifest,
         version: semantic_core::ManifestVersion,
+        canonical_v3: Option<&Arc<[u8]>>,
     ) -> Result<Arc<[u8]>, String> {
         match version {
-            semantic_core::ManifestVersion::V3 => serde_json::to_vec(manifest)
-                .map(Arc::from)
-                .map_err(|err| format!("encode manifest: {err}")),
+            semantic_core::ManifestVersion::V3 => match canonical_v3 {
+                Some(encoded) => Ok(Arc::clone(encoded)),
+                None => serde_json::to_vec(manifest)
+                    .map(Arc::from)
+                    .map_err(|err| format!("encode manifest: {err}")),
+            },
             semantic_core::ManifestVersion::V4 => {
                 let value = semantic_core::to_v4_value(manifest)?;
                 serde_json::to_vec(&value)
@@ -280,10 +339,7 @@ impl Worker {
     /// response lines keep input order. `SEMANTIC_ENGINE_WORKERS=1` restores
     /// serial processing.
     pub fn run_stdio(&self) -> io::Result<()> {
-        ndjson_stdio::run_stdio_parallel(
-            |line| self.handle_line(line),
-            ndjson_stdio::workers_from_env("SEMANTIC_ENGINE_WORKERS"),
-        )
+        ndjson_stdio::run_stdio_parallel(|line| self.handle_line(line), self.budget.ndjson_workers)
     }
 }
 
@@ -292,6 +348,45 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
+
+    fn test_request() -> ScriptRequest {
+        ScriptRequest {
+            language: "it".to_string(),
+            scenes: vec![semantic_core::SceneInput {
+                scene_id: "s1".to_string(),
+                text: "Il comune di Garlasco ha 42 abitanti.".to_string(),
+            }],
+            editorial: None,
+            entity_safety_cap: 0,
+            reference_date: None,
+        }
+    }
+
+    #[test]
+    fn a_v3_request_reuses_the_canonical_bytes_instead_of_recopying_them() {
+        let manifest = crate::analyze_script(&test_request()).expect("analysis");
+        let canonical: Arc<[u8]> = Arc::from(serde_json::to_vec(&manifest).expect("encode"));
+
+        let v3 = Worker::encode_manifest(
+            &manifest,
+            semantic_core::ManifestVersion::V3,
+            Some(&canonical),
+        )
+        .expect("v3 encoding");
+        assert!(
+            Arc::ptr_eq(&v3, &canonical),
+            "v3 must reuse the canonical buffer, not clone it"
+        );
+
+        let v4 = Worker::encode_manifest(
+            &manifest,
+            semantic_core::ManifestVersion::V4,
+            Some(&canonical),
+        )
+        .expect("v4 encoding");
+        assert!(!Arc::ptr_eq(&v4, &canonical));
+        assert_ne!(v3.as_ref(), v4.as_ref(), "v4 is a distinct representation");
+    }
 
     #[test]
     fn identical_concurrent_requests_share_one_analysis() {
@@ -311,7 +406,7 @@ mod tests {
                             .run_single_flight("same-key", || {
                                 CALLS.fetch_add(1, Ordering::SeqCst);
                                 std::thread::sleep(Duration::from_millis(500));
-                                Err::<(Arc<SemanticManifest>, Arc<[u8]>), String>(
+                                Err::<(Arc<SemanticManifest>, Option<Arc<[u8]>>), String>(
                                     "forced".to_string(),
                                 )
                             })

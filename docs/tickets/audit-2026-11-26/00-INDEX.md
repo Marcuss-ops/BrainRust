@@ -45,18 +45,28 @@ bloccato da un gate esterno (contratto cross-repo, corpus, modelli o host).
 | ID locale | ID audit | Priorità | Stato | Titolo |
 | --- | --- | --- | --- | --- |
 | [BR-AUDIT-08](08-NORMALIZED-MANIFEST.md) | BR-62 | P2 | CLOSED | Manifest normalizzato (contratto v4) |
-| [BR-AUDIT-18](18-GLOBAL-IDENTITY-REGISTRY.md) | BR-61 | P1 | PARTIAL | Registro globale delle identità |
+| [BR-AUDIT-18](18-GLOBAL-IDENTITY-REGISTRY.md) | BR-61 | P1 | CLOSED | Registro globale delle identità |
+
+## Quarto cut — 2026-11-29 (baseline CI + P1 raggiungibili)
+
+Il cut chiude il finding P0 della CI e quattro P1; dettaglio, criteri e
+comandi in [audit-2026-11-29/00-INDEX.md](../audit-2026-11-29/00-INDEX.md).
+BR-AUDIT-26 passa a CLOSED: la matrice 11 lingue è versionata e le copie
+identiche di `word_count`/`overlaps` sono state rimosse. BR-AUDIT-18 passa a
+CLOSED: il registro interno è normalizzato con versioni condivise e il wire v3
+resta byte-identico (misura 50/200 scene nel ticket). BR-AUDIT-17 passa a CLOSED: la matrice
+16 configurazioni + default è nel ticket e il default è confermato dai dati.
 
 ## Backlog completo
 
 | ID locale | ID audit | Priorità | Stato | Titolo |
 | --- | --- | --- | --- | --- |
-| [BR-AUDIT-17](17-GLOBAL-RESOURCE-BUDGET.md) | BR-57 | P1 | OPEN | Budget globale CPU e RAM |
+| [BR-AUDIT-17](17-GLOBAL-RESOURCE-BUDGET.md) | BR-57 | P1 | CLOSED | Budget globale CPU e RAM |
 | [BR-AUDIT-20](20-GLINER-PROFILING.md) | BR-65 | P1 | OPEN | Profilare coda e inferenza GLiNER |
 | [BR-AUDIT-22](22-PROJECTION-CENSUS.md) | BR-68 | P1 | OPEN | Censimento delle proiezioni inutilizzate |
 | [BR-AUDIT-23](23-LEGACY-PLANNER.md) | BR-69 | P2 | OPEN | Ritirare il planner editoriale legacy |
 | [BR-AUDIT-25](25-AUDIO-CHART-FONT-FALLBACKS.md) | BR-71 | P2 | OPEN | Ritirare i fallback audio, chart e font |
-| [BR-AUDIT-26](26-PRIMITIVE-UNIFICATION.md) | BR-72 | P2 | OPEN | Unificare le primitive equivalenti |
+| [BR-AUDIT-26](26-PRIMITIVE-UNIFICATION.md) | BR-72 | P2 | CLOSED | Unificare le primitive equivalenti |
 | [BR-AUDIT-09](09-SHARED-TOKENIZATION.md) | BR-60 | P2 | DEFERRED | Rappresentazione linguistica condivisa |
 | [BR-AUDIT-11](11-PLANNER-SIMPLIFICATION.md) | BR-66 | P2 | DEFERRED | Semplificazione del planner editoriale |
 | [BR-AUDIT-12](12-LEGACY-RETIREMENT.md) | BR-69/70/71 | P3 | DEFERRED | Registro del ritiro legacy (umbrella) |

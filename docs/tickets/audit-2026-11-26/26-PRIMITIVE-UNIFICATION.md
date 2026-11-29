@@ -1,7 +1,7 @@
 # BR-AUDIT-26 / BR-72 — Unificare le primitive equivalenti
 
 - **Priorità:** P2
-- **Stato:** OPEN
+- **Stato:** CLOSED (matrice 11 lingue; copie identiche rimosse)
 - **Owner:** `semantic-core`, `visualner`, `script-qa`, `overlay-compiler`
 - **Origine:** audit 2026-11-26 §11 e audit BR-DRY-02 del 2026-11-24, ticket
   proposto BR-72.
@@ -46,6 +46,28 @@ unificare per comportamento è l'obiettivo.
 6. **Verificare la parità** dei manifest e dei piani dopo ogni cutover: la
    tokenizzazione cambia gli span, quindi un'unificazione sbagliata si vede
    subito.
+
+## Aggiornamento 2026-11-29 — chiusura
+
+Matrice versionata in
+[PRIMITIVE-MATRIX.md](../audit-2026-11-29/PRIMITIVE-MATRIX.md) e nel test
+`semantic-core/tests/primitive_matrix.rs` (11 lingue).
+
+- `word_count`: quattro copie identiche rimosse; unico owner
+  `semantic_core::text::word_count`, con ri-esportazioni nei moduli chiamanti.
+- `overlaps`: tre predicati semiaperti identici ora usano
+  `semantic_core::text::ranges_overlap`; la quarta implementazione è una policy
+  su item e finestre temporali e resta locale.
+- `is_acronym`: scansione senza allocazione su entrambi i lati; la differenza
+  di policy (2..=5 vs ≥2) è documentata e fissata da test.
+- `split_sentences`: una sola implementazione; l'adapter di Phrase Impact e
+  l'handler NDJSON proiettano i suoi span (test di copertura).
+- `tokenize` e `locate_phrase`: contratti diversi (ICU+UDPipe, parità Go,
+  parser di date; `SpeechWord` vs `TimingV2`) — classificati come
+  intenzionalmente diversi e non fusi.
+
+Un test di scansione del workspace fallisce se ricompare una seconda
+`fn word_count` con `split_whitespace().count()`.
 
 ## Criteri di accettazione
 

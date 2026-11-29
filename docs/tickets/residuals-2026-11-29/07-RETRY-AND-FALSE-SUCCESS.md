@@ -1,0 +1,67 @@
+# BR-RES-07 — Retry fragili e falsi successi nei percorsi degradati
+
+- **Priorità:** P1
+- **Stato:** OPEN
+- **Owner:** `semantic-engine`, `visualner`, `pipelinegen-muscles`, `ndjson-stdio`
+- **Origine:** audit 2026-11-29 §5 ("Fragile Retry — da verificare", "False Success — da verificare nei percorsi degradati").
+
+## Problema
+
+Due chiusure recenti hanno corretto casi singoli, non la classe:
+
+- `BR-AUDIT-03` ha reso esplicito il fallimento di GLiNER;
+- `BR-AUDIT-30` ha reso osservabile l'apertura della cache, che prima
+  diventava `None` indistinguibile da una cache disabilitata;
+- `BR-AUDIT-31` ha aggiunto deadline e backpressure al worker NER.
+
+Resta non verificato il resto: ogni percorso che può fallire deve dichiarare un
+esito esplicito, non convertirsi in un risultato vuoto o in un successo. I
+candidati da esaminare sono i punti in cui il codice:
+
+1. ripete un'operazione con un budget di tentativi non dichiarato (retry in
+   `pipelinegen-muscles`, nel trasporto NDJSON, nelle chiamate di publish);
+2. converte un errore in un default con `.ok()`, `unwrap_or_default()`,
+   `unwrap_or(...)`, `if let Ok(..)` senza ramo `else`;
+3. restituisce successo quando un sotto-passo è stato saltato (skip che non
+   incrementa un contatore, upload "riuscito" senza artefatto);
+4. attende un risultato parziale senza distinguere "completato" da "in attesa".
+
+Senza un inventario non si può dire se il sistema possa dichiarare successo
+senza aver completato il lavoro.
+
+## Cosa serve per risolverlo
+
+1. Estrarre l'elenco dei siti con un comando ripetibile, non a mano:
+   `grep -rnE '\.ok\(\)|unwrap_or_default|unwrap_or\(' --include=*.rs <crate>/src`
+   più la ricerca dei loop di retry (`for attempt`, `retry`, `backoff`).
+2. Classificare ogni sito in:
+   **fallback legittimo** (con motivazione e contatore), **errore da
+   propagare**, **falso successo da correggere**.
+3. Per ogni percorso degradato scrivere la tabella:
+   percorso → modalità di fallimento → esito dichiarato → contatore osservabile → test.
+4. Vietare il retry automatico dove la causa è deterministica (contratto
+   violato, input invalido): il retry amplifica la saturazione.
+5. Non introdurre una libreria di retry: prima si misura quanti retry esistono
+   e perché.
+
+## Acceptance
+
+- [ ] esiste la tabella dei percorsi degradati con esito e contatore
+- [ ] nessun percorso di produzione dichiara successo con un sotto-passo saltato senza contatore
+- [ ] ogni fallback legittimo ha un test che lo distingue da un errore
+- [ ] i retry deterministici sono rimossi o motivati
+- [ ] nessuna nuova dipendenza
+
+## Verifica
+
+```sh
+cd BrainRust
+grep -rnE '\.ok\(\)|unwrap_or_default\(|unwrap_or\(' --include=*.rs semantic-engine/src visualner/src pipelinegen-muscles/src ndjson-stdio/src | wc -l
+cargo test --workspace --locked
+```
+
+## Non duplica
+
+`BR-ERR-01` (CLOSED) ha corretto `Result` scartati e `unwrap` di produzione ma
+non ha verificato la semantica dell'esito. `BR-AUDIT-30/31` coprono solo cache e
+worker NER.

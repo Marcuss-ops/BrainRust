@@ -109,9 +109,9 @@ pub(super) fn document_term_boost(occurrences: usize) -> i64 {
 }
 
 pub(super) fn overlaps_any_rune_span(start: usize, end: usize, spans: &[(usize, usize)]) -> bool {
-    spans
-        .iter()
-        .any(|&(span_start, span_end)| start < span_end && span_start < end)
+    spans.iter().any(|&(span_start, span_end)| {
+        crate::text::ranges_overlap(start, end, span_start, span_end)
+    })
 }
 
 pub(super) fn starts_at_phrase_boundary(text: &str, byte_start: usize) -> bool {

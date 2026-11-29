@@ -914,9 +914,10 @@ fn declared_capability_refuses_a_motion_without_the_short_phrase_prefix() {
 }
 
 #[test]
-fn undeclared_short_phrase_still_uses_the_legacy_prefix_rule() {
+fn undeclared_phrase_stays_standalone_under_a_fail_closed_catalog() {
     // The catalog declares one motion and stays silent about `short_phrase_burst`:
-    // the prefix fallback keeps it standalone, exactly as before ED-08.
+    // fail-closed means the undeclared id stays standalone. The verdict no
+    // longer depends on the id's prefix.
     let capabilities = serde_json::json!([
         {
             "motion_id": "short_phrase_editorial_focus_resolve",
@@ -935,6 +936,21 @@ fn undeclared_short_phrase_still_uses_the_legacy_prefix_rule() {
         &chain_ends(10_000_000),
     );
     assert_eq!(2, fused.len());
+}
+
+#[test]
+fn catalog_absent_keeps_text_standalone() {
+    // An older producer that sends no catalog cannot opt a text motion into a
+    // chain by accident: absence is a refusal, not a prefix fallback.
+    let mut request = chain_request(&[("chain_enabled", 1)]);
+    request.motion_capabilities = None;
+    let items = vec![
+        chain_phrase("a", "alpha", 0, 2_500_000, "motion_a"),
+        chain_phrase("b", "beta", 2_700_000, 2_500_000, "motion_b"),
+    ];
+    let fused = super::coalesce_chained_overlays(items, &request, &chain_ends(10_000_000));
+    assert_eq!(2, fused.len());
+    assert!(fused.iter().all(|item| item.kind == "text_phrase"));
 }
 
 #[test]

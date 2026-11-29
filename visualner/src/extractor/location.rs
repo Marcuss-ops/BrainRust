@@ -199,9 +199,21 @@ fn is_institution_name(text: &str, language: &str) -> bool {
 
 /// Short all-caps surfaces are acronyms (DNA, GUP, ANSA), never place names
 /// reached through a geographic cue such as "del" or "in".
+///
+/// The 2..=5 bound is this extractor's policy, not a shared definition:
+/// `semantic_core::entity_linker` accepts any all-caps surface of two or more
+/// letters. The scanning loop is the same shape in both places, but the policy
+/// stays local, so the two call sites cannot silently drift into one rule.
+/// Neither allocates: the classification reads characters as they come.
 fn is_acronym(text: &str) -> bool {
-    let letters: Vec<char> = text.chars().filter(|ch| ch.is_alphabetic()).collect();
-    (2..=5).contains(&letters.len()) && letters.iter().all(|ch| ch.is_uppercase())
+    let mut letters = 0usize;
+    for character in text.chars().filter(|character| character.is_alphabetic()) {
+        letters += 1;
+        if letters > 5 || !character.is_uppercase() {
+            return false;
+        }
+    }
+    letters >= 2
 }
 
 /// True when the token before `tokens[token_index]` is a geographic cue and
@@ -307,6 +319,19 @@ mod tests {
             head: None,
             sentence_id: None,
         }
+    }
+
+    #[test]
+    fn acronym_classification_keeps_the_extractor_policy() {
+        assert!(!is_acronym("A"));
+        assert!(is_acronym("GUP"));
+        assert!(is_acronym("DNA"));
+        assert!(!is_acronym("Ansa"));
+        // Six letters exceed this extractor's 2..=5 policy: the surface is not
+        // excluded as an acronym here. The shared linker applies a wider rule,
+        // which is why the two are documented as distinct policies.
+        assert!(!is_acronym("UNESCO"));
+        assert!(!is_acronym("1234"));
     }
 
     #[test]

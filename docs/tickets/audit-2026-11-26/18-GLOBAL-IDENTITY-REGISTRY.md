@@ -1,7 +1,7 @@
 # BR-AUDIT-18 / BR-61 — Registro globale delle identità
 
 - **Priorità:** P1
-- **Stato:** PARTIAL (normalizzazione sul wire completata; heap decodificato ancora v3)
+- **Stato:** CLOSED (normalizzazione sul wire e nella struttura interna)
 - **Owner:** `semantic-core`, `semantic-engine`
 - **Origine:** audit 2026-11-26 §7, ticket proposto BR-61.
 
@@ -62,6 +62,35 @@ interna dal contratto:
 
 Questo refactor è ampio e tocca la parità byte-for-byte: va fatto dopo il flip
 di produzione a v4, non insieme al contratto.
+
+## Aggiornamento 2026-11-29 — chiusura
+
+La struttura interna è normalizzata mantenendo il wire v3 byte-identico:
+
+1. `SemanticManifest.identities` è l'unica tabella del documento; è
+   `#[serde(skip)]`, quindi non compare nel JSON v3 e non è un secondo campo
+   contrattuale.
+2. `SceneManifest.identities` è `SceneIdentities`: una vista su versioni
+   immutabili condivise con `Arc`. Le liste v3 sono snapshot storici (le
+   mention crescono), quindi la scena referenzia la *versione* esatta del
+   record, non solo l'id: una tabella finale non potrebbe riprodurre le scene
+   precedenti.
+3. `IdentitySnapshots` costruisce le viste in ordine di scena e rialloca solo
+   il record la cui mention list è cresciuta; un record invariato è lo stesso
+   `Arc`.
+4. `SemanticManifest::normalize_identities()` ricostruisce la tabella da un
+   manifest v3 decodificato, e la disk cache la chiama su ogni hit. Idempotente.
+5. `to_v4_value` usa la tabella del documento quando presente e ricade sulla
+   scansione delle scene per un manifest solo decodificato.
+
+Misura sul binario pre-refactor e su quello nuovo (1 worker, 1 thread):
+50 scene 267.008 → 265.036 kB; 200 scene 512.472 → 476.328 kB (−7,05%), wall
+35,26 → 33,35 s. Il picco include i draft delle scene, quindi il risparmio dei
+soli record è una frazione del totale.
+
+Evidenza: `scene_snapshots_share_unchanged_identity_versions`,
+`a_decoded_v3_manifest_normalizes_without_changing_a_byte`, i golden v3/v4 e il
+gate Go `rustexec`.
 
 ## Criteri di accettazione
 

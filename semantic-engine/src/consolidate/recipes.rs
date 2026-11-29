@@ -114,7 +114,7 @@ fn chart_spans(candidates: &[ProductionCandidate]) -> HashMap<String, Vec<(usize
 fn overlaps(spans: &[(usize, usize)], start: usize, end: usize) -> bool {
     spans
         .iter()
-        .any(|(left, right)| start < *right && *left < end)
+        .any(|(left, right)| semantic_core::text::ranges_overlap(start, end, *left, *right))
 }
 
 fn ties(identities: &BTreeMap<String, IdentityState>, id: &str) -> Option<String> {

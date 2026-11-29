@@ -79,6 +79,22 @@ struct Payload {
     manifest: SemanticManifest,
 }
 
+/// Operational counters for the persistent cache.
+///
+/// A disabled or broken cache must be distinguishable from a cold one: an
+/// operator reads these values instead of inferring the state from a miss rate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiskCacheStats {
+    pub bytes: u64,
+    pub max_bytes: u64,
+    pub entries: u64,
+    pub read_errors: u64,
+    pub write_errors: u64,
+    pub invalid_entries: u64,
+    pub load_micros: u64,
+    pub store_micros: u64,
+}
+
 /// A persistent, content-addressed manifest store rooted at one directory.
 pub struct DiskCache {
     root: PathBuf,
@@ -86,8 +102,15 @@ pub struct DiskCache {
     /// Bytes this process believes are on disk. Approximate under concurrent
     /// writers; `prune` replaces it with the measured total.
     tracked_bytes: AtomicU64,
+    /// Entries measured by the last `prune` scan.
+    entries: AtomicU64,
     writes: AtomicU64,
     prunes: AtomicU64,
+    read_errors: AtomicU64,
+    write_errors: AtomicU64,
+    invalid_entries: AtomicU64,
+    load_micros: AtomicU64,
+    store_micros: AtomicU64,
     last_prune: Mutex<Instant>,
 }
 
@@ -98,16 +121,29 @@ impl DiskCache {
     /// created disables it too: the worker keeps serving requests from memory
     /// and from fresh analysis rather than failing the job over a cache.
     pub fn from_env() -> Option<Self> {
-        let root = std::env::var_os(CACHE_DIR_ENV)?;
+        Self::from_env_result().ok().flatten()
+    }
+
+    /// Like [`DiskCache::from_env`], but keeps the reason a configured store
+    /// could not be opened. Silently returning `None` makes an I/O failure look
+    /// like a deliberate memory-only deployment, which hides a real incident.
+    pub fn from_env_result() -> Result<Option<Self>, String> {
+        let Some(root) = std::env::var_os(CACHE_DIR_ENV) else {
+            return Ok(None);
+        };
         if root.is_empty() {
-            return None;
+            return Ok(None);
         }
         let max_bytes = std::env::var(CACHE_BYTES_ENV)
             .ok()
             .and_then(|value| value.trim().parse::<u64>().ok())
             .filter(|bytes| *bytes > 0)
             .unwrap_or(DEFAULT_DISK_BYTES);
-        Self::open(PathBuf::from(root), max_bytes).ok()
+        Self::open(PathBuf::from(root), max_bytes)
+            .map(Some)
+            .map_err(|error| {
+                format!("{CACHE_DIR_ENV} is set but the cache directory cannot be opened: {error}")
+            })
     }
 
     /// Opens (creating if needed) `root` and prunes it to `max_bytes`.
@@ -117,8 +153,14 @@ impl DiskCache {
             root,
             max_bytes,
             tracked_bytes: AtomicU64::new(0),
+            entries: AtomicU64::new(0),
             writes: AtomicU64::new(0),
             prunes: AtomicU64::new(0),
+            read_errors: AtomicU64::new(0),
+            write_errors: AtomicU64::new(0),
+            invalid_entries: AtomicU64::new(0),
+            load_micros: AtomicU64::new(0),
+            store_micros: AtomicU64::new(0),
             last_prune: Mutex::new(Instant::now()),
         };
         cache.prune();
@@ -159,12 +201,31 @@ impl DiskCache {
     /// `fingerprint` is recomputed from the request by the caller; a mismatch
     /// means the file was written for different input and must not be served.
     pub fn load(&self, key: &str, fingerprint: &str) -> Option<Arc<SemanticManifest>> {
+        let started = Instant::now();
+        let loaded = self.load_inner(key, fingerprint);
+        self.load_micros
+            .fetch_add(elapsed_micros(started), Ordering::Relaxed);
+        loaded
+    }
+
+    fn load_inner(&self, key: &str, fingerprint: &str) -> Option<Arc<SemanticManifest>> {
         let path = self.path(key);
-        let bytes = fs::read(&path).ok()?;
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                // A cold key is a normal miss. Anything else is an operational
+                // failure and must show up in the health counters.
+                if error.kind() != io::ErrorKind::NotFound {
+                    self.read_errors.fetch_add(1, Ordering::Relaxed);
+                }
+                return None;
+            }
+        };
         let payload: Payload = match serde_json::from_slice(&bytes) {
             Ok(payload) => payload,
             Err(_) => {
                 // Fail closed and stop paying for the same corrupt bytes.
+                self.invalid_entries.fetch_add(1, Ordering::Relaxed);
                 let _ = fs::remove_file(&path);
                 return None;
             }
@@ -175,10 +236,15 @@ impl DiskCache {
             && payload.manifest.schema_version == payload.schema_version
             && payload.manifest.fingerprint == fingerprint;
         if !valid {
+            self.invalid_entries.fetch_add(1, Ordering::Relaxed);
             return None;
         }
+        // v3 stores one identity array per scene; collapse the decoded copies
+        // into the one shared table before the manifest is served or cloned.
+        let mut manifest = payload.manifest;
+        manifest.normalize_identities();
         touch(&path);
-        Some(Arc::new(payload.manifest))
+        Some(Arc::new(manifest))
     }
 
     /// Writes one manifest atomically, then enforces the byte budget.
@@ -200,10 +266,18 @@ impl DiskCache {
     /// both the memory budget and this store. The key and schema are small
     /// JSON strings produced by the serializer, never interpolated raw.
     pub fn store_bytes(&self, key: &str, encoded_manifest: &[u8]) {
+        let started = Instant::now();
+        self.store_bytes_inner(key, encoded_manifest);
+        self.store_micros
+            .fetch_add(elapsed_micros(started), Ordering::Relaxed);
+    }
+
+    fn store_bytes_inner(&self, key: &str, encoded_manifest: &[u8]) {
         let (Ok(key_json), Ok(schema_json)) = (
             serde_json::to_string(key),
             serde_json::to_string(crate::SCHEMA_VERSION),
         ) else {
+            self.write_errors.fetch_add(1, Ordering::Relaxed);
             return;
         };
         let mut bytes = Vec::with_capacity(encoded_manifest.len() + key_json.len() + 96);
@@ -217,10 +291,14 @@ impl DiskCache {
         bytes.extend_from_slice(encoded_manifest);
         bytes.push(b'}');
         if bytes.len() as u64 > self.max_bytes {
+            // Policy refusal, not an I/O failure: one manifest may not occupy
+            // the whole budget.
             return;
         }
+        let replacing = self.path(key).exists();
         let part = self.part_path(key);
-        if fs::write(&part, &bytes).is_err() {
+        if let Err(_error) = fs::write(&part, &bytes) {
+            self.write_errors.fetch_add(1, Ordering::Relaxed);
             let _ = fs::remove_file(&part);
             return;
         }
@@ -231,11 +309,17 @@ impl DiskCache {
             // reports a miss.
             let _ = fs::remove_file(self.path(key));
             if fs::rename(&part, self.path(key)).is_err() {
+                self.write_errors.fetch_add(1, Ordering::Relaxed);
                 let _ = fs::remove_file(&part);
                 // Nothing was published: counting these bytes would make the
                 // budget prune entries that are not actually there.
                 return;
             }
+        }
+        if !replacing {
+            // Approximate under concurrent writers; `prune` replaces both
+            // counters with the measured total.
+            self.entries.fetch_add(1, Ordering::Relaxed);
         }
         let tracked = self
             .tracked_bytes
@@ -250,6 +334,21 @@ impl DiskCache {
         if tracked > self.max_bytes || writes.is_multiple_of(PRUNE_EVERY_WRITES) || interval_elapsed
         {
             self.prune();
+        }
+    }
+
+    /// Effective cache state plus its operational counters. Read without
+    /// holding any cache lock across analysis work.
+    pub fn stats(&self) -> DiskCacheStats {
+        DiskCacheStats {
+            bytes: self.tracked_bytes.load(Ordering::Relaxed),
+            max_bytes: self.max_bytes,
+            entries: self.entries.load(Ordering::Relaxed),
+            read_errors: self.read_errors.load(Ordering::Relaxed),
+            write_errors: self.write_errors.load(Ordering::Relaxed),
+            invalid_entries: self.invalid_entries.load(Ordering::Relaxed),
+            load_micros: self.load_micros.load(Ordering::Relaxed),
+            store_micros: self.store_micros.load(Ordering::Relaxed),
         }
     }
 
@@ -296,6 +395,7 @@ impl DiskCache {
         }
 
         let mut total: u64 = files.iter().map(|(_, bytes, _)| *bytes).sum();
+        let mut remaining = files.len() as u64;
         if total > self.max_bytes {
             files.sort_by_key(|entry| entry.2);
             for (path, bytes, _) in files {
@@ -304,10 +404,12 @@ impl DiskCache {
                 }
                 if fs::remove_file(&path).is_ok() {
                     total = total.saturating_sub(bytes);
+                    remaining = remaining.saturating_sub(1);
                 }
             }
         }
         self.tracked_bytes.store(total, Ordering::Relaxed);
+        self.entries.store(remaining, Ordering::Relaxed);
         self.prunes.fetch_add(1, Ordering::Relaxed);
         if let Ok(mut last) = self.last_prune.lock() {
             *last = Instant::now();
@@ -326,6 +428,11 @@ impl DiskCache {
         self.root
             .join(format!(".{key}.{}.{nanos}.part", std::process::id()))
     }
+}
+
+/// Microseconds of cache I/O spent so far, saturating instead of wrapping.
+fn elapsed_micros(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX)
 }
 
 /// Refreshes mtime so eviction is least-recently-used. Best effort: a cache on
@@ -416,6 +523,56 @@ mod tests {
             encoded,
             "the wrapper must not rewrite the manifest bytes"
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn corrupt_and_foreign_entries_are_counted_as_invalid() {
+        let root = temp_root("invalid-stats");
+        let cache = DiskCache::open(root.clone(), DEFAULT_DISK_BYTES).expect("open");
+        let manifest = manifest("Testo.");
+        let key = key_for("Testo.");
+        cache.store(&key, &manifest);
+        assert_eq!(cache.stats().invalid_entries, 0);
+
+        fs::write(cache.path(&key), b"{").expect("truncate");
+        assert!(cache.load(&key, &manifest.fingerprint).is_none());
+        assert_eq!(
+            cache.stats().invalid_entries,
+            1,
+            "a corrupt payload is an observable degradation, not a plain miss"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn stats_track_bytes_and_entries_after_a_store() {
+        let root = temp_root("stats");
+        let cache = DiskCache::open(root.clone(), DEFAULT_DISK_BYTES).expect("open");
+        let manifest = manifest("Testo statistiche.");
+        cache.store(&key_for("Testo statistiche."), &manifest);
+
+        let stats = cache.stats();
+        assert!(stats.bytes > 0);
+        assert_eq!(stats.entries, 1);
+        assert_eq!(stats.max_bytes, DEFAULT_DISK_BYTES);
+        assert_eq!(stats.read_errors, 0);
+        assert_eq!(stats.write_errors, 0);
+        assert_eq!(stats.invalid_entries, 0);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_unopenable_configured_directory_reports_the_reason() {
+        let root = temp_root("unopenable");
+        let file = root.join("not-a-directory");
+        fs::write(&file, b"x").expect("write file");
+
+        let error = match DiskCache::open(file, DEFAULT_DISK_BYTES) {
+            Ok(_) => panic!("a regular file cannot become a cache directory"),
+            Err(error) => error,
+        };
+        assert!(!error.to_string().is_empty());
         let _ = fs::remove_dir_all(root);
     }
 

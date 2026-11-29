@@ -1,7 +1,7 @@
 # BR-AUDIT-17 / BR-57 — Budget globale CPU e RAM
 
 - **Priorità:** P1
-- **Stato:** OPEN
+- **Stato:** CLOSED (autorità unica, health e matrice di misura eseguita)
 - **Owner:** `ndjson-stdio`, `semantic-engine`, `visualner`
 - **Origine:** audit 2026-11-26 §5, ticket proposto BR-57.
 
@@ -46,6 +46,60 @@ non esiste un'autorità che le renda coerenti.
 8. **Allineare `pipelinegen-muscles`** allo stesso principio: il budget media
    (job × stem × thread FFmpeg) non deve essere moltiplicato per il budget
    semantico dello stesso host (vedi BR-AUDIT-14).
+
+## Aggiornamento 2026-11-29
+
+Implementato e verificato in questo checkout:
+
+- `SemanticResourceBudget` (`semantic-engine/src/protocol/budget.rs`) risolve
+  una volta worker NDJSON, thread Rayon e thread ONNX;
+- `Worker::from_env` installa il pool Rayon globale e il limite intra-op ONNX
+  prima di servire richieste; `health.resources` riporta i valori effettivi;
+- `SEMANTIC_ENGINE_WORKERS` è clampato ai CPU disponibili;
+- `visualner` possiede il limite ORT (`BRAINRUST_ORT_THREADS`, default 4,
+  tetto 16) e lo applica al session builder.
+
+### Matrice `workers × scene_threads` (2026-11-29)
+
+Binario release, corpus deterministico di 12 scene × 4 richieste distinte,
+`VISUALNER_MODEL_DIR` locale, nessuna disk cache. Comando riproducibile:
+
+```sh
+python3 semantic-engine/tools/resource_budget_matrix.py \
+  --worker target/release/semantic-engine --model-dir .tmp/udpipe-models
+```
+
+| workers | scene_threads | wall_s | cpu_pct | max_rss_kb |
+| --- | --- | --- | --- | --- |
+| 1 | 1 | 12.78 | 99 | 256312 |
+| 1 | 2 | 7.96 | 151 | 257852 |
+| 1 | 4 | 5.73 | 214 | 260836 |
+| 1 | 8 | 4.82 | 264 | 263696 |
+| 2 | 1 | 11.79 | 102 | 262864 |
+| 2 | 2 | 7.46 | 160 | 267248 |
+| 2 | 4 | 5.24 | 225 | 267764 |
+| 2 | 8 | 4.29 | 281 | 271212 |
+| 4 | 1 | 11.81 | 102 | 269600 |
+| 4 | 2 | 7.30 | 164 | 271596 |
+| 4 | 4 | 5.16 | 230 | 274000 |
+| 4 | 8 | 4.12 | 287 | 277868 |
+| 8 | 1 | 11.71 | 103 | 266848 |
+| 8 | 2 | 7.19 | 165 | 270684 |
+| 8 | 4 | 5.16 | 233 | 273812 |
+| 8 | 8 | 4.10 | 289 | 278212 |
+| default | default | 3.51 | 448 | 287344 |
+
+**Default scelto: invariato** (`workers = min(8, cpus)`, `scene_threads = cpus`,
+`ort_threads = 4`). È il più veloce (3,51 s) e il CPU effettivo resta a
+~4,5 core su 24 (448% del 2400% disponibile): il pool Rayon è il tetto reale,
+non il prodotto nominale. Il costo è +31 MB di RSS (+12%) rispetto alla
+configurazione più conservativa (1×1); nessuna configurazione supera i 512 MB.
+
+**Limite dichiarato:** il corpus è dominato dall'avvio del modello (≈3 s) e da
+~1 s di analisi per richiesta, quindi la matrice misura il comportamento a
+batch corto. Un batch lungo può spostare il punto ottimale: la misura va
+ripetuta con un corpus più grande prima di cambiare i default, non dedotta da
+questo grafico.
 
 ## Criteri di accettazione
 

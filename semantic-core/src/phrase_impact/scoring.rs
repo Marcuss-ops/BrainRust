@@ -62,9 +62,8 @@ pub(super) fn apply_noise_penalty(text: &str, importance: f64) -> f64 {
     importance * multiplier
 }
 
-pub(super) fn word_count(text: &str) -> usize {
-    text.split_whitespace().count()
-}
+// ONE owner: the canonical word count lives in `crate::text`.
+pub(super) use crate::text::word_count;
 
 pub(super) fn target_summary_words(mode: &SummaryLength) -> (usize, usize, usize) {
     match mode {

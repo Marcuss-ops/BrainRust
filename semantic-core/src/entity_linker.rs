@@ -546,12 +546,22 @@ fn sentence_window_bounds(text: &str, start: usize, end: usize) -> (usize, usize
     (sentence_start, sentence_end)
 }
 
+/// All-caps surface of two or more letters. The linker has no upper length
+/// bound: "UNESCO" is an acronym here. `visualner`'s location extractor keeps a
+/// stricter 2..=5 policy, so the two implementations stay separate by design
+/// (see BR-AUDIT-26); the scan itself is allocation-free in both.
 fn is_acronym(surface: &str) -> bool {
-    let letters: Vec<char> = surface
+    let mut letters = 0usize;
+    for character in surface
         .chars()
         .filter(|character| character.is_alphabetic())
-        .collect();
-    letters.len() >= 2 && letters.iter().all(|character| character.is_uppercase())
+    {
+        letters += 1;
+        if !character.is_uppercase() {
+            return false;
+        }
+    }
+    letters >= 2
 }
 
 /// Enforces the query-shape limits in the intent builder itself: no sentence
@@ -567,6 +577,18 @@ fn clean_query(query: &str, max_words: usize) -> bool {
             '.' | '?' | '!' | ',' | ';' | ':' | '\n' | '\r' | '"' | '“' | '”'
         )
     })
+}
+
+#[cfg(test)]
+mod acronym_policy_tests {
+    #[test]
+    fn the_linker_accepts_long_and_rejects_lowercase_surfaces() {
+        assert!(!super::is_acronym("A"));
+        assert!(super::is_acronym("UN"));
+        assert!(super::is_acronym("UNESCO"));
+        assert!(!super::is_acronym("Unesco"));
+        assert!(!super::is_acronym("1234"));
+    }
 }
 
 #[cfg(test)]

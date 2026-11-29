@@ -17,6 +17,8 @@ pub(crate) fn split_long_overlay_text(item: &PlanItemV2) -> Option<Vec<PlanItemV
     if total == 0 {
         return None;
     }
+    let automatic_motion = motion_origin(item)
+        .is_some_and(|origin| origin == ORIGIN_AUTO || origin == ORIGIN_FALLBACK);
     let mut kept_params = serde_json::Map::new();
     if let Some(params) = item.params.as_ref().and_then(Value::as_object) {
         for key in [
@@ -24,7 +26,14 @@ pub(crate) fn split_long_overlay_text(item: &PlanItemV2) -> Option<Vec<PlanItemV
             "editorial_candidate",
             "priority",
             "timing_anchor",
+            // Provenance must survive an explicit pin. An automatic origin is
+            // dropped together with its motion, so it cannot describe the
+            // fragment's new entrance.
+            "motion_origin",
         ] {
+            if key == "motion_origin" && automatic_motion {
+                continue;
+            }
             if let Some(value) = params.get(key) {
                 kept_params.insert(key.to_string(), value.clone());
             }
@@ -43,6 +52,14 @@ pub(crate) fn split_long_overlay_text(item: &PlanItemV2) -> Option<Vec<PlanItemV
             continue;
         }
         let mut part = item.clone();
+        // A split changes the visible length, so an automatically chosen
+        // entrance no longer describes the fragment. Clear it and let the
+        // split lane draw again from the pool for the fragment's own length.
+        // An explicit/group pin is authored intent and survives the split.
+        if automatic_motion {
+            part.motion_id.clear();
+            clear_motion_origin(&mut part);
+        }
         part.id = format!("{}-part-{}", item.id, (b'a' + index as u8) as char);
         part.kind = "text_phrase".to_string();
         part.template_id = "IMPORTANT_PHRASE".to_string();
@@ -150,6 +167,18 @@ pub(crate) fn split_long_chain_text(item: &mut PlanItemV2) {
                     .min(remaining_us)
             };
             let mut part = object.clone();
+            // A chain split changes the segment's visible length exactly like
+            // the standalone split. An automatic entrance was chosen for the
+            // whole segment and must not be cloned onto a shorter fragment;
+            // an explicit pin stays. Chain fragments have no later
+            // re-selection pass, so the safe outcome is the segment without an
+            // inherited entrance rather than with a wrong one.
+            if segment_has_automatic_motion(&part) {
+                part.remove("motion_id");
+                if let Some(params) = part.get_mut("params").and_then(Value::as_object_mut) {
+                    params.remove("motion_origin");
+                }
+            }
             part.insert("text".to_string(), Value::String(chunk.clone()));
             part.insert("start_us".to_string(), Value::from(cursor_us));
             part.insert("duration_us".to_string(), Value::from(chunk_us));
@@ -169,6 +198,17 @@ pub(crate) fn split_long_chain_text(item: &mut PlanItemV2) {
         params.insert("chain_count".to_string(), Value::from(segment_count));
         params.insert("chain_motions".to_string(), Value::Array(motions));
     }
+}
+
+/// True when a chain segment carries a planner-assigned entrance. The origin
+/// rides the segment's open `params` map, so the wire contract is unchanged.
+fn segment_has_automatic_motion(segment: &serde_json::Map<String, Value>) -> bool {
+    segment
+        .get("params")
+        .and_then(Value::as_object)
+        .and_then(|params| params.get("motion_origin"))
+        .and_then(Value::as_str)
+        .is_some_and(|origin| origin == ORIGIN_AUTO || origin == ORIGIN_FALLBACK)
 }
 
 pub(crate) fn split_phrase_text(text: &str, max_runes: usize) -> Vec<String> {
@@ -239,7 +279,12 @@ pub(crate) fn name_items_for_review(items: &mut [PlanItemV2]) {
         if entity.is_empty() {
             entity = item.id.clone();
         }
-        let category = name_category(&item.kind, &motion);
+        // The review label follows the line's real length, never the motion
+        // id: a long phrase that happens to use a web gesture is still a long
+        // phrase, and a new short family with no `short_phrase_` prefix must
+        // not be mislabelled.
+        let words = word_count(&item.text);
+        let category = name_category(&item.kind, motion != "static" && (1..=5).contains(&words));
         let base = format!(
             "{}__{}__{}",
             name_slug(&motion),

@@ -341,7 +341,12 @@ pub fn match_localized_sources(
 }
 
 fn overlaps(left: &IdentityMatch, right: &IdentityMatch) -> bool {
-    left.start_rune < right.end_rune && right.start_rune < left.end_rune
+    crate::text::ranges_overlap(
+        left.start_rune,
+        left.end_rune,
+        right.start_rune,
+        right.end_rune,
+    )
 }
 
 /// Completes person identities whose translated writing system changed. The

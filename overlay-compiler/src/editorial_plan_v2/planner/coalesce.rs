@@ -7,6 +7,7 @@ use super::*;
 
 use crate::editorial_composition::Catalog;
 use crate::editorial_plan_v2::is_chain_kind;
+use crate::EditorialBulletStyleV2;
 
 /// Default handoff between two chain segments. It is a real gap in the plan:
 /// the previous segment has ended, the next one has not started yet.
@@ -44,8 +45,9 @@ pub(super) fn coalesce_chained_overlays(
         return items;
     };
     // Chain admission is a declared capability (ED-08). The producer ships the
-    // catalog in every request; without it the legacy id-prefix rule below is
-    // the only fallback, so an older producer keeps its exact behaviour.
+    // full catalog in every request; an undeclared text motion, or a request
+    // without a catalog, is deliberately not chain admitted. There is no
+    // id-prefix fallback left to disagree with the declaration.
     let capabilities = request.motion_capabilities.as_ref();
     // `chain_camera` is the run-level choreography knob: 0 (default) keeps the
     // legacy per-segment fly-under handoff; 1..4 select the four certified
@@ -92,6 +94,7 @@ pub(super) fn coalesce_chained_overlays(
             &request.canvas.image_motions,
             &creative_seed(request),
             capabilities,
+            &request.canvas.editorial_bullet_styles,
         ));
         out.sort_by(|left, right| {
             left.window_us()
@@ -112,6 +115,7 @@ pub(super) fn coalesce_chained_overlays(
             &request.canvas.image_motions,
             &creative_seed(request),
             capabilities,
+            &request.canvas.editorial_bullet_styles,
         ),
         chain_camera,
     )
@@ -368,6 +372,7 @@ fn coalesce_chain_subset(
     image_motions: &[String],
     seed: &str,
     capabilities: Option<&Catalog>,
+    bullet_pins: &[EditorialBulletStyleV2],
 ) -> Vec<PlanItemV2> {
     let mut sorted = items;
     sorted.sort_by(|left, right| {
@@ -380,7 +385,7 @@ fn coalesce_chain_subset(
     let mut index = 0;
     let mut chain_index = chain_index_start;
     while index < sorted.len() {
-        if !chainable(&sorted[index], capabilities) {
+        if !chainable(&sorted[index], capabilities, bullet_pins) {
             out.push(sorted[index].clone());
             index += 1;
             continue;
@@ -391,7 +396,7 @@ fn coalesce_chain_subset(
         let mut next = index + 1;
         while next < sorted.len() && (max_segments == 0 || group.len() < max_segments) {
             let candidate = &sorted[next];
-            if !chainable(candidate, capabilities) || candidate.scene_id != scene_id {
+            if !chainable(candidate, capabilities, bullet_pins) || candidate.scene_id != scene_id {
                 break;
             }
             let gap = candidate.window_us().0.saturating_sub(group_end);
@@ -439,7 +444,11 @@ fn coalesce_chain_subset(
 /// and LOD assets, so it must keep its standalone window. The wire contract
 /// still accepts an explicitly authored `map_chain`; this compiler never
 /// produces one.
-fn chainable(item: &PlanItemV2, capabilities: Option<&Catalog>) -> bool {
+fn chainable(
+    item: &PlanItemV2,
+    capabilities: Option<&Catalog>,
+    bullet_pins: &[EditorialBulletStyleV2],
+) -> bool {
     if item.params.as_ref().is_some_and(|params| {
         params.get("chart_card") == Some(&Value::Bool(true))
             || params.get("chart_bar") == Some(&Value::Bool(true))
@@ -468,16 +477,27 @@ fn chainable(item: &PlanItemV2, capabilities: Option<&Catalog>) -> bool {
         return false;
     }
     if family == "text" {
-        // A declared capability always wins: a `short_phrase_*` motion that the
-        // catalog certifies for a shared canvas is admitted, and a motion it
-        // refuses stays standalone whatever its id looks like (ED-08). The
-        // prefix survives only for ids the catalog does not declare.
-        if let Some(motion) = capabilities.and_then(|catalog| catalog.lookup(&item.motion_id)) {
-            return motion.supports_chain && motion.supports_shared_canvas;
-        }
-        if item.motion_id.starts_with("short_phrase_") {
-            return false;
-        }
+        // The catalog is the only authority. A motion it does not declare is
+        // not admitted, whatever its id looks like: the old `short_phrase_`
+        // prefix fallback is gone (ED-08). `short_phrase_burst` stays
+        // standalone while `short_phrase_editorial_focus_resolve` chains, and
+        // both verdicts now come from the same generated catalog.
+        //
+        // The presentation pass runs after coalescing and applies bullet pins,
+        // so an item whose id is still empty is judged against the pin it will
+        // receive. No pin and no id is still a refusal.
+        let motion_id = if item.motion_id.trim().is_empty() {
+            super::presentation::bullet_pin_motion(
+                item.params.as_ref(),
+                &item.scene_id,
+                bullet_pins,
+            )
+        } else {
+            Some(item.motion_id.trim())
+        };
+        return capabilities
+            .and_then(|catalog| motion_id.and_then(|id| catalog.lookup(id)))
+            .is_some_and(|motion| motion.supports_chain && motion.supports_shared_canvas);
     }
     true
 }

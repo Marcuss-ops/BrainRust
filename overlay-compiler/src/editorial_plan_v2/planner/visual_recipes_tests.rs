@@ -3,7 +3,7 @@
 //! producer never used. No recipe may duplicate a fact.
 
 use super::super::request::SceneAnnotationsV2;
-use super::visual_recipes::apply_visual_recipes;
+use super::visual_recipes::{apply_visual_recipes, apply_visual_recipes_with_state};
 use super::*;
 
 fn annotations(recipe: &str, payload: Value) -> SceneAnnotationsV2 {
@@ -349,6 +349,54 @@ fn source_highlight_respects_an_existing_motion_pin() {
     assert_eq!(items[0].motion_id, "typewriter_key_strike");
 }
 
+/// ANIMRAND-07: a source highlight is an automatic lane. Changing the run's
+/// `motion_seed` must re-sample it even when the plan id and item id stay the
+/// same; a replay with the same seed must reproduce it.
+#[test]
+fn source_highlight_motion_follows_the_creative_seed() {
+    let mut request = super::tests::request();
+    request.canvas.source_highlight_motions = ["doc_a", "doc_b", "doc_c", "doc_d"]
+        .iter()
+        .map(|id| id.to_string())
+        .collect();
+    let scene = request.scenes[0].clone();
+    let annotations = annotations(
+        "source_highlight",
+        json!({
+            "schema": "visual_recipe.v1",
+            "recipe": "source_highlight",
+            "source_label": "ANSA",
+            "highlight_text": "Secondo ANSA, il debito è salito.",
+        }),
+    );
+    let item = PlanItemV2 {
+        id: "scene-1-phrase-0".to_string(),
+        scene_id: "scene-1".to_string(),
+        kind: "text_phrase".to_string(),
+        template_id: "IMPORTANT_PHRASE".to_string(),
+        text: "Secondo ANSA, il debito è salito.".to_string(),
+        ..PlanItemV2::default()
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for seed in ["seed-a", "seed-b", "seed-c", "seed-d", "seed-e", "seed-f"] {
+        request.plan.motion_seed = seed.to_string();
+        let mut items = vec![item.clone()];
+        apply_visual_recipes(&mut items, &scene, &annotations, &request, 0);
+        seen.insert(items[0].motion_id.clone());
+    }
+    assert!(
+        seen.len() > 1,
+        "different motion seeds must reach different highlight gestures: {seen:?}"
+    );
+
+    request.plan.motion_seed = "seed-a".to_string();
+    let mut first = vec![item.clone()];
+    apply_visual_recipes(&mut first, &scene, &annotations, &request, 0);
+    let mut replay = vec![item];
+    apply_visual_recipes(&mut replay, &scene, &annotations, &request, 0);
+    assert_eq!(first[0].motion_id, replay[0].motion_id);
+}
+
 #[test]
 fn route_map_reorders_the_existing_pins() {
     let request = super::tests::request();
@@ -566,7 +614,8 @@ fn relative_time_jump_without_a_date_item_appends_one_on_the_spoken_surface() {
 
 #[test]
 fn cause_effect_card_appends_one_two_slot_phrase() {
-    let request = super::tests::request();
+    let mut request = super::tests::request();
+    request.canvas.animation_catalog_digest = "sha256:cafebabe:v1".to_string();
     let scene = request.scenes[0].clone();
     let annotations = annotations(
         "cause_effect_card",
@@ -586,6 +635,26 @@ fn cause_effect_card_appends_one_two_slot_phrase() {
     assert_eq!(items[0].text, "CAUSA: Nike\n→ EFFETTO: museo");
     assert_eq!(items[0].start_us, 100_000);
     assert!(!items[0].motion_id.is_empty());
+    let params = items[0].params.as_ref().expect("recipe params");
+    assert_eq!(
+        Some("auto"),
+        params
+            .get("motion_origin")
+            .and_then(serde_json::Value::as_str),
+        "the recipe params must not overwrite the automatic origin",
+    );
+    assert_eq!(
+        Some("phrase_selection_policy.v2"),
+        params
+            .get("motion_selection_policy")
+            .and_then(serde_json::Value::as_str)
+    );
+    assert_eq!(
+        Some("sha256:cafebabe:v1"),
+        params
+            .get("motion_catalog_digest")
+            .and_then(serde_json::Value::as_str)
+    );
 }
 
 #[test]
@@ -640,6 +709,12 @@ fn process_stepper_appends_each_grounded_step_in_source_order() {
     assert!(items
         .iter()
         .all(|item| item.template_id == "IMPORTANT_PHRASE" && !item.motion_id.is_empty()));
+    assert!(items.iter().all(|item| item
+        .params
+        .as_ref()
+        .and_then(|params| params.get("motion_origin"))
+        .and_then(serde_json::Value::as_str)
+        == Some("auto")));
 }
 
 #[test]
@@ -665,4 +740,81 @@ fn process_stepper_drops_steps_without_certified_word_timing() {
         "only the grounded step is placed: {items:?}"
     );
     assert_eq!(items[0].text, "1. Nike");
+}
+
+/// PHRASEMOT-04: a recipe and the phrase lanes share ONE plan-scoped state.
+/// The source highlight spends `shared_a`; the short lane that runs later must
+/// draw `shared_b` instead of repeating the gesture.
+#[test]
+fn recipe_and_short_lane_share_the_anti_repeat_state() {
+    let mut request = super::tests::request();
+    request.canvas.animation_catalog_digest = "sha256:cafebabe:v1".to_string();
+    request.canvas.phrase_motion_families = std::collections::BTreeMap::from([
+        ("shared_a".to_string(), "documentary".to_string()),
+        ("shared_b".to_string(), "documentary".to_string()),
+    ]);
+    request.canvas.source_highlight_motions = vec!["shared_a".to_string(), "shared_b".to_string()];
+    request.canvas.short_phrase_motions_by_word = std::collections::BTreeMap::from([(
+        "3".to_string(),
+        vec!["shared_a".to_string(), "shared_b".to_string()],
+    )]);
+    let scene = request.scenes[0].clone();
+    let annotations = annotations(
+        "source_highlight",
+        json!({
+            "schema": "visual_recipe.v1",
+            "recipe": "source_highlight",
+            "source_label": "ANSA",
+            "highlight_text": "Secondo ANSA, il debito è salito.",
+        }),
+    );
+    let mut items = vec![PlanItemV2 {
+        id: "scene-1-phrase-0".to_string(),
+        scene_id: "scene-1".to_string(),
+        kind: "text_phrase".to_string(),
+        template_id: "IMPORTANT_PHRASE".to_string(),
+        text: "Secondo ANSA, il debito è salito.".to_string(),
+        ..PlanItemV2::default()
+    }];
+    let mut state = MotionSelectionState::default();
+    apply_visual_recipes_with_state(&mut items, &scene, &annotations, &request, 0, &mut state);
+    let recipe_motion = items[0].motion_id.clone();
+    assert!(
+        !recipe_motion.is_empty(),
+        "the recipe must select an entrance"
+    );
+    let params = items[0].params.as_ref().expect("recipe params");
+    assert_eq!(
+        Some("phrase_selection_policy.v2"),
+        params
+            .get("motion_selection_policy")
+            .and_then(serde_json::Value::as_str)
+    );
+    assert_eq!(
+        Some("documentary"),
+        params
+            .get("motion_family")
+            .and_then(serde_json::Value::as_str)
+    );
+    assert_eq!(
+        Some("sha256:cafebabe:v1"),
+        params
+            .get("motion_catalog_digest")
+            .and_then(serde_json::Value::as_str)
+    );
+
+    let mut phrase = vec![PlanItemV2 {
+        id: "plain".to_string(),
+        scene_id: "scene-1".to_string(),
+        kind: "text_phrase".to_string(),
+        template_id: "IMPORTANT_PHRASE".to_string(),
+        text: "tre parole qui".to_string(),
+        ..PlanItemV2::default()
+    }];
+    assign_short_phrase_motions(&mut phrase, &request, &mut state).expect("short phrase motions");
+    assert_ne!(
+        phrase[0].motion_id, recipe_motion,
+        "the short lane repeated the gesture the recipe already spent"
+    );
+    assert!(["shared_a", "shared_b"].contains(&phrase[0].motion_id.as_str()));
 }

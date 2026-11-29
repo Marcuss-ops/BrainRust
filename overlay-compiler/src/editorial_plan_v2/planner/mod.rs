@@ -38,6 +38,7 @@ mod map_groups;
 mod media;
 mod micro_summary;
 mod motion_bag;
+mod motion_selection;
 mod presentation;
 mod selection_origin;
 mod visual_recipes;
@@ -50,6 +51,7 @@ use decisions::*;
 use gap_pacing::*;
 use media::*;
 use motion_bag::*;
+use motion_selection::*;
 use presentation::*;
 use selection_origin::*;
 
@@ -162,7 +164,13 @@ pub fn compile_plan_owned(
         }
     }
     let mut decisions = Vec::new();
-    let mut candidates = build_base_candidates(request, &editorial)?;
+    // One state from the first recipe to the last split fragment. Recipes run
+    // while the base candidates are built, so the state is created before
+    // them and merely observed from the admitted items afterwards; a second
+    // state would let a recipe repeat a gesture the phrase lanes already spent
+    // (and vice versa).
+    let mut motion_selection = MotionSelectionState::default();
+    let mut candidates = build_base_candidates(request, &editorial, &mut motion_selection)?;
     trim_maps(request, &mut candidates);
     let recap = build_recap_candidates(request)?;
     candidates.extend(recap.items);
@@ -259,14 +267,20 @@ pub fn compile_plan_owned(
         intake.gap_promoted += gap_promotions;
     }
     assign_entity_media(request, &mut items)?;
+    // One state for every automatic phrase lane. Seeded from the items that
+    // already carry an entrance, it makes recipes, pins and earlier lanes all
+    // count as used; the split pass later reuses the same set instead of a
+    // second local one. The state lives only for this compile call, so a replay
+    // reproduces the same draws.
+    motion_selection.observe_items(&items, &request.canvas.phrase_motion_families);
     // The short-phrase entrance is decided before coalescing: a phrase that
     // already carries a lane motion is chainable on its own terms, and the
     // renderer must never receive an IMPORTANT_PHRASE with an empty motion_id.
-    assign_short_phrase_motions(&mut items, request);
+    assign_short_phrase_motions(&mut items, request, &mut motion_selection)?;
     // The long lane rotates one pool instead of per-length buckets, but the
     // rule is the same: the motion is decided before coalescing so the chain
     // segments that reach the renderer each carry their own entrance.
-    assign_long_phrase_motions(&mut items, request);
+    assign_long_phrase_motions(&mut items, request, &mut motion_selection)?;
     // Date and metric cards rotate the same three certified families and use
     // the same plan-wide no-repeat rule. Without this pass each card was an
     // independent hash: two dates could show the same gesture and a short run
@@ -338,8 +352,10 @@ pub fn compile_plan_owned(
     );
     // The presentation split can create fragments after the phrase lanes ran.
     // They receive an entrance from the certified pool for their own length;
-    // explicit ids are left untouched.
-    assign_split_fragment_motions(&mut items, request);
+    // explicit ids are left untouched. The selection state is the same one the
+    // lanes used, so a split fragment cannot repeat a gesture already assigned
+    // earlier in the plan.
+    assign_split_fragment_motions(&mut items, request, &mut motion_selection)?;
     apply_entity_badge_color(&mut items, &request.canvas.entity_badge_color);
     // The long-copy split turns one admitted phrase into multiple render
     // items. They are derived items, not new candidates, but the sealed

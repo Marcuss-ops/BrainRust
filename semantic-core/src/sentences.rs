@@ -224,9 +224,8 @@ fn split_long_segment(
     }
 }
 
-fn word_count(text: &str) -> usize {
-    text.split_whitespace().count()
-}
+// ONE owner: the canonical word count lives in `crate::text`.
+pub(crate) use crate::text::word_count;
 
 /// A heading line: at least two substantial words (two or more alphabetic
 /// characters) and every one of them entirely uppercase. A single lowercase

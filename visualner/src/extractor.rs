@@ -33,7 +33,10 @@ mod numeric;
 mod phrases;
 mod pipeline;
 mod pos;
-pub use ner::{configure_runtime as configure_ner_runtime, status as ner_status, NerStatus};
+pub use ner::{
+    configure_runtime as configure_ner_runtime, ner_ort_threads, set_ner_ort_threads,
+    status as ner_status, NerStatus, MAX_ORT_THREADS,
+};
 pub use pos::{cached_model_slots, model_status, ModelStatus};
 mod ranking;
 mod stopwords;

@@ -653,6 +653,46 @@ fn names_items_with_motion_subject_and_category() {
 }
 
 #[test]
+fn review_names_classify_by_line_length_not_motion_prefix() {
+    let mut items = vec![
+        super::PlanItemV2 {
+            motion_id: "short_phrase_web_card_stack".to_string(),
+            text: "this is a long phrase with seven words".to_string(),
+            kind: "text_phrase".to_string(),
+            ..Default::default()
+        },
+        super::PlanItemV2 {
+            motion_id: "typewriter_glyph_reveal_short".to_string(),
+            text: "three word phrase".to_string(),
+            kind: "text_phrase".to_string(),
+            ..Default::default()
+        },
+        super::PlanItemV2 {
+            motion_id: String::new(),
+            text: "static three words".to_string(),
+            kind: "text_phrase".to_string(),
+            ..Default::default()
+        },
+    ];
+    super::name_items_for_review(&mut items);
+    assert!(
+        items[0].id.ends_with("__phrase__01"),
+        "a long line must not inherit the motion prefix: {}",
+        items[0].id
+    );
+    assert!(
+        items[1].id.ends_with("__short_phrase__01"),
+        "a short animated line is a short phrase whatever its motion is called: {}",
+        items[1].id
+    );
+    assert!(
+        items[2].id.ends_with("__phrase__01"),
+        "a static line stays a generic phrase: {}",
+        items[2].id
+    );
+}
+
+#[test]
 fn maps_only_drops_every_non_map_candidate() {
     let mut request = request();
     request.canvas.maps_only = true;
@@ -1178,6 +1218,30 @@ fn dense_request() -> EditorialPlanV2Request {
         ("chain_enabled".to_string(), 1),
         ("chain_gap_ms".to_string(), 600),
     ]);
+    // The chain is fail-closed: these bullets need a certified entrance and a
+    // declaration, exactly as a production request carries them.
+    let styles: Vec<serde_json::Value> = (0..DENSE_SCENE_COUNT)
+        .map(|index| {
+            serde_json::json!({
+                "scene_id": format!("scene-{}", index + 1),
+                "motion_id": "air_rise_type_on"
+            })
+        })
+        .collect();
+    request.canvas.editorial_bullet_styles =
+        serde_json::from_value(serde_json::Value::Array(styles)).expect("dense bullet pins");
+    request.motion_capabilities = Some(
+        crate::editorial_composition::Catalog::from_value(&serde_json::json!({
+            "schema_version": "motion_capabilities.v1",
+            "motions": [{
+                "motion_id": "air_rise_type_on",
+                "target": "phrase",
+                "supports_chain": true,
+                "supports_shared_canvas": true
+            }]
+        }))
+        .expect("dense capability catalog"),
+    );
     request
 }
 

@@ -62,10 +62,9 @@ pub struct EditorialPlanV2Request {
     /// and overlap resolver authority; it is not recomputed in Rust.
     #[serde(default)]
     pub scene_windows: BTreeMap<String, [i64; 2]>,
-    /// Declared motion capabilities (`motion_capabilities.v1`). When present,
-    /// automatic chain admission reads `supports_chain` instead of the
-    /// `short_phrase_` id prefix (ED-08). When absent the planner keeps the
-    /// legacy prefix rule, so an older producer is unchanged.
+    /// Declared motion capabilities (`motion_capabilities.v1`). Automatic
+    /// chain admission reads `supports_chain` (ED-08); an absent catalog or an
+    /// undeclared id is a refusal, never a `short_phrase_` prefix fallback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion_capabilities: Option<crate::editorial_composition::Catalog>,
 }
@@ -96,6 +95,17 @@ pub struct SealV2 {
     pub output_profile_id: String,
     #[serde(default)]
     pub background: Option<Value>,
+}
+
+/// Declared frame interval of one phrase motion. ChrononTemplate owns the
+/// definition; PipelineGen projects it into the request. An id absent from the
+/// canvas map is adaptive and carries no floor.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct MotionDurationBoundsV2 {
+    #[serde(default)]
+    pub minimum_frames: i64,
+    #[serde(default)]
+    pub maximum_frames: i64,
 }
 
 /// Run-level canvas controls that change overlay selection.
@@ -142,6 +152,25 @@ pub struct CanvasV2 {
     /// every supplied short and long phrase candidate available.
     #[serde(default)]
     pub phrase_motion_family: String,
+    /// Declared policy when the requested family has no compatible motion.
+    /// `strict` (the default) fails closed; `fallback` uses the compatible
+    /// pool and stamps the substitution on the item; `auto` ignores the
+    /// selector. There is no silent fourth path.
+    #[serde(default)]
+    pub phrase_motion_family_policy: String,
+    /// Registry-owned visual family for every phrase motion ("typewriter",
+    /// "web", "documentary", "classic_apple", ...). The planner classifies by
+    /// this map, never by the id prefix; an absent map is a legacy request and
+    /// keeps the old prefix rule.
+    #[serde(default)]
+    pub phrase_motion_families: std::collections::BTreeMap<String, String>,
+    /// Declared frame interval of every phrase motion, keyed by id. The
+    /// selector drops a candidate whose declared minimum exceeds the item's own
+    /// frame budget, so a 60-frame reveal is never pinned on a 30-frame card.
+    /// An id absent from the map is adaptive; an empty map is the legacy
+    /// contract with no duration filter.
+    #[serde(default)]
+    pub phrase_motion_duration_bounds: std::collections::BTreeMap<String, MotionDurationBoundsV2>,
     /// Certified `entity.date` registry group. The catalog is the single owner:
     /// the planner selects from this pool and never keeps a copied id list, so
     /// a registry change cannot drift from the selection (ANIMRAND-08).

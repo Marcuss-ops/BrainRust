@@ -8,9 +8,11 @@
 //! invented to fill an empty category: an extractor that finds nothing emits
 //! zero results.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
-use crate::identity::{CanonicalIdentity, LinkedEntity};
+use crate::identity::{CanonicalIdentity, IdentityRegistry, LinkedEntity};
 use crate::narrative::DiscourseProjection;
 use crate::numbers::NumericFact;
 use crate::relations::RelationView;
@@ -367,6 +369,139 @@ impl Default for VisualConsolidation {
     }
 }
 
+/// One scene's view of the document identity registry.
+///
+/// v3 writes the accumulated registry into every scene, and those arrays are
+/// *historical* snapshots: an identity's mention list grows as later scenes are
+/// analysed, so scene k carries the record as it stood at that point. Copying
+/// the full records per scene is O(N²).
+///
+/// This view shares immutable record versions with the document table
+/// ([`SemanticManifest::identities`]): an identity that did not change is the
+/// same `Arc` in every later scene, and only a record that gained a mention is
+/// replaced. It serializes as the same JSON array a `Vec<CanonicalIdentity>`
+/// would, so the v3 bytes do not change.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SceneIdentities {
+    entries: Vec<Arc<CanonicalIdentity>>,
+}
+
+impl SceneIdentities {
+    pub(crate) fn from_shared(entries: Vec<Arc<CanonicalIdentity>>) -> Self {
+        Self { entries }
+    }
+
+    /// The records in v3 order, oldest snapshot first.
+    pub fn iter(&self) -> impl Iterator<Item = &CanonicalIdentity> {
+        self.entries.iter().map(Arc::as_ref)
+    }
+
+    /// Canonical ids this scene references. No record is copied.
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().map(|entry| entry.id.as_str())
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Owning copy, for the callers that genuinely need one.
+    pub fn to_vec(&self) -> Vec<CanonicalIdentity> {
+        self.iter().cloned().collect()
+    }
+}
+
+impl<'a> IntoIterator for &'a SceneIdentities {
+    type Item = &'a Arc<CanonicalIdentity>;
+    type IntoIter = std::slice::Iter<'a, Arc<CanonicalIdentity>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.entries.iter()
+    }
+}
+
+impl Serialize for SceneIdentities {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let mut seq = serializer.serialize_seq(Some(self.entries.len()))?;
+        for entry in &self.entries {
+            seq.serialize_element(entry.as_ref())?;
+        }
+        seq.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for SceneIdentities {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let identities = Vec::<CanonicalIdentity>::deserialize(deserializer)?;
+        Ok(Self {
+            entries: identities.into_iter().map(Arc::new).collect(),
+        })
+    }
+}
+
+/// Builds the per-scene views for one document without copying unchanged
+/// records. One builder per analysis run, advanced scene by scene.
+#[derive(Debug, Default)]
+pub struct IdentitySnapshots {
+    entries: Vec<Arc<CanonicalIdentity>>,
+    mention_lens: Vec<usize>,
+}
+
+impl IdentitySnapshots {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Returns the view for the registry's current state. The registry only
+    /// appends mentions, so a changed mention count is a changed record: it is
+    /// re-allocated, and every other record keeps its `Arc`.
+    pub fn snapshot(&mut self, registry: &IdentityRegistry) -> SceneIdentities {
+        self.snapshot_from(registry.identities().iter())
+    }
+
+    /// Same as [`IdentitySnapshots::snapshot`] for an already-materialized
+    /// list. Used when normalizing a decoded v3 manifest.
+    pub fn snapshot_from<'a>(
+        &mut self,
+        identities: impl Iterator<Item = &'a CanonicalIdentity>,
+    ) -> SceneIdentities {
+        let mut count = 0usize;
+        for (index, identity) in identities.enumerate() {
+            count += 1;
+            let unchanged = index < self.entries.len()
+                && self.mention_lens.get(index).copied() == Some(identity.mentions.len());
+            if unchanged {
+                continue;
+            }
+            let shared = Arc::new(identity.clone());
+            if index < self.entries.len() {
+                self.entries[index] = shared;
+                self.mention_lens[index] = identity.mentions.len();
+            } else {
+                self.entries.push(shared);
+                self.mention_lens.push(identity.mentions.len());
+            }
+        }
+        if count == 0 {
+            // A rejected scene carries an empty array even in the middle of a
+            // script: it must stay empty, not inherit the accumulated table.
+            return SceneIdentities::default();
+        }
+        SceneIdentities::from_shared(self.entries.clone())
+    }
+
+    /// The document-level table: the final record of every identity, in
+    /// first-registration order. Pointer copies only.
+    pub fn table(&self) -> Vec<Arc<CanonicalIdentity>> {
+        self.entries.clone()
+    }
+}
+
 /// Every fact and proposal extracted for one scene.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct SceneManifest {
@@ -375,8 +510,10 @@ pub struct SceneManifest {
     pub status: String,
     pub reason: Option<String>,
     pub entities: Vec<Candidate>,
-    /// Canonical identities resolved across the whole script.
-    pub identities: Vec<CanonicalIdentity>,
+    /// Canonical identities resolved across the whole script, as the snapshot
+    /// this scene saw. References shared with the document table; serialized
+    /// with the same `identities` key and array shape as before.
+    pub identities: SceneIdentities,
     /// Grounded titles attached only to a nearby, same-sentence PERSON.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub person_roles: Vec<PersonRole>,
@@ -444,6 +581,11 @@ pub struct SemanticManifest {
     pub fingerprint: String,
     pub analyzers: AnalyzerVersions,
     pub scenes: Vec<SceneManifest>,
+    /// The ONE identity record table for the document. Not serialized: v3
+    /// keeps the per-scene historical arrays, and v4 projects this table once
+    /// instead of rebuilding it by scanning the scenes.
+    #[serde(skip)]
+    pub identities: Vec<Arc<CanonicalIdentity>>,
     /// Conservative multi-hop journeys grounded across consecutive scenes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cross_scene_routes: Vec<CrossSceneRoute>,
@@ -470,6 +612,30 @@ pub struct SemanticManifest {
     /// Optional whole-script editorial products computed in this same batch.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editorial: Option<EditorialManifest>,
+}
+
+impl SemanticManifest {
+    /// Rebuilds the shared table from a decoded v3 manifest and replaces each
+    /// scene's private copies with references into it. The per-scene historical
+    /// records are preserved, so re-serializing still produces the same bytes.
+    ///
+    /// Only valid for v3 manifests (each scene list is the accumulated registry
+    /// at that point, in registration order). Idempotent.
+    pub fn normalize_identities(&mut self) {
+        if !self.identities.is_empty() {
+            return;
+        }
+        let mut builder = IdentitySnapshots::new();
+        let views: Vec<SceneIdentities> = self
+            .scenes
+            .iter()
+            .map(|scene| builder.snapshot_from(scene.identities.iter()))
+            .collect();
+        for (scene, view) in self.scenes.iter_mut().zip(views) {
+            scene.identities = view;
+        }
+        self.identities = builder.table();
+    }
 }
 
 /// Bounded editorial projection carried by the semantic manifest. Internal

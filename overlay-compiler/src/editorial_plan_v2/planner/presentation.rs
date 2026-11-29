@@ -154,17 +154,20 @@ pub(super) fn apply_presentation(
 /// ran — the defensive presentation split. Candidates are normally split before
 /// admission, so this only catches authored or externally constructed items.
 /// The pool is the same certified one the lanes use, selected by the fragment's
-/// own word count; the no-repeat set is local to this pass, and an empty pool
-/// leaves the item without a motion rather than pinning a hardcoded id
-/// (ANIMRAND-03).
+/// own word count; the no-repeat state is the plan-scoped one the earlier lanes
+/// already populated, and an empty pool leaves the item without a motion rather
+/// than pinning a hardcoded id (ANIMRAND-03).
 ///
-/// An explicit motion is never touched: the pass only fills empty ids.
+/// An explicit motion is never touched: the pass only fills empty ids. A split
+/// fragment whose source carried an automatic entrance reaches this pass with
+/// an empty id because `split_long_overlay_text` cleared it.
 pub(super) fn assign_split_fragment_motions(
     items: &mut [PlanItemV2],
     request: &EditorialPlanV2Request,
-) {
+    selection: &mut MotionSelectionState,
+) -> Result<(), EditorialPlanError> {
     let seed = creative_seed(request);
-    let mut used: BTreeSet<String> = BTreeSet::new();
+    let policy = PhraseFamilyPolicy::parse(&request.canvas.phrase_motion_family_policy)?;
     for item in items.iter_mut() {
         if item.kind != "text_phrase" || item.template_id != "IMPORTANT_PHRASE" {
             continue;
@@ -191,13 +194,42 @@ pub(super) fn assign_split_fragment_motions(
                 .map(String::as_str)
                 .collect()
         };
+        // PHRASEMOT-05: filter before the family policy, so a strict request
+        // fails closed rather than switching to another family.
+        let bucket =
+            drop_duration_incompatible(bucket, request, item_duration_frames(item, request));
         if bucket.is_empty() {
             continue;
         }
-        let ordered = if words <= 5 {
-            ordered_short_phrase_pool(&bucket, &seed, words)
+        let selected = select_phrase_pool(
+            &bucket,
+            &request.canvas.phrase_motion_family,
+            &request.canvas.phrase_motion_families,
+            policy,
+        )?;
+        let specific = if words <= 5 {
+            bucket_specific_ids(&request.canvas.short_phrase_motions_by_word, words)
         } else {
-            bucket
+            BTreeSet::new()
+        };
+        let ordered = if words <= 5 {
+            let ordered = ordered_short_phrase_pool(
+                &selected.motions,
+                &seed,
+                words,
+                &request.canvas.phrase_motion_families,
+            );
+            prioritize_bucket_specific(ordered, &specific)
+        } else if request.canvas.phrase_motion_families.is_empty() {
+            selected.motions.clone()
+        } else {
+            ordered_phrase_pool(
+                &selected.motions,
+                &seed,
+                &format!("split_text_{words}"),
+                "split_text_family_order",
+                &request.canvas.phrase_motion_families,
+            )
         };
         let start = seeded_index(
             &seed,
@@ -207,15 +239,27 @@ pub(super) fn assign_split_fragment_motions(
             ordered.len(),
         )
         .unwrap_or(0);
-        let motion = (0..ordered.len())
-            .map(|step| ordered[(start + step) % ordered.len()])
-            .find(|candidate| !used.contains(*candidate))
-            .unwrap_or(ordered[start])
-            .to_string();
-        used.insert(motion.clone());
-        item.motion_id = motion;
+        let motion = selection
+            .choose_balanced_preferring(
+                &ordered,
+                &specific,
+                &request.canvas.phrase_motion_families,
+                start,
+            )
+            .expect("non-empty split phrase pool");
+        item.motion_id = motion.to_string();
         mark_motion_origin(item, ORIGIN_AUTO);
+        mark_motion_selection(
+            item,
+            &request.canvas.phrase_motion_families,
+            policy,
+            &request.canvas.animation_catalog_digest,
+        );
+        if let Some(fallback) = selected.fallback.as_ref() {
+            mark_family_fallback(item, fallback);
+        }
     }
+    Ok(())
 }
 
 /// Splits every over-budget text candidate before admission. Doing this here
@@ -632,12 +676,29 @@ fn normalize_presentation_item(item: &mut PlanItemV2) {
 
 /// True for the two editorial roles that ride the bullet lane. Chapter cards
 /// share the lane and therefore the same pin contract.
-fn presentation_bullet_role(params: Option<&Value>) -> bool {
+pub(super) fn presentation_bullet_role(params: Option<&Value>) -> bool {
     params
         .and_then(Value::as_object)
         .and_then(|object| object.get("editorial_role"))
         .and_then(Value::as_str)
         .is_some_and(|role| matches!(role, "scene_bullet" | "chapter_bullet"))
+}
+
+/// Resolves the entrance a bullet pin will apply later in the presentation
+/// pass. Chain admission runs before that pass, so an item whose motion is
+/// still empty must be judged against the pin it will receive, not against an
+/// empty id (which the fail-closed catalog correctly rejects).
+pub(super) fn bullet_pin_motion<'a>(
+    params: Option<&Value>,
+    scene_id: &str,
+    pins: &'a [EditorialBulletStyleV2],
+) -> Option<&'a str> {
+    if !presentation_bullet_role(params) {
+        return None;
+    }
+    pins.iter()
+        .find(|pin| pin.scene_id.trim() == scene_id && !pin.motion_id.trim().is_empty())
+        .map(|pin| pin.motion_id.trim())
 }
 
 fn write_pin_text(
@@ -748,10 +809,10 @@ fn apply_editorial_bullet_pins(items: &mut [PlanItemV2], pins: &[EditorialBullet
 
 mod split_text;
 pub(crate) use split_text::*;
-fn name_category(kind: &str, motion: &str) -> String {
+fn name_category(kind: &str, short_phrase: bool) -> String {
     match kind {
         "map" => "map".to_string(),
-        "text_phrase" if motion.starts_with("short_phrase_") => "short_phrase".to_string(),
+        "text_phrase" if short_phrase => "short_phrase".to_string(),
         "text_phrase" => "phrase".to_string(),
         "number" => "date_number".to_string(),
         "entity_image" | "entity_card" => "entity_image".to_string(),

@@ -9,6 +9,7 @@ use super::*;
 pub(super) fn build_base_candidates(
     request: &EditorialPlanV2Request,
     editorial: &super::super::response::EditorialPlanV2Response,
+    selection: &mut MotionSelectionState,
 ) -> Result<Vec<PlanItemV2>, EditorialPlanError> {
     let mut items = Vec::new();
     for scene in &request.scenes {
@@ -19,12 +20,13 @@ pub(super) fn build_base_candidates(
         if let Some(annotations) = &scene.annotations {
             let first = items.len();
             append_annotations(&mut items, scene, annotations, request);
-            super::visual_recipes::apply_visual_recipes(
+            super::visual_recipes::apply_visual_recipes_with_state(
                 &mut items,
                 scene,
                 annotations,
                 request,
                 first,
+                selection,
             );
         }
     }
@@ -213,28 +215,42 @@ pub(super) fn ordered_short_phrase_pool<'a>(
     pool: &[&'a str],
     seed: &str,
     words: usize,
+    families_by_id: &BTreeMap<String, String>,
+) -> Vec<&'a str> {
+    ordered_phrase_pool(
+        pool,
+        seed,
+        &words.to_string(),
+        "short_phrase_family_order",
+        families_by_id,
+    )
+}
+
+/// Interleaves the families declared by the catalog. The lane string keeps
+/// short, long and split rotations independent while the family metadata is
+/// the only classifier; the legacy prefix rule survives only for a request
+/// that predates `phrase_motion_families` (ANIMRAND-12).
+pub(super) fn ordered_phrase_pool<'a>(
+    pool: &[&'a str],
+    seed: &str,
+    lane: &str,
+    family_order_key: &str,
+    families_by_id: &BTreeMap<String, String>,
 ) -> Vec<&'a str> {
     let mut families: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     for id in pool.iter().copied() {
         families
-            .entry(phrase_motion_family(id).to_string())
+            .entry(phrase_motion_family(id, families_by_id).to_string())
             .or_default()
             .push(id);
     }
     for (family, motions) in families.iter_mut() {
-        if let Some(offset) = seeded_index(seed, "", &words.to_string(), family, motions.len()) {
+        if let Some(offset) = seeded_index(seed, "", lane, family, motions.len()) {
             motions.rotate_left(offset);
         }
     }
     let names: Vec<String> = families.keys().cloned().collect();
-    let family_offset = seeded_index(
-        seed,
-        "",
-        &words.to_string(),
-        "short_phrase_family_order",
-        names.len(),
-    )
-    .unwrap_or(0);
+    let family_offset = seeded_index(seed, "", lane, family_order_key, names.len()).unwrap_or(0);
     let mut ordered = Vec::with_capacity(pool.len());
     let mut indexes = vec![0; names.len()];
     loop {
@@ -255,51 +271,245 @@ pub(super) fn ordered_short_phrase_pool<'a>(
     ordered
 }
 
-fn phrase_motion_family(id: &str) -> &str {
-    [
-        "typewriter",
-        "short_phrase_web",
-        "short_phrase_product",
-        "short_phrase_editorial",
-        "classic_playfair",
-        "doc",
-        "phrase_apple_clean",
-        "text_3d",
-        "brush_phrase",
-    ]
-    .into_iter()
-    .find(|prefix| id.starts_with(prefix))
-    .unwrap_or("other")
+/// The planner's canonical visual family for one phrase motion.
+///
+/// The request map is the only classifier. An id the catalog did not classify
+/// is the explicit `other` bucket: it is never reclassified from the id text,
+/// because a prefix rule silently degrades every new family that does not
+/// happen to share an old spelling. A request that predates the metadata map
+/// therefore has no classified families at all; an unfiltered (auto) request
+/// still works, and a family-filtered one fails closed instead of guessing.
+fn phrase_motion_family<'a>(id: &str, families_by_id: &'a BTreeMap<String, String>) -> &'a str {
+    family_of(id, families_by_id)
 }
 
-fn family_matches(id: &str, requested: &str) -> bool {
+fn family_matches(id: &str, requested: &str, families_by_id: &BTreeMap<String, String>) -> bool {
     let requested = requested.trim().to_ascii_lowercase();
     if requested.is_empty() || requested == "auto" {
         return true;
     }
-    let family = phrase_motion_family(id);
-    let alias = if requested.contains("product") {
-        "short_phrase_product"
-    } else if requested.contains("apple") {
-        "phrase_apple_clean"
-    } else if requested.contains("typewriter") {
-        "typewriter"
-    } else if requested.contains("web") {
-        "short_phrase_web"
-    } else if requested.contains("editorial") {
-        "short_phrase_editorial"
-    } else if requested.contains("playfair") {
-        "classic_playfair"
-    } else if requested.contains("doc") {
-        "doc"
-    } else if requested.contains("3d") {
-        "text_3d"
-    } else if requested.contains("brush") {
-        "brush_phrase"
-    } else {
-        requested.as_str()
+    let family = phrase_motion_family(id, families_by_id);
+    match requested.as_str() {
+        // `apple` is the whole Apple family, not just Apple Clean. The old
+        // alias silently dropped classic and modern Apple motions.
+        "apple" => matches!(family, "classic_apple" | "modern_apple" | "apple_clean"),
+        "classic_playfair" | "playfair" => family == "classic_apple",
+        "phrase_apple_clean" | "apple_clean" => family == "apple_clean",
+        "doc" | "documentary" => family == "documentary",
+        "3d" | "text_3d" => family == "text_3d",
+        "web" | "short_phrase_web" => family == "web",
+        "product" | "short_phrase_product" => family == "product",
+        "editorial" | "short_phrase_editorial" => family == "editorial",
+        "typewriter" => family == "typewriter",
+        "brush" | "brush_phrase" => family == "brush",
+        other => family == other,
+    }
+}
+
+/// Ids the catalog declares specifically for one short-phrase word bucket.
+///
+/// A gesture present in every bucket is the universal shared repertoire (web
+/// and typewriter); a gesture present only in some buckets was authored for
+/// those lengths. The derivation reads the projected buckets, so it needs no
+/// second catalog field and cannot drift from the registry.
+pub(super) fn bucket_specific_ids(
+    buckets: &BTreeMap<String, Vec<String>>,
+    words: usize,
+) -> BTreeSet<String> {
+    let Some(current) = buckets.get(&words.to_string()) else {
+        return BTreeSet::new();
     };
-    family == alias
+    // With fewer than two projected buckets "specific" has no meaning.
+    if buckets.len() < 2 {
+        return BTreeSet::new();
+    }
+    current
+        .iter()
+        .filter(|id| !buckets.values().all(|bucket| bucket.contains(id)))
+        .cloned()
+        .collect()
+}
+
+/// Stable partition: bucket-specific entries first, shared complement after.
+/// Order inside each group is preserved, so the family interleave and the seed
+/// still decide the draw within the preferred set.
+pub(super) fn prioritize_bucket_specific<'a>(
+    ordered: Vec<&'a str>,
+    specific: &BTreeSet<String>,
+) -> Vec<&'a str> {
+    if specific.is_empty() {
+        return ordered;
+    }
+    let mut preferred = Vec::with_capacity(ordered.len());
+    let mut complement = Vec::new();
+    for id in ordered {
+        if specific.contains(id) {
+            preferred.push(id);
+        } else {
+            complement.push(id);
+        }
+    }
+    preferred.extend(complement);
+    preferred
+}
+
+/// Declared policy for a requested phrase family that has no compatible
+/// motion. `strict` is the default: the caller asked for a visual language and
+/// the planner must not dress the plan in another one without saying so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PhraseFamilyPolicy {
+    /// Fail closed with a typed error naming the family and the lane.
+    Strict,
+    /// Use the compatible pool, but stamp the substitution on every affected
+    /// item so the fallback is declared and measurable.
+    Fallback,
+    /// No family constraint: free family-balanced selection.
+    Auto,
+}
+
+/// Version of the phrase selection policy written into every automatic item.
+/// Bumping it is part of changing the policy: a sealed plan then says which
+/// rule produced its motions, and a replay can tell the two policies apart.
+pub(super) const PHRASE_SELECTION_POLICY_VERSION: &str = "phrase_selection_policy.v2";
+
+impl PhraseFamilyPolicy {
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::Strict => "strict",
+            Self::Fallback => "fallback",
+            Self::Auto => "auto",
+        }
+    }
+
+    pub(super) fn parse(value: &str) -> Result<Self, EditorialPlanError> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "" | "strict" => Ok(Self::Strict),
+            "fallback" => Ok(Self::Fallback),
+            "auto" => Ok(Self::Auto),
+            other => Err(EditorialPlanError::invalid(
+                "canvas.phrase_motion_family_policy",
+                format!(
+                    "unknown phrase motion family policy {other:?}; expected strict, fallback or auto"
+                ),
+            )),
+        }
+    }
+}
+
+/// What actually happened to a requested family.
+pub(super) struct PhraseFamilyFallback {
+    pub(super) requested: String,
+    pub(super) applied: String,
+    pub(super) reason: String,
+}
+
+/// A phrase pool after the declared family policy ran.
+pub(super) struct SelectedPhrasePool<'a> {
+    pub(super) motions: Vec<&'a str>,
+    pub(super) fallback: Option<PhraseFamilyFallback>,
+}
+
+/// Applies the declared family policy to a compatible pool.
+///
+/// - `strict` (default): an unavailable family is a typed contract error;
+/// - `fallback`: the whole compatible pool is used and the substitution is
+///   returned so the caller can stamp it on the item;
+/// - `auto`: the family selector is ignored entirely.
+///
+/// There is no fourth, silent path: every outcome is either honoured or
+/// declared.
+pub(super) fn select_phrase_pool<'a>(
+    pool: &[&'a str],
+    requested: &str,
+    families_by_id: &BTreeMap<String, String>,
+    policy: PhraseFamilyPolicy,
+) -> Result<SelectedPhrasePool<'a>, EditorialPlanError> {
+    let requested = requested.trim();
+    if policy == PhraseFamilyPolicy::Auto
+        || requested.is_empty()
+        || requested.eq_ignore_ascii_case("auto")
+    {
+        return Ok(SelectedPhrasePool {
+            motions: pool.to_vec(),
+            fallback: None,
+        });
+    }
+    let filtered: Vec<&str> = pool
+        .iter()
+        .copied()
+        .filter(|id| family_matches(id, requested, families_by_id))
+        .collect();
+    if !filtered.is_empty() {
+        return Ok(SelectedPhrasePool {
+            motions: filtered,
+            fallback: None,
+        });
+    }
+    match policy {
+        PhraseFamilyPolicy::Strict => Err(EditorialPlanError::invalid(
+            "canvas.phrase_motion_family",
+            format!("no motion in the supplied pool matches requested family {requested:?}"),
+        )),
+        PhraseFamilyPolicy::Fallback => Ok(SelectedPhrasePool {
+            motions: pool.to_vec(),
+            fallback: Some(PhraseFamilyFallback {
+                requested: requested.to_string(),
+                applied: "auto".to_string(),
+                reason: "no compatible motion in the requested family".to_string(),
+            }),
+        }),
+        PhraseFamilyPolicy::Auto => unreachable!("auto returned above"),
+    }
+}
+
+/// Stamps the selection evidence on an automatically chosen entrance: the
+/// policy version, the canonical family of the chosen id, the declared family
+/// policy and the catalog fingerprint the choice was made against. It rides
+/// `params`, the open map the seal already carries, so a report can measure
+/// family distribution and replay the decision without a contract change.
+pub(super) fn mark_motion_selection(
+    item: &mut PlanItemV2,
+    families_by_id: &BTreeMap<String, String>,
+    policy: PhraseFamilyPolicy,
+    catalog_digest: &str,
+) {
+    let family = phrase_motion_family(&item.motion_id, families_by_id).to_string();
+    let mut params = item
+        .params
+        .take()
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    params.insert(
+        "motion_selection_policy".to_string(),
+        json!(PHRASE_SELECTION_POLICY_VERSION),
+    );
+    params.insert("motion_family".to_string(), json!(family));
+    params.insert("motion_family_policy".to_string(), json!(policy.as_str()));
+    let catalog_digest = catalog_digest.trim();
+    if !catalog_digest.is_empty() {
+        params.insert("motion_catalog_digest".to_string(), json!(catalog_digest));
+    }
+    item.params = Some(Value::Object(params));
+}
+
+/// Records a declared family substitution on the item. It rides `params`, the
+/// same open map that already carries `motion_origin`, so the seal does not
+/// need a contract change and the replay keeps the evidence.
+pub(super) fn mark_family_fallback(item: &mut PlanItemV2, fallback: &PhraseFamilyFallback) {
+    let mut params = item
+        .params
+        .take()
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    params.insert(
+        "motion_family_fallback".to_string(),
+        json!({
+            "requested": fallback.requested,
+            "applied": fallback.applied,
+            "reason": fallback.reason,
+        }),
+    );
+    item.params = Some(Value::Object(params));
 }
 
 pub(super) fn motion_seed(request: &EditorialPlanV2Request) -> &str {
@@ -320,6 +530,50 @@ pub(super) fn creative_seed(request: &EditorialPlanV2Request) -> String {
     format!("{}\x00{}", motion_seed(request), request.plan.plan_id)
 }
 
+/// Frame budget of one item, rounded down: a motion that declares a longer
+/// minimum cannot fit the layer even allowing for a partial last frame.
+/// `fps_num`/`fps_den` are validated positive at the request boundary.
+pub(super) fn item_duration_frames(item: &PlanItemV2, request: &EditorialPlanV2Request) -> i64 {
+    let (start, end) = item.window_us();
+    let micros = (end - start).max(0);
+    if micros == 0 {
+        return 0;
+    }
+    micros
+        .saturating_mul(request.plan.fps_num)
+        .saturating_div(1_000_000 * request.plan.fps_den)
+}
+
+/// Drops the phrase candidates whose declared minimum exceeds the item's own
+/// frame budget. A motion without declared bounds is adaptive (the typewriter
+/// gestures) and always stays eligible. The pool is never emptied: when every
+/// candidate declares a floor the item cannot meet, the original order is kept
+/// so the lane still gets an entrance instead of failing the plan.
+pub(super) fn drop_duration_incompatible<'a>(
+    ordered: Vec<&'a str>,
+    request: &EditorialPlanV2Request,
+    frames: i64,
+) -> Vec<&'a str> {
+    if frames <= 0 || request.canvas.phrase_motion_duration_bounds.is_empty() {
+        return ordered;
+    }
+    let kept: Vec<&'a str> = ordered
+        .iter()
+        .copied()
+        .filter(
+            |id| match request.canvas.phrase_motion_duration_bounds.get(*id) {
+                Some(bounds) => bounds.minimum_frames <= frames,
+                None => true,
+            },
+        )
+        .collect();
+    if kept.is_empty() {
+        ordered
+    } else {
+        kept
+    }
+}
+
 /// Rotates the long-phrase entrance pool for every 6+ word phrase. The long
 /// lane has no pin and no per-length buckets: the only requirement is that two
 /// long phrases in the same plan do not share the presentation default, which
@@ -329,7 +583,8 @@ pub(super) fn creative_seed(request: &EditorialPlanV2Request) -> String {
 pub(super) fn assign_long_phrase_motions(
     items: &mut [PlanItemV2],
     request: &EditorialPlanV2Request,
-) {
+    selection: &mut MotionSelectionState,
+) -> Result<(), EditorialPlanError> {
     let all_pool: Vec<&str> = request
         .canvas
         .long_phrase_motions
@@ -337,27 +592,10 @@ pub(super) fn assign_long_phrase_motions(
         .map(String::as_str)
         .collect();
     if all_pool.is_empty() {
-        return;
+        return Ok(());
     }
-    let filtered: Vec<&str> = all_pool
-        .iter()
-        .copied()
-        .filter(|id| family_matches(id, &request.canvas.phrase_motion_family))
-        .collect();
-    let pool = if filtered.is_empty() {
-        all_pool
-    } else {
-        filtered
-    };
-    let mut ordered = Vec::with_capacity(pool.len());
-    let mut seen = BTreeSet::new();
-    for motion in pool {
-        if seen.insert(motion) {
-            ordered.push(motion);
-        }
-    }
+    let policy = PhraseFamilyPolicy::parse(&request.canvas.phrase_motion_family_policy)?;
     let seed = creative_seed(request);
-    let mut used = BTreeSet::new();
     for item in items.iter_mut() {
         if item.kind != "text_phrase" || item.template_id != "IMPORTANT_PHRASE" {
             continue;
@@ -368,6 +606,41 @@ pub(super) fn assign_long_phrase_motions(
         if word_count(&item.text) < 6 {
             continue;
         }
+        // PHRASEMOT-05: the declared duration floor filters the pool BEFORE the
+        // family policy, so `strict` fails closed instead of silently drawing
+        // an entrance from a different family.
+        let pool = drop_duration_incompatible(
+            all_pool.clone(),
+            request,
+            item_duration_frames(item, request),
+        );
+        let selected = select_phrase_pool(
+            &pool,
+            &request.canvas.phrase_motion_family,
+            &request.canvas.phrase_motion_families,
+            policy,
+        )?;
+        let mut ordered = Vec::with_capacity(selected.motions.len());
+        let mut seen = BTreeSet::new();
+        for motion in selected.motions {
+            if seen.insert(motion) {
+                ordered.push(motion);
+            }
+        }
+        // A legacy request keeps the raw registry order (frozen goldens); a
+        // catalog-backed request interleaves the declared families so a short
+        // run cannot spend every slot on the largest family.
+        let ordered = if request.canvas.phrase_motion_families.is_empty() {
+            ordered
+        } else {
+            ordered_phrase_pool(
+                &ordered,
+                &seed,
+                "long_phrase_motion",
+                "long_phrase_family_order",
+                &request.canvas.phrase_motion_families,
+            )
+        };
         let start = seeded_index(
             &seed,
             &item.scene_id,
@@ -376,14 +649,29 @@ pub(super) fn assign_long_phrase_motions(
             ordered.len(),
         )
         .unwrap_or(0);
-        let motion = (0..ordered.len())
-            .map(|step| ordered[(start + step) % ordered.len()])
-            .find(|candidate| !used.contains(candidate))
-            .unwrap_or(ordered[start]);
-        used.insert(motion);
+        let motion = selection
+            .choose_balanced(
+                &ordered,
+                &request.canvas.phrase_motion_families,
+                // The lane start is the seeded index; the balancing rotates
+                // the family choice from there instead of always starting
+                // with the alphabetically first family.
+                start,
+            )
+            .expect("non-empty long phrase pool");
         item.motion_id = motion.to_string();
         mark_motion_origin(item, ORIGIN_AUTO);
+        mark_motion_selection(
+            item,
+            &request.canvas.phrase_motion_families,
+            policy,
+            &request.canvas.animation_catalog_digest,
+        );
+        if let Some(fallback) = selected.fallback.as_ref() {
+            mark_family_fallback(item, fallback);
+        }
     }
+    Ok(())
 }
 
 /// Rotates the certified date and metric presentation pools for every numeric

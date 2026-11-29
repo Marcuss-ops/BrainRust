@@ -18,12 +18,29 @@ use super::*;
 /// appended for that scene only. `first` is the index where this scene started
 /// contributing items. The legacy pair is consumed as the first element; a
 /// producer that sends both forms does not apply the same fact twice.
+#[cfg(test)]
 pub(super) fn apply_visual_recipes(
     items: &mut Vec<PlanItemV2>,
     scene: &SceneV2,
     annotations: &SceneAnnotationsV2,
     request: &EditorialPlanV2Request,
     first: usize,
+) {
+    let mut selection = MotionSelectionState::default();
+    apply_visual_recipes_with_state(items, scene, annotations, request, first, &mut selection);
+}
+
+/// The planner entry point: recipes draw from the plan-scoped selection state,
+/// so a recipe cannot repeat a gesture another lane already spent (and the
+/// lanes that run later see the recipe's picks as used). The wrapper above
+/// exists only for tests that exercise one scene in isolation.
+pub(super) fn apply_visual_recipes_with_state(
+    items: &mut Vec<PlanItemV2>,
+    scene: &SceneV2,
+    annotations: &SceneAnnotationsV2,
+    request: &EditorialPlanV2Request,
+    first: usize,
+    selection: &mut MotionSelectionState,
 ) {
     let recipe = annotations.visual_recipe.trim();
     let mut skip_first_listed = false;
@@ -35,6 +52,7 @@ pub(super) fn apply_visual_recipes(
             annotations.visual_payload.as_ref(),
             request,
             first,
+            selection,
         );
         skip_first_listed = annotations.visual_recipes.first().is_some_and(|spec| {
             spec.recipe.trim() == recipe && spec.payload == annotations.visual_payload
@@ -52,6 +70,7 @@ pub(super) fn apply_visual_recipes(
             spec.payload.as_ref(),
             request,
             first,
+            selection,
         );
     }
 }
@@ -63,23 +82,26 @@ fn apply_visual_recipe(
     payload: Option<&Value>,
     request: &EditorialPlanV2Request,
     first: usize,
+    selection: &mut MotionSelectionState,
 ) {
     let Some(payload) = payload else {
         return;
     };
     match recipe {
-        "counter_odometer" => apply_counter_odometer(items, scene, payload, request, first),
+        "counter_odometer" => {
+            apply_counter_odometer(items, scene, payload, request, first, selection)
+        }
         "role_lower_third" => {
             append_role_lower_third(items, scene, payload, request);
         }
         "quote_attribution" => apply_quote_attribution(items, payload, first),
-        "source_highlight" => apply_source_highlight(items, payload, first, request),
+        "source_highlight" => apply_source_highlight(items, payload, first, request, selection),
         "route_map" => apply_route_order(items, payload, first),
         "relative_time_jump" => {
-            apply_relative_time_jump(items, scene, payload, request, first);
+            apply_relative_time_jump(items, scene, payload, request, first, selection);
         }
-        "cause_effect_card" => append_cause_effect_card(items, scene, payload, request),
-        "process_stepper" => append_process_stepper(items, scene, payload, request),
+        "cause_effect_card" => append_cause_effect_card(items, scene, payload, request, selection),
+        "process_stepper" => append_process_stepper(items, scene, payload, request, selection),
         "entity_attribute_list" => append_entity_attribute_list(items, scene, payload, request),
         // TICKET-48 decision: these three stay validated-but-inert. Each needs
         // a layout the renderer does not certify, they fired in 3, 1 and 0 of
@@ -138,6 +160,7 @@ fn apply_relative_time_jump(
     payload: &Value,
     request: &EditorialPlanV2Request,
     first: usize,
+    selection: &mut MotionSelectionState,
 ) {
     let delta = text(payload, "delta_label");
     let resolved = text(payload, "resolved_date");
@@ -168,15 +191,17 @@ fn apply_relative_time_jump(
         item.text = format!("{}\n{delta}", item.text.trim());
         item.template_id = "TIMELINE_DATE_CARD".to_string();
         if item.motion_id.trim().is_empty() {
-            item.motion_id = seeded_preset(
-                &request.plan.plan_id,
+            if let Some(motion) = choose_from_pool(
+                selection,
+                &date_pool,
+                request,
                 &scene.id,
                 &item.id,
                 "recipe_relative_time_jump",
-                &date_pool,
-            )
-            .unwrap_or_default();
-            mark_motion_origin(item, ORIGIN_AUTO);
+            ) {
+                item.motion_id = motion;
+                mark_motion_origin(item, ORIGIN_AUTO);
+            }
         }
         return;
     }
@@ -194,15 +219,17 @@ fn apply_relative_time_jump(
         format!("{resolved}\n{delta}"),
     );
     item.params = Some(json!({"position": "center", "style": "date"}));
-    item.motion_id = seeded_preset(
-        &request.plan.plan_id,
+    if let Some(motion) = choose_from_pool(
+        selection,
+        &date_pool,
+        request,
         &scene.id,
         &item.id,
         "recipe_relative_time_jump",
-        &date_pool,
-    )
-    .unwrap_or_default();
-    mark_motion_origin(&mut item, ORIGIN_AUTO);
+    ) {
+        item.motion_id = motion;
+        mark_motion_origin(&mut item, ORIGIN_AUTO);
+    }
     items.push(item);
 }
 
@@ -214,6 +241,7 @@ fn append_cause_effect_card(
     scene: &SceneV2,
     payload: &Value,
     request: &EditorialPlanV2Request,
+    selection: &mut MotionSelectionState,
 ) {
     let cause = text(payload, "cause_text");
     let effect = text(payload, "effect_text");
@@ -247,16 +275,20 @@ fn append_cause_effect_card(
         (end_us - start_us).max(2_500_000),
         format!("CAUSA: {cause}\n→ EFFETTO: {effect}"),
     );
-    item.motion_id = seeded_recipe_motion(
+    let frames = item_duration_frames(&item, request);
+    item.motion_id = choose_recipe_motion(
+        selection,
         request,
         &scene.id,
         &item.id,
         "recipe_cause_effect",
         &item.text,
+        frames,
     )
     .unwrap_or_default();
-    mark_motion_origin(&mut item, ORIGIN_AUTO);
     item.params = Some(json!({"priority": 0.8, "presentation_role": "cause_effect"}));
+    mark_motion_origin(&mut item, ORIGIN_AUTO);
+    mark_recipe_phrase_selection(&mut item, request);
     items.push(item);
 }
 
@@ -269,6 +301,7 @@ fn append_process_stepper(
     scene: &SceneV2,
     payload: &Value,
     request: &EditorialPlanV2Request,
+    selection: &mut MotionSelectionState,
 ) {
     let Some(steps) = payload.get("steps").and_then(Value::as_array) else {
         return;
@@ -312,16 +345,20 @@ fn append_process_stepper(
             (end_us - start_us).max(1_800_000),
             format!("{}. {label}", index + 1),
         );
-        item.motion_id = seeded_recipe_motion(
+        let frames = item_duration_frames(&item, request);
+        item.motion_id = choose_recipe_motion(
+            selection,
             request,
             &scene.id,
             &item.id,
             "recipe_process_step",
             &item.text,
+            frames,
         )
         .unwrap_or_default();
-        mark_motion_origin(&mut item, ORIGIN_AUTO);
         item.params = Some(json!({"priority": 0.79, "presentation_role": "process_step"}));
+        mark_motion_origin(&mut item, ORIGIN_AUTO);
+        mark_recipe_phrase_selection(&mut item, request);
         items.push(item);
     }
 }
@@ -362,6 +399,7 @@ fn apply_counter_odometer(
     payload: &Value,
     request: &EditorialPlanV2Request,
     first: usize,
+    selection: &mut MotionSelectionState,
 ) {
     let subject = text(payload, "subject_label");
     if subject.is_empty() || subject.chars().count() > 32 {
@@ -392,12 +430,13 @@ fn apply_counter_odometer(
     // re-animate a motion the producer pinned (ANIMRAND-09).
     if item.motion_id.trim().is_empty() {
         let metric_pool = metric_motion_pool(request);
-        if let Some(motion) = seeded_preset(
-            &request.plan.plan_id,
+        if let Some(motion) = choose_from_pool(
+            selection,
+            &metric_pool,
+            request,
             &scene.id,
             &item.id,
             "recipe_counter_odometer",
-            &metric_pool,
         ) {
             item.motion_id = motion;
             mark_motion_origin(item, ORIGIN_AUTO);
@@ -621,6 +660,7 @@ fn apply_source_highlight(
     payload: &Value,
     first: usize,
     request: &EditorialPlanV2Request,
+    selection: &mut MotionSelectionState,
 ) {
     let source = normalize(text(payload, "source_label"));
     let highlight = normalize(text(payload, "highlight_text"));
@@ -644,15 +684,18 @@ fn apply_source_highlight(
             .iter()
             .map(String::as_str)
             .collect();
-        item.motion_id = seeded_preset(
-            &request.plan.plan_id,
+        if let Some(motion) = choose_from_pool(
+            selection,
+            &pool,
+            request,
             &item.scene_id,
             &item.id,
             "recipe_source_highlight",
-            &pool,
-        )
-        .unwrap_or_default();
-        mark_motion_origin(item, ORIGIN_AUTO);
+        ) {
+            item.motion_id = motion;
+            mark_motion_origin(item, ORIGIN_AUTO);
+            mark_recipe_phrase_selection(item, request);
+        }
     }
 }
 
@@ -681,15 +724,58 @@ fn recipe_motion_pool<'a>(request: &'a EditorialPlanV2Request, text: &str) -> Ve
     }
 }
 
-fn seeded_recipe_motion(
+fn choose_recipe_motion(
+    selection: &mut MotionSelectionState,
     request: &EditorialPlanV2Request,
     scene_id: &str,
     item_id: &str,
     family: &str,
     text: &str,
+    frames: i64,
 ) -> Option<String> {
-    let pool = recipe_motion_pool(request, text);
-    seeded_preset(&request.plan.plan_id, scene_id, item_id, family, &pool)
+    let pool = drop_duration_incompatible(recipe_motion_pool(request, text), request, frames);
+    choose_from_pool(selection, &pool, request, scene_id, item_id, family)
+}
+
+/// Draws a recipe entrance from the plan-scoped state: the same creative seed,
+/// the same anti-repeat set and the same family balance as the phrase lanes.
+/// A recipe is an automatic lane, so it must not keep its own independent
+/// rotation (ANIMRAND-07, PHRASEMOT-04).
+/// Stamps the same selection evidence as the phrase lanes on a recipe phrase.
+/// Recipes share the plan state; the evidence makes their automatic choices
+/// auditable and records the catalog they were drawn from.
+fn mark_recipe_phrase_selection(item: &mut PlanItemV2, request: &EditorialPlanV2Request) {
+    let policy = PhraseFamilyPolicy::parse(&request.canvas.phrase_motion_family_policy)
+        .unwrap_or(PhraseFamilyPolicy::Auto);
+    mark_motion_selection(
+        item,
+        &request.canvas.phrase_motion_families,
+        policy,
+        &request.canvas.animation_catalog_digest,
+    );
+}
+
+fn choose_from_pool(
+    selection: &mut MotionSelectionState,
+    pool: &[&str],
+    request: &EditorialPlanV2Request,
+    scene_id: &str,
+    item_id: &str,
+    family: &str,
+) -> Option<String> {
+    let mut ordered: Vec<&str> = Vec::with_capacity(pool.len());
+    let mut seen = BTreeSet::new();
+    for id in pool.iter().copied() {
+        if seen.insert(id) {
+            ordered.push(id);
+        }
+    }
+    if ordered.is_empty() {
+        return None;
+    }
+    let seed = creative_seed(request);
+    let start = seeded_index(&seed, scene_id, item_id, family, ordered.len()).unwrap_or(0);
+    selection.choose(&ordered, start).map(str::to_string)
 }
 
 /// Route pins are the scene's existing map items, reordered to the waypoint

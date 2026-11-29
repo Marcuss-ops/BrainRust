@@ -21,7 +21,7 @@ fn scene(scene_id: &str, entities: Vec<ExtractedCandidate>) -> SceneManifest {
         status: "valid".to_string(),
         reason: None,
         entities,
-        identities: Vec::new(),
+        identities: Default::default(),
         person_roles: Vec::new(),
         age_facts: Vec::new(),
         entity_attribute_lists: Vec::new(),

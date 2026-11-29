@@ -17,8 +17,8 @@
 //! - typed chart points that keep value/period/unit together;
 //! - a map photo callout anchored on a pin, with a verified asset.
 //!
-//! Chain participation comes from the declared capability catalog, not from the
-//! `short_phrase_` id prefix the planner uses today.
+//! Chain participation comes from the declared capability catalog, never from a
+//! `short_phrase_` id prefix.
 
 use std::fmt;
 

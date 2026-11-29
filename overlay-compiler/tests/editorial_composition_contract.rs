@@ -148,7 +148,7 @@ fn corpus_verdicts_match_the_planner_contract() {
 
 /// The chain verdict is declared by the catalog, not by the motion id prefix.
 /// Both motions below share the `short_phrase_` prefix and disagree, which is
-/// exactly what the planner's `starts_with("short_phrase_")` rule cannot say.
+/// exactly what an id-prefix rule cannot say.
 #[test]
 fn chain_admission_is_a_declared_capability() {
     let Some((_, _, catalog)) = load_corpus() else {

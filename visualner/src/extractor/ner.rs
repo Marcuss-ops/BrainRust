@@ -8,8 +8,30 @@ use super::values::Candidate;
 use gliner25_rs::{BoundaryConfig, BoundaryEngine, BoundaryParams, ExecutionMode, SchemaTask};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Sender};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender, SyncSender};
 use std::sync::OnceLock;
+use std::time::Duration;
+
+/// Requests that may wait for the single model thread before `send` blocks.
+/// A bounded queue turns overload into backpressure instead of unbounded RSS.
+pub const DEFAULT_QUEUE_CAPACITY: usize = 32;
+/// Hard ceiling for an explicitly configured queue.
+pub const MAX_QUEUE_CAPACITY: usize = 4_096;
+/// A zero-shot inference that has not answered within this window is treated
+/// as a failure. Without it a hung model blocks the caller forever.
+pub const DEFAULT_INFERENCE_TIMEOUT_MS: u64 = 120_000;
+/// ONNX intra-op threads for the GLiNER sessions. `gliner25-rs` defaults to 4;
+/// naming the value keeps the worker's resource report truthful before a model
+/// is loaded, and keeps the limit explicit instead of implicit in a crate.
+pub const DEFAULT_ORT_THREADS: usize = 4;
+/// Ceiling for an explicit request: more intra-op threads cannot help a
+/// zero-shot model and only oversubscribe the host.
+pub const MAX_ORT_THREADS: usize = 16;
+
+/// Budget-resolved ONNX thread count. Written once by the worker before the
+/// model thread starts, so it cannot race with session creation.
+static ORT_THREADS: OnceLock<usize> = OnceLock::new();
 
 const ENTITY_LABELS: [&str; 11] = [
     "person",
@@ -25,7 +47,12 @@ const ENTITY_LABELS: [&str; 11] = [
     "brand",
 ];
 
-static NER_WORKER: OnceLock<Result<Sender<ModelRequest>, String>> = OnceLock::new();
+static NER_WORKER: OnceLock<Result<SyncSender<ModelRequest>, String>> = OnceLock::new();
+/// Requests accepted but not yet answered by the model thread (queued plus
+/// in inference). Decremented by the worker thread, so a timed-out request
+/// still counts until the model actually finishes: that backlog is real.
+static NER_QUEUED: AtomicUsize = AtomicUsize::new(0);
+static NER_TIMEOUTS: AtomicU64 = AtomicU64::new(0);
 
 struct ModelRequest {
     source: String,
@@ -54,19 +81,43 @@ pub(super) fn candidates(source: &str, language: &str) -> Result<(bool, Vec<Cand
     }
     let worker = worker(&model_dir)?;
     let (response, result) = mpsc::channel();
-    worker
+    // Count before sending: the worker owns the decrement, so a request that
+    // times out stays visible as backlog until the model actually answers.
+    NER_QUEUED.fetch_add(1, Ordering::Relaxed);
+    if worker
         .send(ModelRequest {
             source: source.to_string(),
             language: language.to_string(),
             response,
         })
-        .map_err(|_| "GLiNER2.5 worker stopped unexpectedly".to_string())?;
-    Ok((
-        true,
-        result
-            .recv()
-            .map_err(|_| "GLiNER2.5 worker dropped its response".to_string())??,
-    ))
+        .is_err()
+    {
+        NER_QUEUED.fetch_sub(1, Ordering::Relaxed);
+        return Err("GLiNER2.5 worker stopped unexpectedly".to_string());
+    }
+    Ok((true, receive_candidates(result, inference_timeout())?))
+}
+
+/// Waits for one inference result with a deadline. A timeout is reported as an
+/// error and counted, never retried automatically: retrying a saturated model
+/// would only lengthen the queue.
+fn receive_candidates(
+    receiver: mpsc::Receiver<Result<Vec<Candidate>, String>>,
+    timeout: Duration,
+) -> Result<Vec<Candidate>, String> {
+    match receiver.recv_timeout(timeout) {
+        Ok(result) => result,
+        Err(RecvTimeoutError::Timeout) => {
+            NER_TIMEOUTS.fetch_add(1, Ordering::Relaxed);
+            Err(format!(
+                "GLiNER2.5 inference produced no response within {} ms",
+                timeout.as_millis()
+            ))
+        }
+        Err(RecvTimeoutError::Disconnected) => {
+            Err("GLiNER2.5 worker dropped its response".to_string())
+        }
+    }
 }
 
 /// Non-invasive NER state for the worker health response. Reading it never
@@ -81,6 +132,12 @@ pub struct NerStatus {
     pub model_dir: String,
     /// The model thread has been started successfully in this process.
     pub worker_started: bool,
+    /// Bound on accepted-but-unanswered requests.
+    pub queue_capacity: usize,
+    /// Requests currently queued or in inference.
+    pub queued_requests: usize,
+    /// Requests abandoned because the deadline expired.
+    pub timeouts: u64,
 }
 
 pub fn status() -> NerStatus {
@@ -90,7 +147,59 @@ pub fn status() -> NerStatus {
         model_installed: has_local_model(&model_dir),
         model_dir: model_dir.to_string_lossy().into_owned(),
         worker_started: matches!(NER_WORKER.get(), Some(Ok(_))),
+        queue_capacity: queue_capacity(),
+        queued_requests: NER_QUEUED.load(Ordering::Relaxed),
+        timeouts: NER_TIMEOUTS.load(Ordering::Relaxed),
     }
+}
+
+/// Effective ONNX intra-op thread count for the GLiNER sessions.
+pub fn ner_ort_threads() -> usize {
+    *ORT_THREADS
+        .get_or_init(|| ort_threads_setting(std::env::var("BRAINRUST_ORT_THREADS").ok().as_deref()))
+}
+
+/// Installs the budget-resolved value before the model thread starts. A second
+/// call returns the value already in force, because the sessions may exist.
+pub fn set_ner_ort_threads(threads: usize) -> usize {
+    let threads = threads.clamp(1, MAX_ORT_THREADS);
+    match ORT_THREADS.set(threads) {
+        Ok(()) => threads,
+        Err(_) => ner_ort_threads(),
+    }
+}
+
+fn ort_threads_setting(value: Option<&str>) -> usize {
+    value
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|threads| *threads > 0)
+        .unwrap_or(DEFAULT_ORT_THREADS)
+        .clamp(1, MAX_ORT_THREADS)
+}
+
+fn queue_capacity() -> usize {
+    queue_capacity_setting(std::env::var("BRAINRUST_NER_QUEUE").ok().as_deref())
+}
+
+fn queue_capacity_setting(value: Option<&str>) -> usize {
+    value
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|capacity| *capacity > 0)
+        .unwrap_or(DEFAULT_QUEUE_CAPACITY)
+        .clamp(1, MAX_QUEUE_CAPACITY)
+}
+
+fn inference_timeout() -> Duration {
+    timeout_setting(std::env::var("BRAINRUST_NER_TIMEOUT_MS").ok().as_deref())
+}
+
+fn timeout_setting(value: Option<&str>) -> Duration {
+    let millis = value
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|millis| *millis > 0)
+        .unwrap_or(DEFAULT_INFERENCE_TIMEOUT_MS)
+        .min(60 * 60 * 1_000);
+    Duration::from_millis(millis)
 }
 
 fn requested_mode() -> &'static str {
@@ -108,7 +217,7 @@ fn is_disabled_value(value: &str) -> bool {
     )
 }
 
-fn worker(model_dir: &std::path::Path) -> Result<&'static Sender<ModelRequest>, String> {
+fn worker(model_dir: &std::path::Path) -> Result<&'static SyncSender<ModelRequest>, String> {
     let model_dir = model_dir.to_path_buf();
     // The whole initialization (channel + thread spawn) runs inside
     // `get_or_init`, so concurrent callers cannot spawn two model loaders.
@@ -117,8 +226,10 @@ fn worker(model_dir: &std::path::Path) -> Result<&'static Sender<ModelRequest>, 
 
 /// Starts one worker thread and returns its request sender. Extracted from
 /// `worker()` so the error path can be tested without touching the global.
-fn spawn_worker(model_dir: PathBuf) -> Result<Sender<ModelRequest>, String> {
-    let (requests, incoming) = mpsc::channel::<ModelRequest>();
+fn spawn_worker(model_dir: PathBuf) -> Result<SyncSender<ModelRequest>, String> {
+    // Bounded on purpose: the model runs one request at a time, so accepting
+    // an unbounded backlog only grows memory and latency.
+    let (requests, incoming) = mpsc::sync_channel::<ModelRequest>(queue_capacity());
     std::thread::Builder::new()
         .name("visualner-gliner25".to_string())
         .spawn(move || {
@@ -131,6 +242,9 @@ fn spawn_worker(model_dir: PathBuf) -> Result<Sender<ModelRequest>, String> {
                         extract_candidates(model, &request.source, &request.language)
                     });
                 let _ = request.response.send(candidates);
+                // Released only after the answer, so the counter reflects the
+                // real backlog including an inference that overran its deadline.
+                NER_QUEUED.fetch_sub(1, Ordering::Relaxed);
             }
         })
         .map(|_| requests)
@@ -325,7 +439,9 @@ pub fn configure_runtime() {
 
 fn load_model(model_dir: &std::path::Path) -> Result<BoundaryEngine, String> {
     gliner25_rs::init("visualner-gliner25");
-    let config = BoundaryConfig::new(model_dir).with_execution(ExecutionMode::Standard);
+    let config = BoundaryConfig::new(model_dir)
+        .with_execution(ExecutionMode::Standard)
+        .with_intra_threads(ner_ort_threads());
     BoundaryEngine::new(config).map_err(|error| {
         let message = format!("GLiNER2.5 initialization failed: {error}");
         eprintln!("visualner: {message}");
@@ -401,6 +517,49 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
+
+    #[test]
+    fn a_silent_inference_times_out_instead_of_blocking_the_caller() {
+        let (sender, receiver) = mpsc::channel();
+        let error = receive_candidates(receiver, Duration::from_millis(20))
+            .expect_err("a silent worker must not block the caller");
+        assert!(error.contains("no response within 20 ms"), "{error}");
+        drop(sender);
+    }
+
+    #[test]
+    fn ort_thread_settings_are_bounded() {
+        assert_eq!(ort_threads_setting(None), DEFAULT_ORT_THREADS);
+        assert_eq!(ort_threads_setting(Some("0")), DEFAULT_ORT_THREADS);
+        assert_eq!(ort_threads_setting(Some("2")), 2);
+        assert_eq!(ort_threads_setting(Some("1000")), MAX_ORT_THREADS);
+    }
+
+    #[test]
+    fn queue_capacity_and_deadline_settings_are_bounded() {
+        assert_eq!(queue_capacity_setting(None), DEFAULT_QUEUE_CAPACITY);
+        assert_eq!(queue_capacity_setting(Some("0")), DEFAULT_QUEUE_CAPACITY);
+        assert_eq!(
+            queue_capacity_setting(Some("not-a-number")),
+            DEFAULT_QUEUE_CAPACITY
+        );
+        assert_eq!(queue_capacity_setting(Some("1")), 1);
+        assert_eq!(queue_capacity_setting(Some("999999")), MAX_QUEUE_CAPACITY);
+
+        assert_eq!(
+            timeout_setting(None),
+            Duration::from_millis(DEFAULT_INFERENCE_TIMEOUT_MS)
+        );
+        assert_eq!(
+            timeout_setting(Some("0")),
+            Duration::from_millis(DEFAULT_INFERENCE_TIMEOUT_MS)
+        );
+        assert_eq!(timeout_setting(Some("25")), Duration::from_millis(25));
+        assert_eq!(
+            timeout_setting(Some("999999999999")),
+            Duration::from_millis(60 * 60 * 1_000)
+        );
+    }
 
     #[test]
     fn concurrent_initialization_runs_the_closure_once() {

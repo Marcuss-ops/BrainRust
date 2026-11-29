@@ -38,6 +38,30 @@ pub(super) fn mark_motion_origin(item: &mut PlanItemV2, origin: &str) {
     item.params = Some(Value::Object(params));
 }
 
+/// The recorded provenance of the item's entrance, when one is present.
+pub(super) fn motion_origin(item: &PlanItemV2) -> Option<&str> {
+    item.params
+        .as_ref()
+        .and_then(Value::as_object)
+        .and_then(|params| params.get("motion_origin"))
+        .and_then(Value::as_str)
+}
+
+/// Removes a provenance stamp after the lane clears the motion it described.
+/// An empty params object is normalized back to `None`; otherwise the renderer
+/// would receive `{}` for an item that has no presenter parameters.
+pub(super) fn clear_motion_origin(item: &mut PlanItemV2) {
+    let empty = if let Some(params) = item.params.as_mut().and_then(Value::as_object_mut) {
+        params.remove("motion_origin");
+        params.is_empty()
+    } else {
+        false
+    };
+    if empty {
+        item.params = None;
+    }
+}
+
 pub(super) fn mark_caption_origin(item: &mut PlanItemV2, origin: &str) {
     let mut params = item
         .params
@@ -54,7 +78,10 @@ pub(super) fn mark_caption_origin(item: &mut PlanItemV2, origin: &str) {
 /// producer already did.
 pub(super) fn stamp_explicit_existing(items: &mut [PlanItemV2]) {
     for item in items.iter_mut() {
-        if !item.motion_id.trim().is_empty() {
+        // A visual recipe can assign its entrance while the candidates are
+        // built, before this pass. Its `auto` stamp is the truthful one; only
+        // an entrance that arrived with no provenance is producer-explicit.
+        if !item.motion_id.trim().is_empty() && motion_origin(item).is_none() {
             mark_motion_origin(item, ORIGIN_EXPLICIT);
         }
         if !item.caption_motion_id.trim().is_empty() {
@@ -90,7 +117,40 @@ pub(super) fn stamp_missing_origins(items: &mut [PlanItemV2]) {
 #[cfg(test)]
 mod tests {
     use super::super::PlanItemV2;
-    use super::{mark_motion_origin, ORIGIN_AUTO, ORIGIN_EXPLICIT, ORIGIN_FALLBACK, ORIGIN_GROUP};
+    use super::{
+        clear_motion_origin, mark_motion_origin, motion_origin, stamp_explicit_existing,
+        ORIGIN_AUTO, ORIGIN_EXPLICIT, ORIGIN_FALLBACK, ORIGIN_GROUP,
+    };
+
+    #[test]
+    fn an_automatic_recipe_motion_is_not_restamped_as_explicit() {
+        let mut item = PlanItemV2 {
+            motion_id: "recipe_motion".to_string(),
+            ..PlanItemV2::default()
+        };
+        mark_motion_origin(&mut item, ORIGIN_AUTO);
+        stamp_explicit_existing(std::slice::from_mut(&mut item));
+        assert_eq!(Some(ORIGIN_AUTO), motion_origin(&item));
+
+        let mut pinned = PlanItemV2 {
+            motion_id: "producer_pin".to_string(),
+            ..PlanItemV2::default()
+        };
+        stamp_explicit_existing(std::slice::from_mut(&mut pinned));
+        assert_eq!(Some(ORIGIN_EXPLICIT), motion_origin(&pinned));
+    }
+
+    #[test]
+    fn clearing_an_origin_removes_the_empty_params_map() {
+        let mut item = PlanItemV2 {
+            motion_id: "auto".to_string(),
+            ..PlanItemV2::default()
+        };
+        mark_motion_origin(&mut item, ORIGIN_AUTO);
+        clear_motion_origin(&mut item);
+        assert_eq!(None, motion_origin(&item));
+        assert!(item.params.is_none());
+    }
 
     #[test]
     fn the_origin_set_is_closed() {

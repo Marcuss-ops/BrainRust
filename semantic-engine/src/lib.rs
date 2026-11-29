@@ -131,7 +131,7 @@ fn rejected_scene(scene_id: &str, reason: String) -> SceneAnalysis {
             status: "rejected".to_string(),
             reason: Some(reason),
             entities: Vec::new(),
-            identities: Vec::new(),
+            identities: Default::default(),
             person_roles: Vec::new(),
             age_facts: Vec::new(),
             entity_attribute_lists: Vec::new(),
@@ -347,7 +347,9 @@ pub(crate) fn analyze_script_with_window(
     let safety_cap = validate_script_request(request)?;
 
     // One registry for the whole script so identity is shared across scenes.
+    // The snapshot builder owns the one record table the manifests reference.
     let mut registry = IdentityRegistry::new();
+    let mut identity_snapshots = semantic_core::manifest::IdentitySnapshots::new();
     let ScriptSceneBatch {
         mut scenes,
         mut event_frames,
@@ -358,6 +360,7 @@ pub(crate) fn analyze_script_with_window(
         language,
         safety_cap,
         &mut registry,
+        &mut identity_snapshots,
         scene_cache,
         window.max(1),
     );
@@ -405,6 +408,7 @@ pub(crate) fn analyze_script_with_window(
         fingerprint,
         analyzers,
         scenes,
+        identities: identity_snapshots.table(),
         cross_scene_routes,
         events: event_frames,
         entities,
@@ -477,6 +481,7 @@ fn analyze_scenes(
     language: &str,
     safety_cap: usize,
     registry: &mut IdentityRegistry,
+    identity_snapshots: &mut semantic_core::manifest::IdentitySnapshots,
     cache: Option<&crate::cache::scene::SceneCache>,
     window: usize,
 ) -> ScriptSceneBatch {
@@ -528,7 +533,13 @@ fn analyze_scenes(
                     rejected_scene(&scene_id, reason)
                 }
                 LocalSceneResult::Draft(draft) => finalize_scene_with_search(
-                    *draft, scene, language, safety_cap, registry, &context,
+                    *draft,
+                    scene,
+                    language,
+                    safety_cap,
+                    registry,
+                    identity_snapshots,
+                    &context,
                 ),
             };
             let remaining_event_capacity =

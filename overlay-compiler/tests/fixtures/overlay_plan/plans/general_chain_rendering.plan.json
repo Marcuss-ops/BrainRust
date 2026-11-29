@@ -30,13 +30,14 @@
           "chain_count": 2,
           "chain_gap_us": 400000,
           "chain_motions": [
-            "",
-            ""
+            "short_phrase_editorial_focus_resolve",
+            "short_phrase_editorial_focus_resolve"
           ],
           "chain_segments": [
             {
               "duration_us": 1200000,
               "kind": "text_phrase",
+              "motion_id": "short_phrase_editorial_focus_resolve",
               "motion_params": {
                 "enter_frames": 8
               },
@@ -46,6 +47,11 @@
                 "font_size_px": 96.0,
                 "glow_color": "#FFFFFF",
                 "glow_size": 10.0,
+                "motion_catalog_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "motion_family": "editorial",
+                "motion_family_policy": "strict",
+                "motion_origin": "auto",
+                "motion_selection_policy": "phrase_selection_policy.v2",
                 "phrase_family": "short_phrase",
                 "priority": 0.9,
                 "timing_anchor": "word_timing"
@@ -65,6 +71,7 @@
             {
               "duration_us": 1200000,
               "kind": "text_phrase",
+              "motion_id": "short_phrase_editorial_focus_resolve",
               "motion_params": {
                 "enter_frames": 8
               },
@@ -74,6 +81,11 @@
                 "font_size_px": 96.0,
                 "glow_color": "#FFFFFF",
                 "glow_size": 10.0,
+                "motion_catalog_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "motion_family": "editorial",
+                "motion_family_policy": "strict",
+                "motion_origin": "auto",
+                "motion_selection_policy": "phrase_selection_policy.v2",
                 "phrase_family": "short_phrase",
                 "priority": 0.85,
                 "timing_anchor": "word_timing"
@@ -175,7 +187,7 @@
           "chain_gap_us": 400000,
           "chain_motions": [
             "",
-            ""
+            "short_phrase_editorial_focus_resolve"
           ],
           "chain_segments": [
             {
@@ -194,6 +206,7 @@
             {
               "duration_us": 1200000,
               "kind": "text_phrase",
+              "motion_id": "short_phrase_editorial_focus_resolve",
               "motion_params": {
                 "enter_frames": 8
               },
@@ -203,6 +216,11 @@
                 "font_size_px": 96.0,
                 "glow_color": "#FFFFFF",
                 "glow_size": 10.0,
+                "motion_catalog_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "motion_family": "editorial",
+                "motion_family_policy": "strict",
+                "motion_origin": "auto",
+                "motion_selection_policy": "phrase_selection_policy.v2",
                 "phrase_family": "short_phrase",
                 "priority": 0.9,
                 "timing_anchor": "word_timing"

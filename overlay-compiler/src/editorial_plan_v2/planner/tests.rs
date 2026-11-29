@@ -1,9 +1,14 @@
 // Unit tests for the editorial-plan v2 planner.
 use super::{
     assign_long_phrase_motions, assign_short_phrase_motions, attach_dates_to_entities,
-    clip_items_to_scene_bounds, compile_plan, date_motion_pool, resolve_chain_overlaps,
-    seeded_index_in, EditorialPlanV2Request, PlanItemV2,
+    clip_items_to_scene_bounds, compile_plan, date_motion_pool, mark_motion_origin, motion_origin,
+    resolve_chain_overlaps, seeded_index_in, EditorialPlanV2Request, MotionSelectionState,
+    PlanItemV2, ORIGIN_AUTO, ORIGIN_EXPLICIT,
 };
+
+fn motion_state() -> MotionSelectionState {
+    MotionSelectionState::default()
+}
 
 /// Certified-pool fixture for the planner tests. Production sends the whole
 /// registry group; the fixture keeps one representative per family plus enough
@@ -249,6 +254,50 @@ fn chain_request(counts: &[(&str, i64)]) -> EditorialPlanV2Request {
         .iter()
         .map(|(key, value)| ((*key).to_string(), *value))
         .collect();
+    // The planner is fail-closed now: a text motion without a declaration does
+    // not chain. These tests exercise the coalescing mechanics, so the fixture
+    // declares the synthetic ids they use. The catalog semantics themselves are
+    // pinned by the `declared_*`, `undeclared_*` and `catalog_absent_*` tests.
+    let motions = [
+        "card_motion",
+        "map_motion",
+        "metric_counter_rise",
+        "metric_slide_left",
+        "motion_a",
+        "motion_b",
+        "motion_chart",
+        "motion_early",
+        "motion_late",
+        "motion_middle",
+        "phrase_motion",
+        "text_word_rise",
+        "text_word_slide",
+        "short_phrase_editorial_focus_resolve",
+    ];
+    let mut declared: Vec<serde_json::Value> = motions
+        .iter()
+        .map(|id| {
+            serde_json::json!({
+                "motion_id": id,
+                "target": "phrase",
+                "supports_chain": true,
+                "supports_shared_canvas": true
+            })
+        })
+        .collect();
+    declared.push(serde_json::json!({
+        "motion_id": "short_phrase_burst",
+        "target": "phrase",
+        "supports_chain": false,
+        "supports_shared_canvas": false
+    }));
+    request.motion_capabilities = Some(
+        crate::editorial_composition::Catalog::from_value(&serde_json::json!({
+            "schema_version": "motion_capabilities.v1",
+            "motions": declared,
+        }))
+        .expect("test capability catalog"),
+    );
     request
 }
 

@@ -29,7 +29,7 @@ fn chapter_request(chapter_only_scene_ids: &[&str], beat_ms: i64) -> EditorialPl
     request
 }
 
-fn chapter_card<'a>(items: &'a [PlanItemV2]) -> Vec<&'a PlanItemV2> {
+fn chapter_card(items: &[PlanItemV2]) -> Vec<&PlanItemV2> {
     items
         .iter()
         .filter(|item| {

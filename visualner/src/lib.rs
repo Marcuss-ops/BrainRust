@@ -52,7 +52,10 @@ pub use extractor::cached_model_slots;
 pub use extractor::canonical_surface;
 pub use extractor::is_heading_surface;
 pub use extractor::model_path;
-pub use extractor::{configure_ner_runtime, model_status, ner_status, ModelStatus, NerStatus};
+pub use extractor::{
+    configure_ner_runtime, model_status, ner_ort_threads, ner_status, set_ner_ort_threads,
+    ModelStatus, NerStatus, MAX_ORT_THREADS,
+};
 pub use extractor::{
     extract, extract_with_context, ner_cache_identity, script_person_tokens, ScriptContext,
 };

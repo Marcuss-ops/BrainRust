@@ -279,6 +279,7 @@ pub(super) fn finalize_scene_with_search(
     language: &str,
     safety_cap: usize,
     registry: &mut IdentityRegistry,
+    snapshots: &mut semantic_core::manifest::IdentitySnapshots,
     context: &visualner::ScriptContext,
 ) -> SceneAnalysis {
     let crate::cache::scene::LocalSceneDraft {
@@ -332,7 +333,9 @@ pub(super) fn finalize_scene_with_search(
             status: "valid".to_string(),
             reason: None,
             entities: content.entity_candidates,
-            identities: registry.identities().to_vec(),
+            // Shared record versions, not a private copy of the registry: the
+            // v3 wire is unchanged, the per-scene heap is not O(N²).
+            identities: snapshots.snapshot(registry),
             person_roles: facts.person_roles,
             age_facts: facts.age_facts,
             entity_attribute_lists: facts.entity_attribute_lists,
@@ -376,6 +379,7 @@ pub(super) fn analyze_scene_with_search(
 ) -> SceneAnalysis {
     let analyzers = crate::analyzer_versions();
     let context_digest = crate::cache::scene::SceneCache::context_digest(context);
+    let mut snapshots = semantic_core::manifest::IdentitySnapshots::new();
     match analyze_local_scene(
         scene,
         &LocalSceneInputs {
@@ -389,8 +393,14 @@ pub(super) fn analyze_scene_with_search(
         },
     ) {
         LocalSceneResult::Rejected { scene_id, reason } => rejected_scene(&scene_id, reason),
-        LocalSceneResult::Draft(draft) => {
-            finalize_scene_with_search(*draft, scene, language, safety_cap, registry, context)
-        }
+        LocalSceneResult::Draft(draft) => finalize_scene_with_search(
+            *draft,
+            scene,
+            language,
+            safety_cap,
+            registry,
+            &mut snapshots,
+            context,
+        ),
     }
 }

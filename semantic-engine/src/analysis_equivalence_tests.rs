@@ -701,3 +701,109 @@ fn scene_cache_round_trip_is_byte_identical() {
     assert_eq!(entries, equivalence_request().scenes.len());
     std::fs::remove_dir_all(root).expect("cleanup");
 }
+
+/// The registry is one table of immutable record versions: a scene whose
+/// identity did not change shares the `Arc`, and only a record that gained a
+/// mention is re-allocated. This is the memory contract behind BR-AUDIT-18.
+#[test]
+fn scene_snapshots_share_unchanged_identity_versions() {
+    let manifest =
+        analyze_script_with_window(&equivalence_request(), None, usize::MAX).expect("analysis");
+    assert!(
+        !manifest.identities.is_empty(),
+        "the fixture must register identities"
+    );
+
+    let mut seen: std::collections::BTreeMap<String, (usize, usize)> =
+        std::collections::BTreeMap::new();
+    let mut shared = 0usize;
+    let mut replaced = 0usize;
+    for scene in &manifest.scenes {
+        for identity in &scene.identities {
+            let pointer = std::sync::Arc::as_ptr(identity) as usize;
+            match seen.get(&identity.id) {
+                Some((mentions, previous)) if *mentions == identity.mentions.len() => {
+                    assert_eq!(
+                        *previous, pointer,
+                        "identity {} was copied although it did not change",
+                        identity.id
+                    );
+                    shared += 1;
+                }
+                Some((mentions, previous)) => {
+                    assert!(identity.mentions.len() >= *mentions);
+                    if identity.mentions.len() > *mentions {
+                        assert_ne!(
+                            *previous, pointer,
+                            "identity {} gained mentions but reused its old record",
+                            identity.id
+                        );
+                        replaced += 1;
+                    }
+                    seen.insert(identity.id.clone(), (identity.mentions.len(), pointer));
+                }
+                None => {
+                    seen.insert(identity.id.clone(), (identity.mentions.len(), pointer));
+                }
+            }
+        }
+    }
+    assert!(shared > 0, "no scene reused an unchanged identity record");
+    assert!(
+        replaced > 0,
+        "the fixture never grew an identity across scenes"
+    );
+}
+
+/// A rejected scene carries no identities, even in the middle of a script.
+/// Normalization must not fill it with the accumulated table.
+#[test]
+fn a_rejected_scene_stays_empty_after_normalization() {
+    let mut manifest =
+        analyze_script_with_window(&equivalence_request(), None, usize::MAX).expect("analysis");
+    // Simulate an extractor refusal on a middle scene, then drop the shared
+    // table so the manifest looks decoded.
+    manifest.scenes[1].identities = Default::default();
+    manifest.identities.clear();
+    let v3 = serde_json::to_vec(&manifest).expect("v3 encodes");
+    let mut decoded: SemanticManifest = serde_json::from_slice(&v3).expect("v3 decodes");
+    assert!(decoded.scenes[1].identities.is_empty());
+
+    decoded.normalize_identities();
+    assert!(
+        decoded.scenes[1].identities.is_empty(),
+        "normalization filled a rejected scene"
+    );
+    assert_eq!(
+        serde_json::to_vec(&decoded).expect("v3 re-encodes"),
+        v3,
+        "normalization changed the v3 bytes of a script with a rejected scene"
+    );
+}
+
+/// Decoding a v3 manifest produces per-scene arrays; normalizing them into the
+/// one table must not move a single byte on re-serialization.
+#[test]
+fn a_decoded_v3_manifest_normalizes_without_changing_a_byte() {
+    let manifest =
+        analyze_script_with_window(&equivalence_request(), None, usize::MAX).expect("analysis");
+    let v3 = serde_json::to_vec(&manifest).expect("v3 encodes");
+    let mut decoded: SemanticManifest = serde_json::from_slice(&v3).expect("v3 decodes");
+    assert!(
+        decoded.identities.is_empty(),
+        "the shared table is not a wire field"
+    );
+
+    decoded.normalize_identities();
+    assert_eq!(
+        decoded.identities.len(),
+        semantic_core::global_identities(&decoded).len(),
+        "the normalized table must match the global projection"
+    );
+    assert!(!decoded.identities.is_empty());
+    assert_eq!(
+        serde_json::to_vec(&decoded).expect("v3 re-encodes"),
+        v3,
+        "normalization changed the v3 bytes"
+    );
+}

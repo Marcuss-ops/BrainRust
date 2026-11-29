@@ -44,6 +44,38 @@ impl CanvasV2 {
             validate_motion_pool(&field, pool)?;
         }
         validate_motion_pool("long_phrase_motions", &self.long_phrase_motions)?;
+        for (id, bounds) in &self.phrase_motion_duration_bounds {
+            if id.trim().is_empty() {
+                return Err(EditorialPlanError::invalid(
+                    "canvas.phrase_motion_duration_bounds",
+                    "empty motion id",
+                ));
+            }
+            if bounds.minimum_frames < 0 || bounds.maximum_frames < bounds.minimum_frames {
+                return Err(EditorialPlanError::invalid(
+                    format!("canvas.phrase_motion_duration_bounds.{id}"),
+                    "expected 0 <= minimum_frames <= maximum_frames",
+                ));
+            }
+        }
+        // The family policy is a closed vocabulary. Validating it at the
+        // boundary means a typo fails the request even when the plan happens
+        // to contain no phrase item that would have exercised the lane.
+        if !matches!(
+            self.phrase_motion_family_policy
+                .trim()
+                .to_ascii_lowercase()
+                .as_str(),
+            "" | "strict" | "fallback" | "auto"
+        ) {
+            return Err(EditorialPlanError::invalid(
+                "canvas.phrase_motion_family_policy",
+                format!(
+                    "{:?} is not a declared policy (expected strict, fallback or auto)",
+                    self.phrase_motion_family_policy
+                ),
+            ));
+        }
         if self.image_motion_offset < 0 {
             return Err(EditorialPlanError::invalid(
                 "canvas.image_motion_offset",

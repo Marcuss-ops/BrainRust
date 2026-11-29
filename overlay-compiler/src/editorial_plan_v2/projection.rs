@@ -400,9 +400,8 @@ fn whole_scene_phrase_text(text: &str) -> Option<&str> {
     }
 }
 
-fn word_count(text: &str) -> usize {
-    text.split_whitespace().count()
-}
+// ONE owner: the canonical word count lives in `semantic_core::text`.
+pub(super) use semantic_core::text::word_count;
 
 fn normalize_name(name: &str) -> String {
     name.split_whitespace()

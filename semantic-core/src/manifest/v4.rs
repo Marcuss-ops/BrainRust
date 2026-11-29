@@ -87,6 +87,16 @@ impl ManifestVersion {
 /// earlier copy). Replacing by id while keeping first-seen order preserves both
 /// registration order and every mention.
 pub fn global_identities(manifest: &SemanticManifest) -> Vec<CanonicalIdentity> {
+    // A manifest produced by the engine already carries the one table: use it
+    // instead of scanning the per-scene snapshots again.
+    if !manifest.identities.is_empty() {
+        return manifest
+            .identities
+            .iter()
+            .map(|identity| (**identity).clone())
+            .collect();
+    }
+    // Decoded v3 (or a caller-built manifest): the table is a projection.
     let mut order: Vec<String> = Vec::new();
     let mut by_id: HashMap<String, CanonicalIdentity> = HashMap::new();
     for scene in &manifest.scenes {
@@ -94,7 +104,7 @@ pub fn global_identities(manifest: &SemanticManifest) -> Vec<CanonicalIdentity> 
             if !by_id.contains_key(&identity.id) {
                 order.push(identity.id.clone());
             }
-            by_id.insert(identity.id.clone(), identity.clone());
+            by_id.insert(identity.id.clone(), (**identity).clone());
         }
     }
     order

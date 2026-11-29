@@ -79,6 +79,17 @@
       "metric_counter_scale_settle": "classic",
       "metric_didone_drop_in": "didone",
       "metric_typewriter_key_strike": "typewriter"
+    },
+    "short_phrase_motions_by_word": {
+      "4": [
+        "short_phrase_editorial_focus_resolve"
+      ],
+      "5": [
+        "short_phrase_editorial_focus_resolve"
+      ]
+    },
+    "phrase_motion_families": {
+      "short_phrase_editorial_focus_resolve": "editorial"
     }
   },
   "editorial": {
@@ -492,6 +503,20 @@
     "s4": [
       21000000,
       28000000
+    ]
+  },
+  "motion_capabilities": {
+    "schema_version": "motion_capabilities.v1",
+    "motions": [
+      {
+        "motion_id": "short_phrase_editorial_focus_resolve",
+        "family": "editorial",
+        "target": "phrase",
+        "supports_chain": true,
+        "supports_shared_canvas": true,
+        "supports_persistent_hold": true,
+        "max_hold_us": 9000000
+      }
     ]
   }
 }

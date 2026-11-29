@@ -397,13 +397,15 @@ pub(crate) struct PresetSeed<'a> {
 pub(crate) fn assign_short_phrase_motions(
     items: &mut [PlanItemV2],
     request: &EditorialPlanV2Request,
-) {
+    selection: &mut MotionSelectionState,
+) -> Result<(), EditorialPlanError> {
     let canvas = &request.canvas;
     let pin = canvas.short_phrase_motion.trim();
+    let policy = PhraseFamilyPolicy::parse(&canvas.phrase_motion_family_policy)?;
     // Sample independently for each phrase from the ONE creative seed and item
-    // identity. The used set prevents repeats until the pool is exhausted.
+    // identity. The plan-wide state prevents repeats across lanes until the
+    // pool is exhausted.
     let seed = creative_seed(request);
-    let mut used: BTreeSet<String> = BTreeSet::new();
     for item in items.iter_mut() {
         if item.kind != "text_phrase" || item.template_id != "IMPORTANT_PHRASE" {
             continue;
@@ -417,6 +419,7 @@ pub(crate) fn assign_short_phrase_motions(
         }
         if !pin.is_empty() {
             item.motion_id = pin.to_string();
+            selection.mark(pin, &canvas.phrase_motion_families);
             mark_motion_origin(item, ORIGIN_EXPLICIT);
             continue;
         }
@@ -425,20 +428,32 @@ pub(crate) fn assign_short_phrase_motions(
             .get(&words.to_string())
             .map(|bucket| bucket.iter().map(String::as_str).collect())
             .unwrap_or_default();
+        // PHRASEMOT-05: the declared duration floor filters the bucket BEFORE
+        // the family policy, so `strict` fails closed instead of silently
+        // drawing from a different family.
+        let bucket =
+            drop_duration_incompatible(bucket, request, item_duration_frames(item, request));
         if bucket.is_empty() {
             continue;
         }
-        let filtered: Vec<&str> = bucket
-            .iter()
-            .copied()
-            .filter(|id| family_matches(id, &canvas.phrase_motion_family))
-            .collect();
-        let eligible = if filtered.is_empty() {
-            &bucket
-        } else {
-            &filtered
-        };
-        let ordered = ordered_short_phrase_pool(eligible, &seed, words);
+        let selected = select_phrase_pool(
+            &bucket,
+            &canvas.phrase_motion_family,
+            &canvas.phrase_motion_families,
+            policy,
+        )?;
+        let ordered = ordered_short_phrase_pool(
+            &selected.motions,
+            &seed,
+            words,
+            &canvas.phrase_motion_families,
+        );
+        // PHRASEMOT-05: a gesture the catalog declares only for this length
+        // bucket fits better than the universal shared repertoire. It goes
+        // first, deterministically; the shared gestures remain as complement
+        // once the specific entries are spent, so variety never collapses.
+        let specific = bucket_specific_ids(&canvas.short_phrase_motions_by_word, words);
+        let ordered = prioritize_bucket_specific(ordered, &specific);
         let start = seeded_index(
             &seed,
             &item.scene_id,
@@ -447,13 +462,20 @@ pub(crate) fn assign_short_phrase_motions(
             ordered.len(),
         )
         .unwrap_or(0);
-        let motion = (0..ordered.len())
-            .map(|step| ordered[(start + step) % ordered.len()])
-            .find(|candidate| !used.contains(*candidate))
-            .unwrap_or(ordered[start])
-            .to_string();
-        used.insert(motion.clone());
-        item.motion_id = motion;
+        let motion = selection
+            .choose_balanced_preferring(&ordered, &specific, &canvas.phrase_motion_families, start)
+            .expect("non-empty short phrase pool");
+        item.motion_id = motion.to_string();
         mark_motion_origin(item, ORIGIN_AUTO);
+        mark_motion_selection(
+            item,
+            &canvas.phrase_motion_families,
+            policy,
+            &canvas.animation_catalog_digest,
+        );
+        if let Some(fallback) = selected.fallback.as_ref() {
+            mark_family_fallback(item, fallback);
+        }
     }
+    Ok(())
 }

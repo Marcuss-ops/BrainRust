@@ -165,11 +165,22 @@ pub struct Worker {
     /// Identical requests that are already being analysed. A waiter blocks on
     /// the flight instead of running the same extractor a second time.
     in_flight: Mutex<HashMap<String, Arc<Flight>>>,
+    /// Why the persistent cache is disabled when it was configured but could
+    /// not be opened. `None` covers both "enabled" and "never requested": the
+    /// distinction is `disk.is_some()`. Without this an operator cannot tell a
+    /// deliberate memory-only worker from a broken cache directory.
+    disk_open_error: Option<String>,
+    /// The concurrency this worker resolved and installed. `health` reports
+    /// these values instead of echoing the requested environment.
+    budget: budget::SemanticResourceBudget,
 }
 
-/// Manifest plus its canonical encoding, shared by the leader and every
-/// waiter so a cache hit and a cold response use the same bytes.
-type FlightResult = Result<(Arc<SemanticManifest>, Arc<[u8]>), String>;
+/// One canonical analysis plus, when it was produced anyway, its v3 encoding.
+///
+/// The manifest is the identity of the analysis; the bytes are one possible
+/// representation of it. A waiter for another wire version must encode its own
+/// shape instead of reusing the leader's bytes.
+type FlightResult = Result<(Arc<SemanticManifest>, Option<Arc<[u8]>>), String>;
 
 /// One analysis in progress, keyed by the request fingerprint.
 struct Flight {
@@ -238,6 +249,7 @@ impl Default for Worker {
     }
 }
 
+mod budget;
 mod worker;
 fn subtitles_kernel_line(line: &str) -> String {
     let request: SubtitlesKernelRequest = match serde_json::from_str(line) {

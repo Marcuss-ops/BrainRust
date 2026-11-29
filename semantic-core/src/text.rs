@@ -140,6 +140,26 @@ pub fn lowercase_hex(bytes: &[u8]) -> String {
     out
 }
 
+/// Number of whitespace-separated words.
+///
+/// The ONE definition: the planner, the extractors and the QA gate must not
+/// disagree about how long a phrase is. Punctuation does not create a word and
+/// runs of whitespace do not create empty ones.
+pub fn word_count(text: &str) -> usize {
+    text.split_whitespace().count()
+}
+
+/// Half-open interval overlap: `[left_start, left_end)` intersects
+/// `[right_start, right_end)`. Touching edges do not overlap.
+pub fn ranges_overlap(
+    left_start: usize,
+    left_end: usize,
+    right_start: usize,
+    right_end: usize,
+) -> bool {
+    left_start < right_end && right_start < left_end
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
