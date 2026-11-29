@@ -582,7 +582,7 @@ fn short_and_long_lanes_share_the_no_repeat_state() {
     request.canvas.short_phrase_motions_by_word =
         std::collections::BTreeMap::from([("3".to_string(), vec!["shared_web".to_string()])]);
     request.canvas.long_phrase_motions = vec!["shared_web".to_string(), "long_only".to_string()];
-    let mut items = vec![
+    let mut items = [
         phrase_item("short", "tre parole qui", None),
         phrase_item("long", "una frase di sei parole esatte qui adesso", None),
     ];
