@@ -616,10 +616,25 @@ pub(super) fn assign_entity_media(
                 item.caption_motion_id = caption_bag.take().unwrap_or_default();
                 mark_caption_origin(item, ORIGIN_AUTO);
             }
-            item.caption_layout = "below".to_string();
-            item.caption_font_family = ENTITY_CAPTION_FONT.to_string();
-            item.caption_color = ENTITY_CAPTION_COLOR.to_string();
-            item.entity_style_id = ENTITY_STYLE_BELOW.to_string();
+            // BR-RES-05: the lane fills a presentation gap, it does not own
+            // the value. An explicit layout, font, colour or entity style on
+            // the item is authored intent and survives the default.
+            if item.caption_layout.trim().is_empty() {
+                item.caption_layout = "below".to_string();
+            }
+            if item.caption_font_family.trim().is_empty() {
+                item.caption_font_family = ENTITY_CAPTION_FONT.to_string();
+            }
+            if item.caption_color.trim().is_empty() {
+                item.caption_color = ENTITY_CAPTION_COLOR.to_string();
+            }
+            if item.entity_style_id.trim().is_empty() {
+                item.entity_style_id = if pinned.is_empty() {
+                    ENTITY_STYLE_BELOW.to_string()
+                } else {
+                    pinned.to_string()
+                };
+            }
         } else if !pinned.is_empty() {
             // An uncaptioned card has no name to place below the portrait, so
             // an explicit pinned selector survives instead of being replaced.
