@@ -107,7 +107,15 @@ pub(super) fn select_scene_title(
                 .filter(|t| lower_scene.contains(t.as_str()))
                 .count();
             let coverage = overlap as f64 / topic_tokens.len() as f64;
-            if coverage >= 0.34 && !is_statistical_sentence(&normalized) {
+            let scene_tokens: Vec<String> = lower_scene
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|token| !token.is_empty())
+                .map(str::to_string)
+                .collect();
+            let topic_is_spoken = scene_tokens
+                .windows(topic_tokens.len())
+                .any(|window| window.iter().eq(topic_tokens.iter()));
+            if coverage >= 0.34 && topic_is_spoken && !is_statistical_sentence(&normalized) {
                 return (
                     Some(title_case_phrase(&normalized)),
                     "resolved".into(),

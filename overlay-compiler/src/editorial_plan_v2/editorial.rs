@@ -145,29 +145,19 @@ pub fn project_editorial_scenes(
                 .map(str::trim)
                 .filter(|title| !title.is_empty())
             {
-                if valid_title_source(&editorial.title_source) {
-                    let title_window = if editorial.title_source == "topic_validated" {
-                        let duration = 3_500_000i64.min(scene.duration_us);
-                        (Some((0, duration)), duration > 0)
-                    } else if grounded(text, title) {
-                        (locate_phrase(timing, title), true)
-                    } else {
-                        (None, false)
-                    };
-                    if title_window.1 {
-                        if let Some((start_us, end_us)) = title_window.0 {
-                            if let Some(phrase) = scene_phrase(ScenePhraseInput {
-                                text: title,
-                                start_us,
-                                end_us,
-                                window_start,
-                                window_end,
-                                score: 1.0,
-                                presentation_role: "scene_title",
-                                candidate: "title",
-                            }) {
-                                phrases.push(phrase);
-                            }
+                if valid_title_source(&editorial.title_source) && grounded(text, title) {
+                    if let Some((start_us, end_us)) = locate_phrase(timing, title) {
+                        if let Some(phrase) = scene_phrase(ScenePhraseInput {
+                            text: title,
+                            start_us,
+                            end_us,
+                            window_start,
+                            window_end,
+                            score: 1.0,
+                            presentation_role: "scene_title",
+                            candidate: "title",
+                        }) {
+                            phrases.push(phrase);
                         }
                     }
                 }
@@ -424,22 +414,14 @@ mod tests {
     }
 
     #[test]
-    fn projects_topic_validated_title_at_scene_open_without_spoken_match() {
+    fn drops_topic_validated_title_without_a_spoken_match() {
         let mut request = request();
         let editorial = request.editorial.as_mut().expect("editorial");
         editorial.scenes[0].title = Some("Nike and the museum passage one".to_string());
         editorial.scenes[0].title_source = "topic_validated".to_string();
         let response = project_editorial_scenes(&request).expect("projection");
-        let phrases = response
-            .scene_phrases
-            .get("scene-1")
-            .expect("scene phrases");
-        let title = phrases
-            .iter()
-            .find(|phrase| phrase.presentation_role == "scene_title")
-            .expect("title");
-        assert_eq!(title.start_us, 0);
-        assert_eq!(title.duration_us, 2_000_000);
+        let phrases = response.scene_phrases.get("scene-1").expect("bullet remains");
+        assert!(phrases.iter().all(|phrase| phrase.presentation_role != "scene_title"));
     }
 
     #[test]

@@ -132,17 +132,18 @@ fn incoherent_topic_is_rejected_for_a_reliable_candidate_or_nothing() {
     assert_eq!(status, "resolved");
     let title = title.unwrap();
     assert!(!title.to_lowercase().contains("quantum"));
-    // R08 coherent control: matching topic validates.
+    // A topic must be spoken as a contiguous phrase, not merely share a few
+    // words with the scene. Use an exact spoken span for the positive control.
     let (title, status, source) = select_scene_title(
         text,
-        Some("neighborhood bakery"),
+        Some("fresh bread filled"),
         &lexicon_stopword_set("en"),
     );
     assert_eq!(
         (status.as_str(), source.as_str()),
         ("resolved", "topic_validated")
     );
-    assert!(title.unwrap().to_lowercase().contains("bakery"));
+    assert!(title.unwrap().to_lowercase().contains("fresh bread"));
 }
 
 #[test]
