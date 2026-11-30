@@ -213,6 +213,7 @@ fn every_decision_is_typed_and_names_its_candidate() {
         "ENTITY_KIND_UNSUPPORTED",
         "MAP_COVERS_ENTITY",
         "DUPLICATE_IDENTITY",
+        "DUPLICATE_NAMED_PHRASE",
         "TEXT_CARD_LIMIT",
         "NO_TIMING_WINDOW",
         "MAPS_ONLY",
@@ -375,8 +376,8 @@ fn verified_entity_media_becomes_an_image_and_missing_media_stays_text_only() {
         verified.caption_motion_id
     );
     assert_eq!(
-        verified.entity_style_id, "premium_below_random_v1",
-        "a captioned card is pinned to the below-caption composition"
+        verified.entity_style_id, "random",
+        "an authored entity style survives the below-caption default"
     );
     assert_eq!(verified.caption_layout, "below");
     assert_eq!(verified.caption_font_family, "playfair_display_italic");
@@ -501,8 +502,8 @@ fn charts_and_chapter_recaps_reach_the_final_plan() {
             .as_ref()
             .and_then(|params| params.get("editorial_role"))
             .and_then(|role| role.as_str())
-            == Some("chapter_bullet")),
-        "the chapter bullet owns the covered scene's bullet slot"
+            == Some("scene_bullet")),
+        "the anchored scene bullet survives when it duplicates the chapter bullet"
     );
     assert!(
         plan.items.iter().all(|item| item.text != "Nike corre"),

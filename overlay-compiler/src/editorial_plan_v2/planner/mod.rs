@@ -142,12 +142,9 @@ pub fn compile_plan_owned(
                 .or_default()
                 .extend(phrases.iter().cloned());
         }
-        let covered: BTreeSet<String> = chapters.covered_scenes.iter().cloned().collect();
-        for (scene_id, phrases) in editorial.scene_phrases.iter_mut() {
-            if covered.contains(scene_id) {
-                phrases.retain(|phrase| phrase.presentation_role != "scene_bullet");
-            }
-        }
+        // Generated chapter manifests coexist with scene-level bullets. Keep
+        // the anchored scene bullets and let admission/overlap resolution
+        // remove only cards that actually collide with a chapter bullet.
         editorial.covered_scenes = chapters.covered_scenes;
     }
     // An authored chapter title opens the chapter with its own card. It is

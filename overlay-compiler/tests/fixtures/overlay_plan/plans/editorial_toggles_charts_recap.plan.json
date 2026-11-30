@@ -17,12 +17,13 @@
         "id": "static__il-prezzo-sale-del-42-per-cento__phrase__01",
         "scene_id": "s1",
         "kind": "text_phrase",
-        "start_ms": 0,
-        "end_ms": 1600,
+        "start_ms": 100,
+        "end_ms": 1700,
+        "start_us": 100000,
         "duration_us": 1600000,
         "template_id": "IMPORTANT_PHRASE",
         "motion_params": {
-          "enter_frames": 8
+          "enter_frames": 20
         },
         "text": "Il prezzo sale del 42 per cento.",
         "style": {
@@ -35,7 +36,7 @@
         },
         "params": {
           "editorial_candidate": "bullet",
-          "editorial_role": "chapter_bullet",
+          "editorial_role": "scene_bullet",
           "fill": "#000000",
           "font_family": "playfair_display_italic",
           "font_size_px": 72.0,
@@ -43,7 +44,7 @@
           "glow_size": 10.0,
           "height": 600.0,
           "position": "center",
-          "priority": 0.98,
+          "priority": 0.99,
           "timing_anchor": "word_timing",
           "width": 1700.0
         }
@@ -166,24 +167,37 @@
         "map_overlays": 3,
         "max_overlays_per_scene": 8
       },
-      "candidates": 4,
+      "candidates": 5,
       "candidates_by_kind": {
         "number": 2,
         "quote": 1,
-        "text_phrase": 1
+        "text_phrase": 2
       },
       "planned": 4,
       "planned_by_kind": {
         "number": 2,
         "quote": 1,
         "text_phrase": 1
+      },
+      "dropped_by_reason": {
+        "duplicate_chain_phrase": 1
       }
     },
+    "decisions": [
+      {
+        "candidate_id": "s1-editorial-1",
+        "kind": "text_phrase",
+        "scene_id": "s1",
+        "stage": "overlap",
+        "outcome": "dropped",
+        "reason_code": "DUPLICATE_NAMED_PHRASE"
+      }
+    ],
     "output_profile_id": "assemblyready.alpha.v1",
     "coverage": {
       "plan_us": 4000000,
-      "covered_us": 1700000,
-      "coverage_percent": 42.5,
+      "covered_us": 1600000,
+      "coverage_percent": 40.0,
       "target_percent": 25.0,
       "max_gap_us": 2300000,
       "threshold_us": 25000000,
@@ -193,6 +207,11 @@
           "start_us": 1700000,
           "end_us": 4000000,
           "duration_us": 2300000
+        },
+        {
+          "start_us": 0,
+          "end_us": 100000,
+          "duration_us": 100000
         }
       ],
       "phrase_target": 8,
@@ -203,7 +222,20 @@
     "phrase_shortfall": {
       "requested": 8,
       "materialized": 1,
-      "dropped": 0
+      "dropped": 1,
+      "by_reason": {
+        "deduped": 1
+      },
+      "drops": [
+        {
+          "candidate_id": "s1-editorial-1",
+          "scene_id": "s1",
+          "text": "",
+          "reason": "deduped",
+          "start_us": 0,
+          "duration_us": 0
+        }
+      ]
     }
   }
 }

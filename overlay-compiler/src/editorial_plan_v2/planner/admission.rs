@@ -95,7 +95,12 @@ pub(super) fn admit(
             continue;
         }
         if item.kind == "text_phrase" {
-            if phrase_limit > 0 && phrases >= phrase_limit {
+            let item_role = role(item);
+            let spends_phrase_budget = !matches!(
+                item_role,
+                "scene_title" | "chapter_title" | "scene_bullet" | "chapter_bullet"
+            );
+            if spends_phrase_budget && phrase_limit > 0 && phrases >= phrase_limit {
                 drop_candidate(&mut intake, decisions, "budget", item);
                 continue;
             }
@@ -130,8 +135,13 @@ pub(super) fn admit(
         *group_counts.entry(group).or_default() += 1;
         *scene_counts.entry(item.scene_id.clone()).or_default() += 1;
         if item.kind == "text_phrase" {
-            phrases += 1;
-            if role(item) == "scene_bullet" {
+            if !matches!(
+                role(item),
+                "scene_title" | "chapter_title" | "scene_bullet" | "chapter_bullet"
+            ) {
+                phrases += 1;
+            }
+            if role(item) == "scene_bullet" || role(item) == "chapter_bullet" {
                 bullets += 1;
             }
         }
