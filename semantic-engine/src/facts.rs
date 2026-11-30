@@ -411,7 +411,7 @@ impl SentenceFacts<'_> {
                 subject_entity_id: self.subject_entity_id.to_string(),
                 predicate: "capacity".to_string(),
                 value: fact.surface.clone(),
-                value_type: fact.kind.clone(),
+                value_type: fact.kind.as_wire().to_string(),
                 normalized_value: fact.value.map(|value| value.to_string()),
                 normalized_date: None,
                 target_entity_id: None,

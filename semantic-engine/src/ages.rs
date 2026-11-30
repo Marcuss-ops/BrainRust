@@ -1,6 +1,6 @@
 //! Explicit ages attached only to an unambiguous nearby PERSON mention.
 
-use semantic_core::{NumericFact, PersonAgeFact, SentenceSpan, TemporalFact};
+use semantic_core::{NumericFact, NumericKind, PersonAgeFact, SentenceSpan, TemporalFact};
 use visualner::VisualEntity;
 
 pub fn extract(
@@ -22,7 +22,7 @@ pub fn extract(
             continue;
         };
         for number in numbers.iter().filter(|number| {
-            number.kind == "NUMBER"
+            number.kind == NumericKind::Number
                 && number
                     .value
                     .is_some_and(|value| value.fract() == 0.0 && (0.0..=120.0).contains(&value))
@@ -277,7 +277,7 @@ mod tests {
         let start_byte = source.find(surface).unwrap();
         NumericFact {
             surface: surface.into(),
-            kind: "NUMBER".into(),
+            kind: NumericKind::Number,
             value: Some(value),
             start_byte,
             end_byte: start_byte + surface.len(),

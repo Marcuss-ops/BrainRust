@@ -93,6 +93,21 @@ jobs:
     - name: cargo clippy (warnings are errors)
       run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+    # BR-RES-03: a file or function may not grow past the frozen baseline, and
+    # a new above-threshold item fails CI. Thresholds live in the script, so
+    # raising one is a reviewed code change, not a JSON edit.
+    - name: Structural budget (files, functions, complexity, parameters)
+      run: python3 tools/structural_budget.py --check
+
+    - name: Structural budget self-tests
+      run: python3 -m unittest discover -s tools -p 'test_*.py'
+
+    # BR-RES-04: no new unreachable private item, and every silenced
+    # #[allow(dead_code)] keeps a written motivation. Unused dependencies are
+    # reported by the tool when cargo-udeps is available; CI does not pin it.
+    - name: Dead code census
+      run: python3 tools/dead_code_census.py --check
+
     - name: cargo test (workspace)
       run: cargo test --workspace --locked
 

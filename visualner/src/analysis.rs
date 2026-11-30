@@ -53,7 +53,7 @@ pub struct Analysis {
 /// so every extractor agrees on the parse: `value` is set only when the
 /// surface is unambiguous for the scene language. Re-exported to keep the
 /// `visualner::analysis::NumericFact` path stable for callers.
-pub use semantic_core::numbers::NumericFact;
+pub use semantic_core::numbers::{NumericFact, NumericForm, NumericKind};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EntityRelation {
@@ -254,9 +254,14 @@ fn numeric_facts(
         .into_iter()
         .filter_map(|span| {
             let surface = source_text.get(span.start..span.end)?;
+            let Ok(kind) = NumericKind::from_wire(&span.entity_type) else {
+                // The span detector and the wire type must agree; a new type
+                // needs a variant here instead of a silently dropped fact.
+                return None;
+            };
             Some(NumericFact {
                 surface: surface.to_string(),
-                kind: span.entity_type,
+                kind,
                 value: parse_unambiguous_value(surface, language)
                     .or_else(|| parse_scaled_surface(surface, language)),
                 start_byte: span.start,
@@ -306,14 +311,17 @@ fn numeric_facts(
         let Some(surface) = source_text.get(candidate.start..candidate.end) else {
             continue;
         };
+        let Ok(kind) = NumericKind::from_wire(&candidate.entity_type) else {
+            continue;
+        };
         out.push(NumericFact {
             surface: surface.to_string(),
-            kind: candidate.entity_type.to_string(),
+            kind,
             value: Some(candidate.value),
             start_byte: candidate.start,
             end_byte: candidate.end,
             evidence: surface.to_string(),
-            form: Some("words".to_string()),
+            form: Some(NumericForm::Words),
         });
     }
     let mut out = merge_mixed_scales(source_text, language, out);
@@ -327,7 +335,7 @@ fn numeric_facts(
 fn merge_mixed_scales(source: &str, language: &str, facts: Vec<NumericFact>) -> Vec<NumericFact> {
     let mut out = Vec::with_capacity(facts.len());
     for mut fact in facts {
-        if fact.form.as_deref() == Some("words") {
+        if fact.form == Some(NumericForm::Words) {
             out.push(fact);
             continue;
         }
@@ -337,7 +345,7 @@ fn merge_mixed_scales(source: &str, language: &str, facts: Vec<NumericFact>) -> 
                 fact.surface = source[fact.start_byte..end].to_string();
                 fact.evidence = fact.surface.clone();
                 fact.value = Some(value * multiplier);
-                fact.form = Some("mixed".to_string());
+                fact.form = Some(NumericForm::Mixed);
             } else if let Some((end, denominator)) =
                 mixed_fraction_tail(source, language, fact.end_byte)
             {
@@ -346,7 +354,7 @@ fn merge_mixed_scales(source: &str, language: &str, facts: Vec<NumericFact>) -> 
                 fact.surface = source[fact.start_byte..end].to_string();
                 fact.evidence = fact.surface.clone();
                 fact.value = Some(value + unit / f64::from(denominator));
-                fact.form = Some("mixed".to_string());
+                fact.form = Some(NumericForm::Mixed);
             }
         }
         out.push(fact);
@@ -568,7 +576,7 @@ fn chart_points(
         // sentence measured a duration/tally, not a plotted quantity. Spelled
         // PERCENT/MONEY keep their existing chart behavior.
         .filter(|fact| {
-            fact.kind != "NUMBER"
+            fact.kind != NumericKind::Number
                 || fact
                     .surface
                     .chars()
@@ -586,7 +594,7 @@ fn chart_points(
                 .position(|entity| entity.start == fact.start_byte && entity.end == fact.end_byte);
             Some(ChartPoint {
                 text: fact.surface.clone(),
-                kind: fact.kind.clone(),
+                kind: fact.kind.as_wire().to_string(),
                 value,
                 label: source_text[sentence.start_byte..sentence.end_byte].to_string(),
                 sentence_index,

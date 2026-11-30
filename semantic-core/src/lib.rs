@@ -85,7 +85,10 @@ pub use narrative::{
     DiscourseCounts, DiscourseProjection, DiscourseReference, EntityThread, SceneContinuity,
     ThreadBeat, DISCOURSE_SCHEMA,
 };
-pub use numbers::{parse_unambiguous_value, scale_word_factor, values_are_comparable, NumericFact};
+pub use numbers::{
+    parse_unambiguous_value, scale_word_factor, values_are_comparable, NumericFact, NumericForm,
+    NumericKind,
+};
 pub use quantity::{Quantity, QuantityComparison, QuantityPeriod};
 pub use relations::{AssertedRelation, CoMention, RelationStatus, RelationView};
 pub use sentences::{split_sentences, SentenceSpan};

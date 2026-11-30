@@ -170,6 +170,10 @@ pub struct Worker {
     /// distinction is `disk.is_some()`. Without this an operator cannot tell a
     /// deliberate memory-only worker from a broken cache directory.
     disk_open_error: Option<String>,
+    /// The scene-cache counterpart of [`Worker::disk_open_error`]: a
+    /// configured `<cache>/scenes` that could not be opened is reported, and
+    /// counted in `health`, instead of looking like a disabled cache.
+    scene_open_error: Option<String>,
     /// The concurrency this worker resolved and installed. `health` reports
     /// these values instead of echoing the requested environment.
     budget: budget::SemanticResourceBudget,

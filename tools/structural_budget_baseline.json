@@ -1,0 +1,2559 @@
+{
+  "exceptions": {
+    "mediasampler/src/main.rs": {
+      "functions": {
+        "process_line": {
+          "cc": 26,
+          "cognitive": 38,
+          "fn_loc": 113,
+          "params": 1
+        }
+      },
+      "motivation": "Cohesive module frozen at adoption 2026-11-29 by BR-RES-03; the value may only shrink, never grow.",
+      "owner": "workspace"
+    },
+    "mediasampler/src/rank.rs": {
+      "functions": {
+        "build_score_breakdown": {
+          "cc": 8,
+          "cognitive": 27,
+          "fn_loc": 47,
+          "params": 4
+        }
+      },
+      "motivation": "Cohesive module frozen at adoption 2026-11-29 by BR-RES-03; the value may only shrink, never grow.",
+      "owner": "workspace"
+    },
+    "mediasampler/src/sampler/scoring.rs": {
+      "functions": {
+        "is_subject_mismatch": {
+          "cc": 13,
+          "cognitive": 31,
+          "fn_loc": 36,
+          "params": 4
+        }
+      },
+      "motivation": "Cohesive module frozen at adoption 2026-11-29 by BR-RES-03; the value may only shrink, never grow.",
+      "owner": "workspace"
+    },
+    "ndjson-stdio/src/lib.rs": {
+      "functions": {
+        "run_io_parallel": {
+          "cc": 29,
+          "cognitive": 76,
+          "fn_loc": 106,
+          "params": 3
+        }
+      },
+      "motivation": "Cohesive module frozen at adoption 2026-11-29 by BR-RES-03; the value may only shrink, never grow.",
+      "owner": "workspace"
+    },
+    "overlay-compiler/src/chapter_bullet.rs": {
+      "functions": {
+        "project_chapter_bullets": {
+          "cc": 22,
+          "cognitive": 66,
+          "fn_loc": 109,
+          "params": 1
+        },
+        "project_chapter_titles": {
+          "cc": 16,
+          "cognitive": 42,
+          "fn_loc": 68,
+          "params": 1
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_composition/validate.rs": {
+      "file_loc": 965,
+      "functions": {
+        "is_date_value": {
+          "cc": 18,
+          "cognitive": 46,
+          "fn_loc": 28,
+          "params": 1
+        },
+        "validate_attachment": {
+          "cc": 16,
+          "cognitive": 32,
+          "fn_loc": 68,
+          "params": 5
+        },
+        "validate_background": {
+          "cc": 16,
+          "cognitive": 42,
+          "fn_loc": 86,
+          "params": 2
+        },
+        "validate_chapter": {
+          "cc": 25,
+          "cognitive": 51,
+          "fn_loc": 121,
+          "params": 1
+        },
+        "validate_chart": {
+          "cc": 12,
+          "cognitive": 26,
+          "fn_loc": 61,
+          "params": 2
+        },
+        "validate_map": {
+          "cc": 14,
+          "cognitive": 30,
+          "fn_loc": 49,
+          "params": 3
+        },
+        "validate_members": {
+          "cc": 25,
+          "cognitive": 29,
+          "fn_loc": 75,
+          "params": 2
+        },
+        "validate_summary": {
+          "cc": 13,
+          "cognitive": 32,
+          "fn_loc": 56,
+          "params": 4
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/editorial.rs": {
+      "functions": {
+        "project_editorial_scenes": {
+          "cc": 39,
+          "cognitive": 134,
+          "fn_loc": 194,
+          "params": 2
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/planner/admission.rs": {
+      "file_loc": 905,
+      "functions": {
+        "admit": {
+          "cc": 28,
+          "cognitive": 88,
+          "fn_loc": 97,
+          "params": 5
+        },
+        "assert_no_entity_text_overlap": {
+          "cc": 18,
+          "cognitive": 55,
+          "fn_loc": 114,
+          "params": 2
+        },
+        "category_toggle_disabled": {
+          "cc": 16,
+          "cognitive": 44,
+          "fn_loc": 61,
+          "params": 4
+        },
+        "drop_phrases_duplicated_by_chain_segments": {
+          "cc": 15,
+          "cognitive": 39,
+          "fn_loc": 79,
+          "params": 3
+        },
+        "drop_phrases_duplicated_by_named_cards": {
+          "cc": 9,
+          "cognitive": 29,
+          "fn_loc": 58,
+          "params": 3
+        },
+        "resolve_entity_text_overlaps": {
+          "cc": 15,
+          "cognitive": 48,
+          "fn_loc": 93,
+          "params": 4
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/planner/attachments.rs": {
+      "functions": {
+        "attach_dates_to_entities": {
+          "cc": 13,
+          "cognitive": 31,
+          "fn_loc": 94,
+          "params": 4
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/planner/candidates.rs": {
+      "file_loc": 1082,
+      "functions": {
+        "assign_long_phrase_motions": {
+          "cc": 14,
+          "cognitive": 32,
+          "fn_loc": 89,
+          "params": 4
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/planner/candidates/editorial.rs": {
+      "functions": {
+        "append_annotations": {
+          "cc": 16,
+          "cognitive": 35,
+          "fn_loc": 65,
+          "params": 5
+        },
+        "assign_short_phrase_motions": {
+          "cc": 13,
+          "cognitive": 29,
+          "fn_loc": 81,
+          "params": 4
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/planner/coalesce.rs": {
+      "file_loc": 814,
+      "functions": {
+        "chainable": {
+          "cc": 14,
+          "cognitive": 29,
+          "fn_loc": 53,
+          "params": 4
+        },
+        "coalesce_chain_subset": {
+          "cc": 14,
+          "cognitive": 44,
+          "fn_loc": 65,
+          "params": 11
+        },
+        "fit_date_card_between_chain_segments": {
+          "cc": 9,
+          "cognitive": 29,
+          "fn_loc": 32,
+          "params": 3
+        },
+        "fuse_chain": {
+          "cc": 20,
+          "cognitive": 44,
+          "fn_loc": 135,
+          "params": 6
+        },
+        "resolve_chain_overlaps": {
+          "cc": 16,
+          "cognitive": 43,
+          "fn_loc": 71,
+          "params": 1
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/planner/gap_pacing.rs": {
+      "functions": {
+        "build_phrase_shortfall": {
+          "cc": 12,
+          "cognitive": 31,
+          "fn_loc": 75,
+          "params": 6
+        },
+        "close_gaps": {
+          "cc": 13,
+          "cognitive": 37,
+          "fn_loc": 80,
+          "params": 5
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/planner/map_groups.rs": {
+      "functions": {
+        "fold_short_tail": {
+          "cc": 10,
+          "cognitive": 30,
+          "fn_loc": 48,
+          "params": 3
+        },
+        "group_map_items": {
+          "cc": 25,
+          "cognitive": 57,
+          "fn_loc": 91,
+          "params": 3
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/planner/media.rs": {
+      "functions": {
+        "append_entity_cards": {
+          "cc": 16,
+          "cognitive": 54,
+          "fn_loc": 155,
+          "params": 4
+        },
+        "assign_entity_media": {
+          "cc": 10,
+          "cognitive": 27,
+          "fn_loc": 71,
+          "params": 3
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/planner/micro_summary.rs": {
+      "functions": {
+        "build_scene_summary": {
+          "cc": 20,
+          "cognitive": 40,
+          "fn_loc": 85,
+          "params": 2
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/planner/mod.rs": {
+      "functions": {
+        "clamp_chain_segments": {
+          "cc": 12,
+          "cognitive": 29,
+          "fn_loc": 82,
+          "params": 3
+        },
+        "compile_plan_owned": {
+          "cc": 27,
+          "cognitive": 44,
+          "fn_loc": 313,
+          "params": 2
+        },
+        "count_chart_placements": {
+          "cc": 12,
+          "cognitive": 37,
+          "fn_loc": 38,
+          "params": 1
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/planner/presentation.rs": {
+      "file_loc": 856,
+      "functions": {
+        "append_light_leak_items": {
+          "cc": 16,
+          "cognitive": 54,
+          "fn_loc": 91,
+          "params": 3
+        },
+        "apply_phrase_family_to_segment": {
+          "cc": 13,
+          "cognitive": 26,
+          "fn_loc": 69,
+          "params": 1
+        },
+        "assign_split_fragment_motions": {
+          "cc": 14,
+          "cognitive": 32,
+          "fn_loc": 96,
+          "params": 4
+        },
+        "normalize_fonts": {
+          "cc": 14,
+          "cognitive": 29,
+          "fn_loc": 31,
+          "params": 1
+        },
+        "normalize_presentation_item": {
+          "cc": 27,
+          "cognitive": 77,
+          "fn_loc": 106,
+          "params": 1
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/planner/presentation/split_text.rs": {
+      "functions": {
+        "split_long_chain_text": {
+          "cc": 14,
+          "cognitive": 41,
+          "fn_loc": 92,
+          "params": 1
+        },
+        "split_long_overlay_text": {
+          "cc": 17,
+          "cognitive": 43,
+          "fn_loc": 99,
+          "params": 1
+        },
+        "split_phrase_text": {
+          "cc": 12,
+          "cognitive": 36,
+          "fn_loc": 41,
+          "params": 2
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/planner/visual_recipes.rs": {
+      "file_loc": 825,
+      "functions": {
+        "apply_relative_time_jump": {
+          "cc": 18,
+          "cognitive": 46,
+          "fn_loc": 71,
+          "params": 7
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/projection/numeric.rs": {
+      "functions": {
+        "clean_numeric_value": {
+          "cc": 14,
+          "cognitive": 29,
+          "fn_loc": 38,
+          "params": 2
+        },
+        "dedupe_grounded_dates": {
+          "cc": 19,
+          "cognitive": 66,
+          "fn_loc": 70,
+          "params": 1
+        },
+        "numeric_values": {
+          "cc": 14,
+          "cognitive": 37,
+          "fn_loc": 49,
+          "params": 1
+        },
+        "numeric_word": {
+          "cc": 32,
+          "cognitive": 2,
+          "fn_loc": 34,
+          "params": 1
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/projection/scenes.rs": {
+      "functions": {
+        "allocate_scene_images": {
+          "cc": 11,
+          "cognitive": 32,
+          "fn_loc": 52,
+          "params": 3
+        },
+        "project_entity": {
+          "cc": 25,
+          "cognitive": 70,
+          "fn_loc": 134,
+          "params": 4
+        },
+        "project_scene": {
+          "cc": 29,
+          "cognitive": 95,
+          "fn_loc": 160,
+          "params": 1
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/request/validation.rs": {
+      "functions": {
+        "validate": {
+          "cc": 12,
+          "cognitive": 31,
+          "fn_loc": 56,
+          "params": 1
+        },
+        "validate_annotations": {
+          "cc": 39,
+          "cognitive": 103,
+          "fn_loc": 152,
+          "params": 4
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/editorial_plan_v2/response.rs": {
+      "functions": {
+        "validate": {
+          "cc": 13,
+          "cognitive": 38,
+          "fn_loc": 64,
+          "params": 1
+        },
+        "validate_editorial_compositions": {
+          "cc": 18,
+          "cognitive": 36,
+          "fn_loc": 88,
+          "params": 3
+        },
+        "validate_for": {
+          "cc": 14,
+          "cognitive": 26,
+          "fn_loc": 70,
+          "params": 2
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/map.rs": {
+      "functions": {
+        "cascade_clustered_entrances": {
+          "cc": 19,
+          "cognitive": 51,
+          "fn_loc": 87,
+          "params": 1
+        },
+        "cascade_content_priority": {
+          "cc": 28,
+          "cognitive": 39,
+          "fn_loc": 72,
+          "params": 1
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/map/timing.rs": {
+      "functions": {
+        "clamp_map_presentation_windows": {
+          "cc": 12,
+          "cognitive": 35,
+          "fn_loc": 29,
+          "params": 2
+        },
+        "resolve_map_overlaps": {
+          "cc": 13,
+          "cognitive": 28,
+          "fn_loc": 92,
+          "params": 1
+        },
+        "shift_past_maps": {
+          "cc": 14,
+          "cognitive": 39,
+          "fn_loc": 38,
+          "params": 8
+        },
+        "trim_map_windows": {
+          "cc": 16,
+          "cognitive": 48,
+          "fn_loc": 48,
+          "params": 7
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "overlay-compiler/src/numeric.rs": {
+      "functions": {
+        "parse_chart_value": {
+          "cc": 19,
+          "cognitive": 33,
+          "fn_loc": 34,
+          "params": 1
+        }
+      },
+      "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
+      "owner": "overlay-compiler"
+    },
+    "pipelinegen-muscles/src/cut.rs": {
+      "functions": {
+        "cut_batch": {
+          "cc": 21,
+          "cognitive": 27,
+          "fn_loc": 109,
+          "params": 1
+        },
+        "cut_one": {
+          "cc": 31,
+          "cognitive": 57,
+          "fn_loc": 169,
+          "params": 1
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/encoder.rs": {
+      "functions": {
+        "build_video_args": {
+          "cc": 8,
+          "cognitive": 10,
+          "fn_loc": 105,
+          "params": 5
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/manifest_projection.rs": {
+      "functions": {
+        "merge_pieces": {
+          "cc": 10,
+          "cognitive": 28,
+          "fn_loc": 34,
+          "params": 2
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/preflight.rs": {
+      "functions": {
+        "check_overlays": {
+          "cc": 12,
+          "cognitive": 38,
+          "fn_loc": 59,
+          "params": 2
+        },
+        "check_subtitles": {
+          "cc": 14,
+          "cognitive": 42,
+          "fn_loc": 78,
+          "params": 2
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/probe.rs": {
+      "functions": {
+        "probe_file": {
+          "cc": 9,
+          "cognitive": 2,
+          "fn_loc": 153,
+          "params": 2
+        },
+        "validate_output": {
+          "cc": 37,
+          "cognitive": 59,
+          "fn_loc": 93,
+          "params": 7
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/process.rs": {
+      "functions": {
+        "read_tail": {
+          "cc": 13,
+          "cognitive": 40,
+          "fn_loc": 60,
+          "params": 4
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/protocol/certification.rs": {
+      "functions": {
+        "validate": {
+          "cc": 19,
+          "cognitive": 55,
+          "fn_loc": 74,
+          "params": 1
+        },
+        "verify_metadata": {
+          "cc": 31,
+          "cognitive": 97,
+          "fn_loc": 95,
+          "params": 2
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/protocol/overlay.rs": {
+      "functions": {
+        "validate": {
+          "cc": 20,
+          "cognitive": 55,
+          "fn_loc": 81,
+          "params": 1
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/render_audio_execution.rs": {
+      "functions": {
+        "start": {
+          "cc": 9,
+          "cognitive": 13,
+          "fn_loc": 101,
+          "params": 7
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/render_audio_execution/render_context.rs": {
+      "functions": {
+        "layer_chains": {
+          "cc": 13,
+          "cognitive": 27,
+          "fn_loc": 53,
+          "params": 2
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/render_audio_execution/sources.rs": {
+      "functions": {
+        "prefetch_with_cache": {
+          "cc": 24,
+          "cognitive": 59,
+          "fn_loc": 95,
+          "params": 5
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/render_audio_plan.rs": {
+      "functions": {
+        "validate_primary_events": {
+          "cc": 25,
+          "cognitive": 65,
+          "fn_loc": 44,
+          "params": 2
+        },
+        "validate_tracks": {
+          "cc": 16,
+          "cognitive": 55,
+          "fn_loc": 25,
+          "params": 1
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/render_audio_probe.rs": {
+      "functions": {
+        "probe_audio": {
+          "cc": 15,
+          "cognitive": 16,
+          "fn_loc": 103,
+          "params": 4
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/render_stock_canonical_executor.rs": {
+      "functions": {
+        "run_parts": {
+          "cc": 16,
+          "cognitive": 28,
+          "fn_loc": 48,
+          "params": 1
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/render_stock_canonical_plan.rs": {
+      "functions": {
+        "validate_canonical_plan": {
+          "cc": 37,
+          "cognitive": 104,
+          "fn_loc": 140,
+          "params": 1
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/render_stock_effects.rs": {
+      "functions": {
+        "validate_resolved_render_plan": {
+          "cc": 12,
+          "cognitive": 36,
+          "fn_loc": 36,
+          "params": 6
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/transform_assemble.rs": {
+      "functions": {
+        "assembly_compatibility_gate": {
+          "cc": 23,
+          "cognitive": 56,
+          "fn_loc": 117,
+          "params": 3
+        },
+        "execute": {
+          "cc": 30,
+          "cognitive": 38,
+          "fn_loc": 133,
+          "params": 1
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/transform_manifest.rs": {
+      "functions": {
+        "execute_window": {
+          "cc": 26,
+          "cognitive": 26,
+          "fn_loc": 90,
+          "params": 1
+        },
+        "projection_runs": {
+          "cc": 30,
+          "cognitive": 59,
+          "fn_loc": 115,
+          "params": 7
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "pipelinegen-muscles/src/transform_mux.rs": {
+      "functions": {
+        "execute": {
+          "cc": 20,
+          "cognitive": 30,
+          "fn_loc": 133,
+          "params": 1
+        }
+      },
+      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
+      "owner": "pipelinegen-muscles"
+    },
+    "script-qa/src/gate.rs": {
+      "functions": {
+        "segment_narrative_reasons": {
+          "cc": 15,
+          "cognitive": 43,
+          "fn_loc": 70,
+          "params": 2
+        }
+      },
+      "motivation": "Cohesive module frozen at adoption 2026-11-29 by BR-RES-03; the value may only shrink, never grow.",
+      "owner": "workspace"
+    },
+    "semantic-core/src/bullets.rs": {
+      "functions": {
+        "generate_with_sentences": {
+          "cc": 11,
+          "cognitive": 28,
+          "fn_loc": 41,
+          "params": 4
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/chart_cues.rs": {
+      "functions": {
+        "year_context": {
+          "cc": 15,
+          "cognitive": 32,
+          "fn_loc": 71,
+          "params": 4
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/content_fingerprint.rs": {
+      "functions": {
+        "embedded_assets": {
+          "cc": 4,
+          "cognitive": 6,
+          "fn_loc": 330,
+          "params": 1
+        },
+        "every_compiled_lexicon_table_is_in_the_fingerprint": {
+          "cc": 10,
+          "cognitive": 33,
+          "fn_loc": 45,
+          "params": 1
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/cue_timing.rs": {
+      "functions": {
+        "parse_subtitle_text": {
+          "cc": 15,
+          "cognitive": 43,
+          "fn_loc": 59,
+          "params": 3
+        },
+        "validate_ass_content": {
+          "cc": 23,
+          "cognitive": 61,
+          "fn_loc": 71,
+          "params": 2
+        },
+        "wrap_asst_text": {
+          "cc": 11,
+          "cognitive": 27,
+          "fn_loc": 41,
+          "params": 2
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/cue_timing/subtitles.rs": {
+      "functions": {
+        "merge_short_pieces": {
+          "cc": 11,
+          "cognitive": 28,
+          "fn_loc": 32,
+          "params": 2
+        },
+        "rebalance_min_durations": {
+          "cc": 9,
+          "cognitive": 26,
+          "fn_loc": 31,
+          "params": 3
+        },
+        "split_cue": {
+          "cc": 15,
+          "cognitive": 31,
+          "fn_loc": 66,
+          "params": 2
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/dates/month_word.rs": {
+      "functions": {
+        "collect_month_word_facts": {
+          "cc": 10,
+          "cognitive": 45,
+          "fn_loc": 37,
+          "params": 4
+        },
+        "coordinated_days_before": {
+          "cc": 12,
+          "cognitive": 32,
+          "fn_loc": 39,
+          "params": 2
+        },
+        "day_digits_before": {
+          "cc": 19,
+          "cognitive": 34,
+          "fn_loc": 32,
+          "params": 2
+        },
+        "find_month": {
+          "cc": 13,
+          "cognitive": 36,
+          "fn_loc": 39,
+          "params": 2
+        },
+        "year_after": {
+          "cc": 19,
+          "cognitive": 27,
+          "fn_loc": 52,
+          "params": 5
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/dates/relative.rs": {
+      "functions": {
+        "amount_at": {
+          "cc": 13,
+          "cognitive": 32,
+          "fn_loc": 22,
+          "params": 5
+        },
+        "arithmetic": {
+          "cc": 21,
+          "cognitive": 26,
+          "fn_loc": 51,
+          "params": 6
+        },
+        "collect": {
+          "cc": 10,
+          "cognitive": 31,
+          "fn_loc": 52,
+          "params": 5
+        },
+        "extend": {
+          "cc": 26,
+          "cognitive": 42,
+          "fn_loc": 143,
+          "params": 6
+        },
+        "span_at": {
+          "cc": 13,
+          "cognitive": 26,
+          "fn_loc": 40,
+          "params": 6
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/dates/resolve.rs": {
+      "functions": {
+        "resolve": {
+          "cc": 18,
+          "cognitive": 55,
+          "fn_loc": 52,
+          "params": 2
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/entity_capabilities.rs": {
+      "functions": {
+        "entity_capabilities": {
+          "cc": 12,
+          "cognitive": 30,
+          "fn_loc": 23,
+          "params": 1
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/entity_linker.rs": {
+      "functions": {
+        "build_intents": {
+          "cc": 20,
+          "cognitive": 53,
+          "fn_loc": 80,
+          "params": 6
+        },
+        "explain_candidate": {
+          "cc": 11,
+          "cognitive": 29,
+          "fn_loc": 113,
+          "params": 7
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/entity_linker/linking.rs": {
+      "functions": {
+        "link_all_with_threads": {
+          "cc": 21,
+          "cognitive": 66,
+          "fn_loc": 155,
+          "params": 5
+        },
+        "resolved_thread_sense": {
+          "cc": 12,
+          "cognitive": 26,
+          "fn_loc": 89,
+          "params": 6
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/entity_type_terms.rs": {
+      "functions": {
+        "classify": {
+          "cc": 12,
+          "cognitive": 30,
+          "fn_loc": 32,
+          "params": 2
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/lexicon.rs": {
+      "functions": {
+        "global": {
+          "cc": 3,
+          "cognitive": 5,
+          "fn_loc": 103,
+          "params": 1
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/lexicon/profiles.rs": {
+      "functions": {
+        "validate": {
+          "cc": 22,
+          "cognitive": 54,
+          "fn_loc": 61,
+          "params": 1
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/localized_identity.rs": {
+      "functions": {
+        "complete_ordered_person_matches": {
+          "cc": 12,
+          "cognitive": 27,
+          "fn_loc": 59,
+          "params": 6
+        },
+        "match_localized_sources": {
+          "cc": 13,
+          "cognitive": 44,
+          "fn_loc": 46,
+          "params": 4
+        },
+        "name_tokens": {
+          "cc": 10,
+          "cognitive": 26,
+          "fn_loc": 31,
+          "params": 1
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/numbers.rs": {
+      "functions": {
+        "parse_unambiguous_value": {
+          "cc": 31,
+          "cognitive": 48,
+          "fn_loc": 86,
+          "params": 2
+        },
+        "scale_factor": {
+          "cc": 22,
+          "cognitive": 42,
+          "fn_loc": 43,
+          "params": 1
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/phrase_impact.rs": {
+      "file_loc": 1144,
+      "functions": {
+        "build_bullets": {
+          "cc": 18,
+          "cognitive": 66,
+          "fn_loc": 70,
+          "params": 6
+        },
+        "build_intro_agenda": {
+          "cc": 10,
+          "cognitive": 26,
+          "fn_loc": 52,
+          "params": 6
+        },
+        "validate_chapter_overlay": {
+          "cc": 22,
+          "cognitive": 45,
+          "fn_loc": 61,
+          "params": 1
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/phrase_impact/chapters.rs": {
+      "functions": {
+        "build_chapters": {
+          "cc": 59,
+          "cognitive": 183,
+          "fn_loc": 289,
+          "params": 8
+        },
+        "chapter_title": {
+          "cc": 22,
+          "cognitive": 61,
+          "fn_loc": 170,
+          "params": 5
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/phrase_impact/highlights.rs": {
+      "functions": {
+        "build_scene_highlights": {
+          "cc": 32,
+          "cognitive": 124,
+          "fn_loc": 196,
+          "params": 8
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/phrase_impact/scoring.rs": {
+      "functions": {
+        "extract_summary": {
+          "cc": 17,
+          "cognitive": 48,
+          "fn_loc": 55,
+          "params": 4
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/phrase_impact/selection.rs": {
+      "functions": {
+        "select_phrase_spans": {
+          "cc": 17,
+          "cognitive": 68,
+          "fn_loc": 83,
+          "params": 5
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/phrase_impact_tests/corpus_metrics.rs": {
+      "functions": {
+        "deterministic_across_one_hundred_runs_and_invalid_vectors_fail_closed": {
+          "cc": 3,
+          "cognitive": 4,
+          "fn_loc": 101,
+          "params": 1
+        },
+        "synthetic_labeled_corpus_computes_precision_and_recall_transparently": {
+          "cc": 4,
+          "cognitive": 8,
+          "fn_loc": 111,
+          "params": 1
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/phrase_impact_tests/summary.rs": {
+      "functions": {
+        "synthetic_transcript_summarization_keeps_negation_and_source_spans": {
+          "cc": 6,
+          "cognitive": 11,
+          "fn_loc": 116,
+          "params": 1
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/phrase_select/selection.rs": {
+      "functions": {
+        "fragment_candidates": {
+          "cc": 11,
+          "cognitive": 37,
+          "fn_loc": 68,
+          "params": 4
+        },
+        "select_ranked": {
+          "cc": 10,
+          "cognitive": 27,
+          "fn_loc": 31,
+          "params": 2
+        },
+        "sentence_candidate_allowed": {
+          "cc": 18,
+          "cognitive": 37,
+          "fn_loc": 53,
+          "params": 5
+        },
+        "sentence_window": {
+          "cc": 14,
+          "cognitive": 26,
+          "fn_loc": 44,
+          "params": 6
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/phrase_select/tokenize.rs": {
+      "functions": {
+        "tokenize": {
+          "cc": 11,
+          "cognitive": 36,
+          "fn_loc": 44,
+          "params": 1
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-core/src/sentences.rs": {
+      "functions": {
+        "is_clock_suffix": {
+          "cc": 16,
+          "cognitive": 28,
+          "fn_loc": 28,
+          "params": 2
+        },
+        "is_dotted_initialism": {
+          "cc": 33,
+          "cognitive": 68,
+          "fn_loc": 78,
+          "params": 3
+        },
+        "split_sentences": {
+          "cc": 35,
+          "cognitive": 99,
+          "fn_loc": 126,
+          "params": 3
+        }
+      },
+      "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
+      "owner": "semantic-core"
+    },
+    "semantic-engine/src/ages.rs": {
+      "functions": {
+        "extract": {
+          "cc": 23,
+          "cognitive": 89,
+          "fn_loc": 104,
+          "params": 8
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/attributes.rs": {
+      "functions": {
+        "age_drafts": {
+          "cc": 9,
+          "cognitive": 28,
+          "fn_loc": 56,
+          "params": 8
+        },
+        "extract": {
+          "cc": 6,
+          "cognitive": 13,
+          "fn_loc": 70,
+          "params": 12
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/cache/disk.rs": {
+      "functions": {
+        "prune": {
+          "cc": 12,
+          "cognitive": 33,
+          "fn_loc": 56,
+          "params": 1
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/candidates.rs": {
+      "functions": {
+        "composed_query_candidates": {
+          "cc": 20,
+          "cognitive": 53,
+          "fn_loc": 147,
+          "params": 6
+        },
+        "segment_candidates": {
+          "cc": 16,
+          "cognitive": 37,
+          "fn_loc": 113,
+          "params": 5
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/candidates/contextual.rs": {
+      "functions": {
+        "contextual_image_query_candidates": {
+          "cc": 12,
+          "cognitive": 28,
+          "fn_loc": 70,
+          "params": 7
+        },
+        "fact_grounded_location_queries": {
+          "cc": 17,
+          "cognitive": 54,
+          "fn_loc": 70,
+          "params": 7
+        },
+        "image_pair_quality": {
+          "cc": 20,
+          "cognitive": 38,
+          "fn_loc": 24,
+          "params": 2
+        },
+        "sentence_visual_slot_queries": {
+          "cc": 41,
+          "cognitive": 181,
+          "fn_loc": 195,
+          "params": 5
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/candidates/contextual/helpers.rs": {
+      "functions": {
+        "visual_clause_spans": {
+          "cc": 17,
+          "cognitive": 51,
+          "fn_loc": 57,
+          "params": 1
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/candidates/contextual/visual_queries.rs": {
+      "functions": {
+        "inherited_scene_visual_queries": {
+          "cc": 32,
+          "cognitive": 151,
+          "fn_loc": 138,
+          "params": 5
+        },
+        "linked_clause_visual_queries": {
+          "cc": 22,
+          "cognitive": 87,
+          "fn_loc": 155,
+          "params": 5
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/chart_rules.rs": {
+      "functions": {
+        "chart_unit": {
+          "cc": 16,
+          "cognitive": 40,
+          "fn_loc": 109,
+          "params": 6
+        },
+        "has_series_context": {
+          "cc": 14,
+          "cognitive": 31,
+          "fn_loc": 73,
+          "params": 3
+        },
+        "qualified_numeric_span": {
+          "cc": 17,
+          "cognitive": 43,
+          "fn_loc": 73,
+          "params": 3
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/consolidate.rs": {
+      "functions": {
+        "build": {
+          "cc": 16,
+          "cognitive": 45,
+          "fn_loc": 233,
+          "params": 7
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/consolidate/concepts.rs": {
+      "functions": {
+        "push_visual_concepts": {
+          "cc": 11,
+          "cognitive": 27,
+          "fn_loc": 66,
+          "params": 5
+        },
+        "select_scene_concepts": {
+          "cc": 9,
+          "cognitive": 26,
+          "fn_loc": 35,
+          "params": 5
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/consolidate/contextual_queries.rs": {
+      "functions": {
+        "append_nested_location": {
+          "cc": 14,
+          "cognitive": 36,
+          "fn_loc": 74,
+          "params": 7
+        },
+        "contextual_components_are_valid": {
+          "cc": 13,
+          "cognitive": 29,
+          "fn_loc": 48,
+          "params": 4
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/consolidate/contextual_queries/enrich.rs": {
+      "functions": {
+        "contextual_query_for": {
+          "cc": 18,
+          "cognitive": 40,
+          "fn_loc": 92,
+          "params": 6
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/consolidate/identities.rs": {
+      "functions": {
+        "collect_identities": {
+          "cc": 13,
+          "cognitive": 47,
+          "fn_loc": 50,
+          "params": 3
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/consolidate/producers.rs": {
+      "functions": {
+        "push_charts": {
+          "cc": 12,
+          "cognitive": 32,
+          "fn_loc": 75,
+          "params": 5
+        },
+        "push_named_entities": {
+          "cc": 11,
+          "cognitive": 32,
+          "fn_loc": 96,
+          "params": 4
+        },
+        "push_ranking_bars": {
+          "cc": 8,
+          "cognitive": 29,
+          "fn_loc": 89,
+          "params": 4
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/consolidate/recipes.rs": {
+      "file_loc": 1064,
+      "functions": {
+        "push_cause_effect_cards": {
+          "cc": 9,
+          "cognitive": 29,
+          "fn_loc": 69,
+          "params": 5
+        },
+        "push_choropleths": {
+          "cc": 14,
+          "cognitive": 49,
+          "fn_loc": 104,
+          "params": 5
+        },
+        "push_counter_odometers": {
+          "cc": 15,
+          "cognitive": 57,
+          "fn_loc": 92,
+          "params": 7
+        },
+        "push_entity_attribute_lists": {
+          "cc": 12,
+          "cognitive": 45,
+          "fn_loc": 85,
+          "params": 6
+        },
+        "push_process_steppers": {
+          "cc": 9,
+          "cognitive": 29,
+          "fn_loc": 78,
+          "params": 5
+        },
+        "push_route_maps": {
+          "cc": 11,
+          "cognitive": 38,
+          "fn_loc": 73,
+          "params": 5
+        },
+        "relative_delta_label": {
+          "cc": 43,
+          "cognitive": 4,
+          "fn_loc": 48,
+          "params": 4
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/consolidate/recipes/quotes.rs": {
+      "functions": {
+        "push_source_highlights": {
+          "cc": 8,
+          "cognitive": 27,
+          "fn_loc": 85,
+          "params": 5
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/consolidate/timeline.rs": {
+      "functions": {
+        "canonical_dates": {
+          "cc": 9,
+          "cognitive": 30,
+          "fn_loc": 46,
+          "params": 1
+        },
+        "timeline_groups": {
+          "cc": 17,
+          "cognitive": 46,
+          "fn_loc": 58,
+          "params": 3
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/discourse/references.rs": {
+      "functions": {
+        "role_gender": {
+          "cc": 8,
+          "cognitive": 29,
+          "fn_loc": 48,
+          "params": 2
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/discourse/resolution.rs": {
+      "functions": {
+        "active_mentions": {
+          "cc": 12,
+          "cognitive": 31,
+          "fn_loc": 20,
+          "params": 5
+        },
+        "build": {
+          "cc": 19,
+          "cognitive": 56,
+          "fn_loc": 86,
+          "params": 3
+        },
+        "detected_reference": {
+          "cc": 24,
+          "cognitive": 67,
+          "fn_loc": 121,
+          "params": 7
+        },
+        "resolve_references": {
+          "cc": 11,
+          "cognitive": 28,
+          "fn_loc": 47,
+          "params": 4
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/discourse/threads.rs": {
+      "functions": {
+        "build": {
+          "cc": 26,
+          "cognitive": 81,
+          "fn_loc": 159,
+          "params": 3
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/entity_fact_resolver.rs": {
+      "functions": {
+        "resolve": {
+          "cc": 15,
+          "cognitive": 36,
+          "fn_loc": 81,
+          "params": 7
+        },
+        "subject_for": {
+          "cc": 19,
+          "cognitive": 39,
+          "fn_loc": 99,
+          "params": 6
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/events/extract.rs": {
+      "functions": {
+        "extract_bounded_with_tokens": {
+          "cc": 60,
+          "cognitive": 325,
+          "fn_loc": 247,
+          "params": 4
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/events/merge.rs": {
+      "functions": {
+        "merge_cross_scene": {
+          "cc": 13,
+          "cognitive": 47,
+          "fn_loc": 33,
+          "params": 3
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/events/proximity.rs": {
+      "functions": {
+        "nearest_candidate": {
+          "cc": 12,
+          "cognitive": 41,
+          "fn_loc": 49,
+          "params": 8
+        },
+        "proximity_fallback": {
+          "cc": 15,
+          "cognitive": 30,
+          "fn_loc": 35,
+          "params": 7
+        },
+        "syntactic_candidates": {
+          "cc": 13,
+          "cognitive": 48,
+          "fn_loc": 36,
+          "params": 8
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/events_tests/multilingual.rs": {
+      "functions": {
+        "all_core_event_types_have_grounded_english_and_italian_triggers": {
+          "cc": 2,
+          "cognitive": 2,
+          "fn_loc": 157,
+          "params": 1
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/facts.rs": {
+      "functions": {
+        "collect_explicit_owner_entities": {
+          "cc": 11,
+          "cognitive": 37,
+          "fn_loc": 39,
+          "params": 4
+        },
+        "collect_facilities": {
+          "cc": 25,
+          "cognitive": 97,
+          "fn_loc": 197,
+          "params": 2
+        },
+        "promote_known_surnames": {
+          "cc": 21,
+          "cognitive": 57,
+          "fn_loc": 87,
+          "params": 6
+        },
+        "push_capacity": {
+          "cc": 13,
+          "cognitive": 40,
+          "fn_loc": 59,
+          "params": 2
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/grouping/causal.rs": {
+      "functions": {
+        "add_cross_scene_causal_groups": {
+          "cc": 11,
+          "cognitive": 29,
+          "fn_loc": 74,
+          "params": 3
+        },
+        "causal_groups": {
+          "cc": 10,
+          "cognitive": 33,
+          "fn_loc": 59,
+          "params": 7
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/grouping/chronological.rs": {
+      "functions": {
+        "isolated_event_candidates": {
+          "cc": 11,
+          "cognitive": 32,
+          "fn_loc": 53,
+          "params": 7
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/grouping/comparison.rs": {
+      "functions": {
+        "add_cross_scene_comparison_groups": {
+          "cc": 10,
+          "cognitive": 28,
+          "fn_loc": 71,
+          "params": 3
+        },
+        "comparison_groups": {
+          "cc": 10,
+          "cognitive": 28,
+          "fn_loc": 87,
+          "params": 6
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/grouping/numbered.rs": {
+      "functions": {
+        "numbered_groups": {
+          "cc": 33,
+          "cognitive": 87,
+          "fn_loc": 143,
+          "params": 4
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/grouping/ordered.rs": {
+      "functions": {
+        "ordered_sequence_groups": {
+          "cc": 19,
+          "cognitive": 68,
+          "fn_loc": 130,
+          "params": 5
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/grouping/process.rs": {
+      "functions": {
+        "add_cross_scene_process_groups": {
+          "cc": 15,
+          "cognitive": 50,
+          "fn_loc": 99,
+          "params": 4
+        },
+        "process_groups": {
+          "cc": 12,
+          "cognitive": 40,
+          "fn_loc": 73,
+          "params": 6
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/groups/charts.rs": {
+      "functions": {
+        "build": {
+          "cc": 24,
+          "cognitive": 50,
+          "fn_loc": 178,
+          "params": 8
+        },
+        "comparison_deltas": {
+          "cc": 14,
+          "cognitive": 32,
+          "fn_loc": 101,
+          "params": 5
+        },
+        "select_layout": {
+          "cc": 13,
+          "cognitive": 31,
+          "fn_loc": 53,
+          "params": 3
+        },
+        "subject_comparison_binds_values": {
+          "cc": 11,
+          "cognitive": 30,
+          "fn_loc": 45,
+          "params": 4
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/groups/charts/metadata.rs": {
+      "functions": {
+        "chart_metadata": {
+          "cc": 17,
+          "cognitive": 32,
+          "fn_loc": 98,
+          "params": 5
+        },
+        "chart_subject_label": {
+          "cc": 36,
+          "cognitive": 89,
+          "fn_loc": 151,
+          "params": 8
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/groups/charts/series.rs": {
+      "functions": {
+        "build_series_candidate": {
+          "cc": 19,
+          "cognitive": 15,
+          "fn_loc": 111,
+          "params": 1
+        },
+        "cross_sentence_series": {
+          "cc": 10,
+          "cognitive": 29,
+          "fn_loc": 80,
+          "params": 2
+        },
+        "named_surface": {
+          "cc": 13,
+          "cognitive": 35,
+          "fn_loc": 55,
+          "params": 2
+        },
+        "next_series_point": {
+          "cc": 15,
+          "cognitive": 45,
+          "fn_loc": 99,
+          "params": 5
+        },
+        "syntactic_subject": {
+          "cc": 17,
+          "cognitive": 45,
+          "fn_loc": 88,
+          "params": 3
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/legal.rs": {
+      "functions": {
+        "collect_cue": {
+          "cc": 9,
+          "cognitive": 30,
+          "fn_loc": 38,
+          "params": 4
+        },
+        "extract": {
+          "cc": 24,
+          "cognitive": 116,
+          "fn_loc": 172,
+          "params": 8
+        },
+        "resolve_value": {
+          "cc": 14,
+          "cognitive": 18,
+          "fn_loc": 107,
+          "params": 1
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/lib.rs": {
+      "functions": {
+        "link_event_source_facts": {
+          "cc": 10,
+          "cognitive": 40,
+          "fn_loc": 32,
+          "params": 3
+        },
+        "prepare_entities": {
+          "cc": 15,
+          "cognitive": 46,
+          "fn_loc": 91,
+          "params": 7
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/micro.rs": {
+      "file_loc": 952,
+      "functions": {
+        "build": {
+          "cc": 27,
+          "cognitive": 85,
+          "fn_loc": 164,
+          "params": 7
+        },
+        "fact": {
+          "cc": 2,
+          "cognitive": 3,
+          "fn_loc": 27,
+          "params": 10
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/person_relations.rs": {
+      "functions": {
+        "extract": {
+          "cc": 18,
+          "cognitive": 50,
+          "fn_loc": 89,
+          "params": 6
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/places.rs": {
+      "functions": {
+        "extract": {
+          "cc": 25,
+          "cognitive": 51,
+          "fn_loc": 127,
+          "params": 6
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/proposals.rs": {
+      "functions": {
+        "to_visual_proposal": {
+          "cc": 14,
+          "cognitive": 29,
+          "fn_loc": 70,
+          "params": 6
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/protocol/worker.rs": {
+      "functions": {
+        "analyze": {
+          "cc": 30,
+          "cognitive": 39,
+          "fn_loc": 107,
+          "params": 2
+        },
+        "handle_line": {
+          "cc": 16,
+          "cognitive": 4,
+          "fn_loc": 105,
+          "params": 2
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/quantities.rs": {
+      "functions": {
+        "assign_range_pairs": {
+          "cc": 9,
+          "cognitive": 33,
+          "fn_loc": 54,
+          "params": 3
+        },
+        "comparisons": {
+          "cc": 18,
+          "cognitive": 52,
+          "fn_loc": 84,
+          "params": 4
+        },
+        "extract": {
+          "cc": 25,
+          "cognitive": 70,
+          "fn_loc": 145,
+          "params": 5
+        },
+        "find_unit": {
+          "cc": 27,
+          "cognitive": 100,
+          "fn_loc": 96,
+          "params": 8
+        },
+        "qualifier_for": {
+          "cc": 11,
+          "cognitive": 36,
+          "fn_loc": 28,
+          "params": 3
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/relations.rs": {
+      "functions": {
+        "build_relations": {
+          "cc": 27,
+          "cognitive": 54,
+          "fn_loc": 135,
+          "params": 8
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/roles.rs": {
+      "functions": {
+        "extract": {
+          "cc": 27,
+          "cognitive": 84,
+          "fn_loc": 104,
+          "params": 7
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/routes/extract.rs": {
+      "functions": {
+        "extract_inner": {
+          "cc": 21,
+          "cognitive": 99,
+          "fn_loc": 148,
+          "params": 6
+        },
+        "merge_consecutive_hops": {
+          "cc": 13,
+          "cognitive": 46,
+          "fn_loc": 56,
+          "params": 5
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/routes/merge.rs": {
+      "functions": {
+        "merge_cross_scene_routes": {
+          "cc": 14,
+          "cognitive": 57,
+          "fn_loc": 135,
+          "params": 1
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/scene_content.rs": {
+      "functions": {
+        "derive_scene_content": {
+          "cc": 3,
+          "cognitive": 5,
+          "fn_loc": 129,
+          "params": 1
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/scene_facts.rs": {
+      "functions": {
+        "derive_scene_facts": {
+          "cc": 2,
+          "cognitive": 2,
+          "fn_loc": 114,
+          "params": 1
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "semantic-engine/src/story.rs": {
+      "functions": {
+        "build_story_graph": {
+          "cc": 13,
+          "cognitive": 35,
+          "fn_loc": 139,
+          "params": 1
+        },
+        "build_visual_coverage": {
+          "cc": 22,
+          "cognitive": 102,
+          "fn_loc": 73,
+          "params": 1
+        }
+      },
+      "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
+      "owner": "semantic-engine"
+    },
+    "visualner/src/analysis.rs": {
+      "functions": {
+        "numeric_facts": {
+          "cc": 11,
+          "cognitive": 27,
+          "fn_loc": 71,
+          "params": 5
+        },
+        "relations": {
+          "cc": 9,
+          "cognitive": 26,
+          "fn_loc": 43,
+          "params": 5
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/location.rs": {
+      "functions": {
+        "mark_contextual_locations": {
+          "cc": 34,
+          "cognitive": 100,
+          "fn_loc": 101,
+          "params": 5
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/names.rs": {
+      "functions": {
+        "name_run_continues": {
+          "cc": 25,
+          "cognitive": 48,
+          "fn_loc": 43,
+          "params": 4
+        },
+        "organization_name_runs": {
+          "cc": 17,
+          "cognitive": 69,
+          "fn_loc": 86,
+          "params": 4
+        },
+        "proper_name_runs": {
+          "cc": 25,
+          "cognitive": 79,
+          "fn_loc": 87,
+          "params": 4
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/phrases.rs": {
+      "functions": {
+        "keeps_as_visual_candidate": {
+          "cc": 19,
+          "cognitive": 28,
+          "fn_loc": 68,
+          "params": 4
+        },
+        "object_lexicon_candidates": {
+          "cc": 13,
+          "cognitive": 67,
+          "fn_loc": 66,
+          "params": 5
+        },
+        "type_object_head_nouns": {
+          "cc": 11,
+          "cognitive": 32,
+          "fn_loc": 41,
+          "params": 4
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/phrases/generic.rs": {
+      "functions": {
+        "generic_phrase_candidates": {
+          "cc": 18,
+          "cognitive": 50,
+          "fn_loc": 74,
+          "params": 4
+        },
+        "proper_phrase_end": {
+          "cc": 9,
+          "cognitive": 31,
+          "fn_loc": 32,
+          "params": 6
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/phrases/named.rs": {
+      "functions": {
+        "coordinated_person_list_candidates": {
+          "cc": 19,
+          "cognitive": 65,
+          "fn_loc": 76,
+          "params": 4
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/phrases/works.rs": {
+      "functions": {
+        "delimited_work_candidates": {
+          "cc": 13,
+          "cognitive": 44,
+          "fn_loc": 40,
+          "params": 1
+        },
+        "work_title_candidates": {
+          "cc": 12,
+          "cognitive": 34,
+          "fn_loc": 81,
+          "params": 4
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/pipeline.rs": {
+      "functions": {
+        "build_candidate_pool": {
+          "cc": 34,
+          "cognitive": 115,
+          "fn_loc": 165,
+          "params": 1
+        },
+        "rank_and_select": {
+          "cc": 12,
+          "cognitive": 36,
+          "fn_loc": 97,
+          "params": 5
+        },
+        "validate_and_score": {
+          "cc": 11,
+          "cognitive": 34,
+          "fn_loc": 70,
+          "params": 8
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/pipeline/names.rs": {
+      "file_loc": 886,
+      "functions": {
+        "drop_name_fragments": {
+          "cc": 31,
+          "cognitive": 107,
+          "fn_loc": 116,
+          "params": 4
+        },
+        "flush_name_run": {
+          "cc": 24,
+          "cognitive": 77,
+          "fn_loc": 112,
+          "params": 5
+        },
+        "mark_contextual_organizations": {
+          "cc": 9,
+          "cognitive": 30,
+          "fn_loc": 39,
+          "params": 4
+        },
+        "mark_subject_organizations": {
+          "cc": 23,
+          "cognitive": 73,
+          "fn_loc": 122,
+          "params": 5
+        },
+        "script_person_tokens": {
+          "cc": 16,
+          "cognitive": 60,
+          "fn_loc": 58,
+          "params": 2
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/pos.rs": {
+      "functions": {
+        "tag_tokens": {
+          "cc": 23,
+          "cognitive": 86,
+          "fn_loc": 128,
+          "params": 3
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/tokenizer.rs": {
+      "functions": {
+        "tokenize_untyped": {
+          "cc": 13,
+          "cognitive": 36,
+          "fn_loc": 71,
+          "params": 2
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/validation.rs": {
+      "functions": {
+        "trim_leading_determiner": {
+          "cc": 13,
+          "cognitive": 34,
+          "fn_loc": 42,
+          "params": 5
+        },
+        "validate_evidence": {
+          "cc": 38,
+          "cognitive": 76,
+          "fn_loc": 173,
+          "params": 5
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/values.rs": {
+      "functions": {
+        "calendar_span": {
+          "cc": 13,
+          "cognitive": 38,
+          "fn_loc": 40,
+          "params": 7
+        },
+        "media_outlet_domain_candidates": {
+          "cc": 16,
+          "cognitive": 51,
+          "fn_loc": 53,
+          "params": 2
+        },
+        "numeric_date_span": {
+          "cc": 16,
+          "cognitive": 36,
+          "fn_loc": 34,
+          "params": 2
+        },
+        "quantity_suffix": {
+          "cc": 20,
+          "cognitive": 51,
+          "fn_loc": 75,
+          "params": 5
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/values/classify.rs": {
+      "functions": {
+        "classify_type": {
+          "cc": 61,
+          "cognitive": 141,
+          "fn_loc": 231,
+          "params": 6
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor_tests/places_locations.rs": {
+      "functions": {
+        "italian_city_corpus_marks_every_scene_as_a_location": {
+          "cc": 9,
+          "cognitive": 28,
+          "fn_loc": 54,
+          "params": 1
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/spellout.rs": {
+      "functions": {
+        "candidates": {
+          "cc": 58,
+          "cognitive": 228,
+          "fn_loc": 257,
+          "params": 2
+        },
+        "number_vocabulary": {
+          "cc": 15,
+          "cognitive": 41,
+          "fn_loc": 66,
+          "params": 1
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/spellout/compose.rs": {
+      "functions": {
+        "compose_run": {
+          "cc": 40,
+          "cognitive": 119,
+          "fn_loc": 132,
+          "params": 5
+        },
+        "denominator_fractions": {
+          "cc": 16,
+          "cognitive": 54,
+          "fn_loc": 74,
+          "params": 6
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    }
+  },
+  "version": 1
+}

@@ -319,7 +319,7 @@ pub(crate) fn composed_query_candidates(
     );
     components.extend(numeric_facts.iter().map(|fact| QueryComponent {
         kind: "measurement".to_string(),
-        component_type: fact.kind.clone(),
+        component_type: fact.kind.as_wire().to_string(),
         text: fact.surface.clone(),
         start_byte: fact.start_byte,
         end_byte: fact.end_byte,

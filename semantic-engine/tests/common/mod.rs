@@ -10,6 +10,8 @@ pub fn scene(id: &str, text: &str) -> SceneInput {
     }
 }
 
+// Test oracle: used by the topic binaries that need the full request shape;
+// the others compile this module without calling it.
 #[allow(dead_code)]
 pub fn request(scenes: Vec<SceneInput>) -> ScriptRequest {
     ScriptRequest {
@@ -22,6 +24,7 @@ pub fn request(scenes: Vec<SceneInput>) -> ScriptRequest {
     }
 }
 
+// Test oracle: convenience wrapper for the Italian corpus.
 #[allow(dead_code)]
 pub fn manifest_value(scenes: Vec<SceneInput>) -> Value {
     manifest_value_for("it", scenes)

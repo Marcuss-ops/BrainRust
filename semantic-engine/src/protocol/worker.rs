@@ -26,6 +26,7 @@ impl Worker {
             scene_cache,
             in_flight: Mutex::new(HashMap::new()),
             disk_open_error: None,
+            scene_open_error: None,
             budget: SemanticResourceBudget::observed(),
         }
     }
@@ -41,12 +42,17 @@ impl Worker {
             Ok(disk) => (disk.map(Arc::new), None),
             Err(reason) => (None, Some(reason)),
         };
+        let (scene_cache, scene_open_error) = match SceneCache::from_env_result() {
+            Ok(cache) => (cache.map(Arc::new), None),
+            Err(reason) => (None, Some(reason)),
+        };
         Self {
             cache: Arc::new(Mutex::new(ManifestCache::new(CACHE_ENTRIES))),
             disk,
-            scene_cache: SceneCache::from_env().map(Arc::new),
+            scene_cache,
             in_flight: Mutex::new(HashMap::new()),
             disk_open_error,
+            scene_open_error,
             // Installed once, before any request: the Rayon pool and the ONNX
             // thread limit are process-global, not per-call settings.
             budget: SemanticResourceBudget::resolve().install(),
@@ -133,6 +139,8 @@ impl Worker {
                         })
                     }),
                     "disk_unavailable_reason": &self.disk_open_error,
+                    "scene_unavailable_reason": &self.scene_open_error,
+                    "scene_cache_open_errors": crate::cache::scene::open_errors(),
                     // Effective concurrency, not the requested environment:
                     // a clamped value is the one that actually runs.
                     "resources": {
@@ -206,9 +214,14 @@ impl Worker {
                     Ok(encoded) => encoded,
                     Err(err) => return error_response(ErrorCode::Encode, &err),
                 };
-                if let Ok(mut cache) = self.cache.lock() {
-                    cache.insert_encoded(key.clone(), Arc::clone(&manifest), Arc::clone(&encoded));
-                }
+                // A poisoned manifest mutex is recovered, not treated as a
+                // disabled cache: silently skipping the store made a panic in
+                // another thread look like a legitimate miss (BR-RES-07).
+                let mut cache = self
+                    .cache
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                cache.insert_encoded(key.clone(), Arc::clone(&manifest), Arc::clone(&encoded));
                 return manifest_response_bytes(&encoded, manifest.as_ref(), true);
             }
         }
@@ -225,7 +238,11 @@ impl Worker {
             // A caller can miss the cache, then reach the flight map only after
             // the previous leader stored its result and removed the entry. Re-check
             // under the leader slot so that window cannot duplicate the analysis.
-            if let Ok(cache) = self.cache.lock() {
+            {
+                let cache = self
+                    .cache
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
                 if let Some((manifest, _encoded)) = cache.peek_encoded(&key) {
                     reused.set(true);
                     return Ok((manifest, None));
@@ -261,9 +278,11 @@ impl Worker {
         };
         // The key carries the version, so the leader and a waiter of another
         // version each store their own representation, never the other's.
-        if let Ok(mut cache) = self.cache.lock() {
-            cache.insert_encoded(key, Arc::clone(&manifest), Arc::clone(&encoded));
-        }
+        let mut cache = self
+            .cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        cache.insert_encoded(key, Arc::clone(&manifest), Arc::clone(&encoded));
         let cached = !leader || reused.get();
         manifest_response_bytes(&encoded, manifest.as_ref(), cached)
     }
@@ -327,9 +346,11 @@ impl Worker {
         };
         let result = analyze();
         flight.complete(result.clone());
-        if let Ok(mut map) = self.in_flight.lock() {
-            map.remove(key);
-        }
+        let mut map = self
+            .in_flight
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        map.remove(key);
         guard.completed = true;
         (result, true)
     }

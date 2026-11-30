@@ -399,7 +399,7 @@ fn find_unit<'a>(
     shared_range_unit: bool,
 ) -> Option<(&'a UnitDefinition, String)> {
     let surface = source.get(fact.start_byte..fact.end_byte)?;
-    if fact.kind == "PERCENT" {
+    if fact.kind == semantic_core::NumericKind::Percent {
         // A signed/period-bound percentage change ("+12% YoY", "-4,5% annuo")
         // is a growth rate, not a level percentage. The growth cue table is
         // chart data shared with the chart lane.

@@ -433,7 +433,7 @@ fn resolve_value(input: ResolveValueContext<'_>) -> Option<ResolvedValue> {
                 .unwrap_or_else(|| fact.surface.clone());
             Some(ResolvedValue {
                 value: fact.surface.clone(),
-                value_type: fact.kind.clone(),
+                value_type: fact.kind.as_wire().to_string(),
                 normalized,
                 normalized_date: None,
                 start: fact.start_byte,

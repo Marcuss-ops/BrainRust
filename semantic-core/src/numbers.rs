@@ -10,6 +10,64 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The closed set of numeric kinds on the wire. Before BR-RES-06 this was a
+/// `String` documented as "One of `NUMBER`, `PERCENT`, `MONEY`", so a new kind
+/// compiled fine and produced an unhandled runtime branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub enum NumericKind {
+    #[serde(rename = "NUMBER")]
+    Number,
+    #[serde(rename = "PERCENT")]
+    Percent,
+    #[serde(rename = "MONEY")]
+    Money,
+    #[serde(rename = "FRACTION")]
+    Fraction,
+}
+
+impl NumericKind {
+    /// Parse the wire spelling. An unknown value is an explicit error, never a
+    /// silent default.
+    pub fn from_wire(value: &str) -> Result<Self, String> {
+        match value {
+            "NUMBER" => Ok(Self::Number),
+            "PERCENT" => Ok(Self::Percent),
+            "MONEY" => Ok(Self::Money),
+            "FRACTION" => Ok(Self::Fraction),
+            other => Err(format!("unknown numeric kind `{other}`")),
+        }
+    }
+
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Number => "NUMBER",
+            Self::Percent => "PERCENT",
+            Self::Money => "MONEY",
+            Self::Fraction => "FRACTION",
+        }
+    }
+}
+
+/// How a number was written. `None` keeps the historical digit-only facts
+/// byte-identical (the field is omitted).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NumericForm {
+    Digits,
+    Words,
+    Mixed,
+}
+
+impl NumericForm {
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Digits => "digits",
+            Self::Words => "words",
+            Self::Mixed => "mixed",
+        }
+    }
+}
+
 /// One grounded numeric-value fact. `value` is parsed only when the surface
 /// is unambiguous for the scene language (`25%`, `$1,200`, `12,5% euro`); a
 /// scaled quantity such as `2 million` carries no raw value instead of a
@@ -21,18 +79,17 @@ use serde::{Deserialize, Serialize};
 pub struct NumericFact {
     /// Exact source form (e.g. "25%").
     pub surface: String,
-    /// One of `NUMBER`, `PERCENT`, `MONEY`.
     #[serde(rename = "type")]
-    pub kind: String,
+    pub kind: NumericKind,
     /// Parsed numeric value when unambiguous; `None` otherwise.
     pub value: Option<f64>,
     pub start_byte: usize,
     pub end_byte: usize,
     pub evidence: String,
-    /// `digits`, `words` or `mixed` (`3 milioni e mezzo`). Omitted for the
-    /// existing digit-only facts so their serialization is unchanged.
+    /// Omitted for the existing digit-only facts so their serialization is
+    /// unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub form: Option<String>,
+    pub form: Option<NumericForm>,
 }
 
 /// Parses a numeric surface such as `25%`, `$1,200`, `1.200 euro`, `12,5%`,
@@ -242,6 +299,51 @@ mod tests {
         assert_eq!(parse_unambiguous_value("-20", "it"), Some(-20.0));
         assert_eq!(parse_unambiguous_value("minus 1,200", "en"), Some(-1200.0));
         assert_eq!(parse_unambiguous_value("20", "it"), Some(20.0));
+    }
+
+    /// BR-RES-06: an implicit enum became a real one, so an unknown wire value
+    /// now fails at the boundary instead of reaching a `match` with no arm.
+    #[test]
+    fn unknown_numeric_kind_is_an_explicit_error() {
+        let error = NumericKind::from_wire("BOGUS").expect_err("BOGUS must not parse");
+        assert!(error.contains("BOGUS"), "{error}");
+        let wire = serde_json::json!({
+            "surface": "1", "type": "BOGUS", "value": 1,
+            "start_byte": 0, "end_byte": 1, "evidence": "1"
+        });
+        assert!(
+            serde_json::from_value::<NumericFact>(wire).is_err(),
+            "deserialization must reject an unknown kind"
+        );
+    }
+
+    /// The typed fields keep the wire byte-identical: same spellings, same
+    /// omission of `form` when it is absent.
+    #[test]
+    fn numeric_fact_wire_shape_is_unchanged() {
+        let fact = NumericFact {
+            surface: "25%".to_string(),
+            kind: NumericKind::Percent,
+            value: Some(25.0),
+            start_byte: 0,
+            end_byte: 3,
+            evidence: "25%".to_string(),
+            form: Some(NumericForm::Digits),
+        };
+        let value = serde_json::to_value(&fact).expect("serializes");
+        assert_eq!(value["type"], "PERCENT");
+        assert_eq!(value["form"], "digits");
+        let back: NumericFact = serde_json::from_value(value).expect("round trips");
+        assert_eq!(back.kind, NumericKind::Percent);
+        assert_eq!(back.form, Some(NumericForm::Digits));
+
+        let mut digit_only = fact;
+        digit_only.form = None;
+        let value = serde_json::to_value(&digit_only).expect("serializes");
+        assert!(
+            value.get("form").is_none(),
+            "an absent form must stay omitted: {value}"
+        );
     }
 
     #[test]

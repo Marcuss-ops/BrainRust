@@ -189,6 +189,17 @@ cargo run -p visualner -- --locale-count
 cargo build --release
 ```
 
+If `target/` is shared with another Cargo build, use the isolated runner for
+the full overlay-compiler suite (lib, integration and doctests):
+
+```sh
+./scripts/ci/test-overlay-compiler.sh
+```
+
+It runs the exact `cargo test -p overlay-compiler --locked` in
+`target/overlay-compiler-test`, so a concurrent workspace build cannot replace
+an rlib while rustdoc is using it.
+
 ## Test layout
 
 Tests follow two conventions, both split by topic — never by size:

@@ -44,6 +44,15 @@ pub const SCENE_CACHE_BYTES_ENV: &str = "SEMANTIC_SCENE_CACHE_MAX_BYTES";
 /// Default bound: 512 MiB of serialized scene drafts.
 pub const DEFAULT_SCENE_CACHE_BYTES: u64 = 512 * 1024 * 1024;
 const PRUNE_EVERY_WRITES: u64 = 64;
+
+/// Configured-but-unopenable scene caches observed in this process. This is the
+/// counter that distinguishes a degraded cache from a disabled one.
+static SCENE_CACHE_OPEN_ERRORS: AtomicU64 = AtomicU64::new(0);
+
+/// Number of scene-cache open failures since process start.
+pub fn open_errors() -> u64 {
+    SCENE_CACHE_OPEN_ERRORS.load(Ordering::Relaxed)
+}
 const STALE_PART_AGE: Duration = Duration::from_secs(60 * 60);
 
 /// Phase-1 output for one scene. `analysis.tokens` carries the token stream
@@ -83,19 +92,42 @@ pub struct SceneCache {
 
 impl SceneCache {
     /// Opens the scene cache under the same directory as the manifest cache.
-    /// Unset or unusable configuration disables it; analysis never fails over a
-    /// cache.
+    /// Unset configuration disables it; analysis never fails over a cache.
     pub fn from_env() -> Option<Self> {
-        let root = std::env::var_os(CACHE_DIR_ENV)?;
+        Self::from_env_result().ok().flatten()
+    }
+
+    /// Like [`SceneCache::from_env`], but keeps the reason a configured store
+    /// could not be opened. Silently returning `None` made an I/O failure look
+    /// like a deliberate memory-only deployment, which hides a real incident
+    /// (the same defect BR-AUDIT-30 fixed for the manifest cache).
+    pub fn from_env_result() -> Result<Option<Self>, String> {
+        let Some(root) = std::env::var_os(CACHE_DIR_ENV) else {
+            return Ok(None);
+        };
         if root.is_empty() {
-            return None;
+            return Ok(None);
         }
         let max_bytes = std::env::var(SCENE_CACHE_BYTES_ENV)
             .ok()
             .and_then(|value| value.trim().parse::<u64>().ok())
             .filter(|bytes| *bytes > 0)
             .unwrap_or(DEFAULT_SCENE_CACHE_BYTES);
-        Self::open(PathBuf::from(root).join("scenes"), max_bytes).ok()
+        Self::from_root_result(PathBuf::from(root), max_bytes)
+    }
+
+    /// The testable core of [`SceneCache::from_env_result`]: an explicitly
+    /// supplied root is opened, or the reason is returned and counted.
+    pub fn from_root_result(root: PathBuf, max_bytes: u64) -> Result<Option<Self>, String> {
+        match Self::open(root.join("scenes"), max_bytes) {
+            Ok(cache) => Ok(Some(cache)),
+            Err(error) => {
+                SCENE_CACHE_OPEN_ERRORS.fetch_add(1, Ordering::Relaxed);
+                Err(format!(
+                    "{CACHE_DIR_ENV} is set but the scene cache cannot be opened: {error}"
+                ))
+            }
+        }
     }
 
     /// Opens (creating if needed) `root` and prunes it to `max_bytes`.
@@ -314,6 +346,29 @@ mod tests {
             std::env::temp_dir().join(format!("brainrust-{label}-{}-{nanos}", std::process::id()));
         fs::create_dir_all(&dir).expect("temp dir");
         dir
+    }
+
+    /// BR-RES-07: a configured cache that cannot be opened keeps its reason
+    /// and increments the counter. `None` (not configured) and `Err` (broken)
+    /// are now distinguishable.
+    #[test]
+    fn a_configured_but_unopenable_scene_cache_is_not_silent() {
+        let dir = temp_dir("scene-open-error");
+        let blocker = dir.join("blocked");
+        fs::write(&blocker, b"not a directory").expect("blocker file");
+        let before = open_errors();
+        let error = match SceneCache::from_root_result(blocker, 1 << 20) {
+            Ok(_) => panic!("a regular file cannot host the scene cache"),
+            Err(error) => error,
+        };
+        assert!(error.contains(CACHE_DIR_ENV), "{error}");
+        assert!(open_errors() > before, "the failure must be counted");
+        assert!(
+            SceneCache::from_root_result(dir.clone(), 1 << 20)
+                .expect("a directory opens")
+                .is_some()
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     fn scene_key(text: &str, language: &str, analyzers: &AnalyzerVersions) -> String {

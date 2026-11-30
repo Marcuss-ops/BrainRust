@@ -1,11 +1,12 @@
 use super::*;
+use semantic_core::NumericKind;
 use serde_json::json;
 
 fn fact(source: &str, surface: &str, kind: &str, value: Option<f64>) -> NumericFact {
     let start = source.find(surface).unwrap();
     NumericFact {
         surface: surface.to_string(),
-        kind: kind.to_string(),
+        kind: NumericKind::from_wire(kind).expect("known numeric kind"),
         value,
         start_byte: start,
         end_byte: start + surface.len(),

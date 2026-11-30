@@ -297,6 +297,31 @@ fn family_metadata_recognises_a_new_family_without_a_legacy_prefix() {
 }
 
 #[test]
+fn a_three_word_motion_never_reaches_a_five_word_phrase() {
+    // NEG-03: bucket membership is the exact word count. A 3-word-only gesture
+    // is absent from the 5-word pool, and an absent bucket leaves the phrase
+    // without an automatic entrance instead of borrowing a neighbouring one.
+    let mut request = request();
+    request.canvas.short_phrase_motions_by_word = std::collections::BTreeMap::from([
+        ("3".to_string(), vec!["three_only".to_string()]),
+        ("5".to_string(), vec!["five_only".to_string()]),
+    ]);
+    let mut items = vec![
+        phrase_item("three", "tre parole qui", None),
+        phrase_item("five", "cinque parole qui ora adesso", None),
+        phrase_item("four", "quattro parole qui ora", None),
+    ];
+    assign_short_phrase_motions(&mut items, &request, &mut motion_state())
+        .expect("short phrase motions");
+    assert_eq!(items[0].motion_id, "three_only");
+    assert_eq!(items[1].motion_id, "five_only");
+    assert_eq!(
+        items[2].motion_id, "",
+        "a missing 4-word bucket must not borrow the 3-word or 5-word pool"
+    );
+}
+
+#[test]
 fn short_phrase_motion_is_stable_and_length_specific() {
     let mut request = request();
     request.canvas.short_phrase_motions_by_word = std::collections::BTreeMap::from([

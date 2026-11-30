@@ -27,7 +27,7 @@ pub(super) fn reference_numbers(
             continue;
         };
         for fact in &scene.numeric_facts {
-            if fact.kind != "NUMBER" {
+            if fact.kind != semantic_core::NumericKind::Number {
                 continue;
             }
             let Some(prefix) = text.get(..fact.start_byte) else {

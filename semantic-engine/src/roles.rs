@@ -574,4 +574,15 @@ mod tests {
             Some("2018")
         );
     }
+
+    /// BR-RES-07: `role_file` answers `None` for an unsupported language, not
+    /// for a broken embedded asset. Every declared language must parse, so a
+    /// corrupted table fails here instead of silently producing no roles.
+    #[test]
+    fn every_embedded_role_lexicon_parses() {
+        for language in ["en", "it", "es", "de", "fr", "id", "nl", "pl", "pt", "ru", "tr"] {
+            assert!(role_file(language).is_some(), "{language} role lexicon");
+        }
+        assert!(role_file("xx").is_none(), "unsupported language is None");
+    }
 }

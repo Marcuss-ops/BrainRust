@@ -147,6 +147,56 @@ pub struct ConsolidationInventory {
     pub timelines: usize,
 }
 
+/// A fact status is produced by several classifiers (facts, roles, relations)
+/// and is an open set, so it stays a string. The wire shape is validated in
+/// one place instead of every consumer re-checking it.
+pub fn validate_fact_status(status: &str) -> Result<(), String> {
+    if status.is_empty() {
+        return Err("fact status is empty".to_string());
+    }
+    if !status
+        .chars()
+        .all(|character| character.is_ascii_lowercase() || character == '_')
+    {
+        return Err(format!("fact status `{status}` must be lower_snake_case"));
+    }
+    Ok(())
+}
+
+fn deserialize_fact_status<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let status = String::deserialize(deserializer)?;
+    validate_fact_status(&status).map_err(serde::de::Error::custom)?;
+    Ok(status)
+}
+
+/// Recipe ids are an open set: new recipes ship with the renderer. The field
+/// stays a string, but the wire shape is validated in one place instead of in
+/// every consumer.
+pub fn validate_recipe(recipe: &str) -> Result<(), String> {
+    if recipe.is_empty() {
+        return Err("recipe id is empty".to_string());
+    }
+    if !recipe
+        .chars()
+        .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_')
+    {
+        return Err(format!("recipe id `{recipe}` must be lower_snake_case"));
+    }
+    Ok(())
+}
+
+fn deserialize_recipe<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let recipe = String::deserialize(deserializer)?;
+    validate_recipe(&recipe).map_err(serde::de::Error::custom)?;
+    Ok(recipe)
+}
+
 /// One canonical fact after duplicate mentions are merged. Every raw fact id is
 /// retained so the inventory stays auditable, while the production view sees a
 /// single claim with one representation decision.
@@ -164,6 +214,7 @@ pub struct ConsolidatedFact {
     pub normalized_value: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub normalized_date: Option<String>,
+    #[serde(deserialize_with = "deserialize_fact_status")]
     pub status: String,
     pub importance: f32,
     pub scene_ids: Vec<String>,
@@ -189,7 +240,9 @@ pub struct ConsolidatedFact {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct FactRepresentation {
     pub candidate_id: String,
-    /// `timeline`, `chart`, `fact_card`, ...
+    /// An open set (`timeline`, `chart`, `fact_card`, ...) validated by
+    /// [`validate_recipe`] at the wire boundary.
+    #[serde(deserialize_with = "deserialize_recipe")]
     pub recipe: String,
 }
 
@@ -248,8 +301,9 @@ pub struct ConsolidatedEventLink {
 pub struct ProductionCandidate {
     /// Deterministic id (`vc_0001`, ...).
     pub id: String,
-    /// `entity_search`, `entity_card`, `multiple_entities`, `timeline`,
-    /// `fact_card` or `chart`.
+    /// An open set (`entity_search`, `entity_card`, `multiple_entities`,
+    /// `timeline`, `fact_card`, `chart`, ...) validated by [`validate_recipe`].
+    #[serde(deserialize_with = "deserialize_recipe")]
     pub recipe: String,
     /// 1-based priority after deterministic ranking (1 is most important).
     pub rank: usize,
@@ -706,4 +760,33 @@ pub struct ScriptRequest {
     /// the top-N. The cap exists only to bound pathological inputs.
     #[serde(default)]
     pub entity_safety_cap: usize,
+}
+
+#[cfg(test)]
+mod contract_validator_tests {
+    use super::*;
+
+    #[test]
+    fn recipe_ids_are_validated_in_one_place() {
+        assert!(validate_recipe("timeline").is_ok());
+        assert!(validate_recipe("choropleth_value_map").is_ok());
+        assert!(validate_recipe("Chart V2").is_err());
+        assert!(validate_recipe("").is_err());
+    }
+
+    #[test]
+    fn fact_statuses_are_validated_in_one_place() {
+        assert!(validate_fact_status("asserted").is_ok());
+        assert!(validate_fact_status("requires_semantic_validation").is_ok());
+        assert!(validate_fact_status("Asserted").is_err());
+        assert!(validate_fact_status("").is_err());
+    }
+
+    #[test]
+    fn fact_representation_rejects_a_malformed_recipe_on_the_wire() {
+        let bad = serde_json::json!({"candidate_id": "vc_1", "recipe": "Chart V2"});
+        assert!(serde_json::from_value::<FactRepresentation>(bad).is_err());
+        let good = serde_json::json!({"candidate_id": "vc_1", "recipe": "timeline"});
+        assert!(serde_json::from_value::<FactRepresentation>(good).is_ok());
+    }
 }

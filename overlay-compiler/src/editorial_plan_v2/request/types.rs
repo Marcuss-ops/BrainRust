@@ -322,7 +322,20 @@ pub struct MapPresentationV2 {
     pub group_nearby_places: bool,
     #[serde(default)]
     pub allow_route: bool,
+    /// Mandatory capabilities. The Go ingress owns the vocabulary; this
+    /// compiler carries the list so the sealed plan keeps the contract it was
+    /// asked to honour, and rejects an id it does not know.
+    #[serde(default)]
+    pub require: Vec<String>,
 }
+
+/// Closed vocabulary of `map_presentation.require`.
+///
+/// Keep in step with the Go owner (`kernel/script/detail.MapRequirementIDs`):
+/// `pins` (every grounded place drawn), `pin_timing` (per-pin spoken
+/// schedule), `area_glow` (pulsing radius ring), `pin_presentation` (pin
+/// accent color and extra cards).
+pub const MAP_REQUIREMENT_IDS: &[&str] = &["pins", "pin_timing", "area_glow", "pin_presentation"];
 
 /// One timed scene. `timeline_start_us`/`duration_us` are the canonical plan
 /// offsets; they are the only authority for clipping a candidate.

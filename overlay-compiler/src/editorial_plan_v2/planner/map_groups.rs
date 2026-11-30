@@ -31,7 +31,11 @@ pub(crate) const MAP_READABLE_FLOOR_US: i64 = 2_500_000;
 
 /// Hard ceiling for one map item. A longer spoken span is segmented into
 /// consecutive bounded map items instead of stretching one map for minutes.
-pub(crate) const MAP_PRESENTATION_CEILING_US: i64 = 10_000_000;
+/// Raised from 10 s to 20 s so a route spanning several regions (four grounded
+/// places named roughly every 2.5 s) stays in ONE map instead of being split
+/// into fragments the composition then has to drop. The camera minimum and the
+/// readable floor are unchanged: this is a ceiling, not a new default duration.
+pub(crate) const MAP_PRESENTATION_CEILING_US: i64 = 20_000_000;
 
 /// Camera minimum for one map item, and the readable slot each place gets
 /// after the camera settles. These are the presentation policy the Go
@@ -488,6 +492,27 @@ mod tests {
         assert_eq!(0, timing["ent_a"]["start_us"]);
         assert_eq!(3_200_000, timing["ent_b"]["start_us"]);
         assert_eq!("p1", out[1].id);
+    }
+
+    #[test]
+    fn long_route_within_the_raised_ceiling_stays_one_map() {
+        // Four places named every ~4 s: the route spans 14.5 s. Under the old
+        // 10 s ceiling this split into fragments (and a single-place fragment
+        // cannot carry a network composition); the 20 s ceiling keeps one map
+        // with every pin, which is the four-region contract.
+        let items = vec![
+            map_item("a", "ent_a", "s1", 0, 2_500_000),
+            map_item("b", "ent_b", "s1", 4_000_000, 2_500_000),
+            map_item("c", "ent_c", "s1", 8_000_000, 2_500_000),
+            map_item("d", "ent_d", "s1", 12_000_000, 2_500_000),
+        ];
+        let out = group_map_items(items, &request(true, 5));
+        assert_eq!(1, out.len());
+        let pins = out[0].params.as_ref().unwrap()["map_group_pins"]
+            .as_array()
+            .unwrap();
+        assert_eq!(4, pins.len());
+        assert_eq!(14_500_000, out[0].duration_us);
     }
 
     #[test]

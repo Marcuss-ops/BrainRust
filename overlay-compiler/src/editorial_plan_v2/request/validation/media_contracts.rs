@@ -105,6 +105,10 @@ impl CanvasV2 {
                 format!("unsupported family {:?}", self.date_motion_family),
             ));
         }
+        // A mandatory capability the compiler does not know cannot be
+        // honoured, and silently dropping it would turn the caller's contract
+        // into a best-effort render.
+        validate_map_requirements(&self.map_presentation.require)?;
         for (field, value) in [
             ("max_overlays_per_scene", self.max_overlays_per_scene),
             ("max_phrase_overlays", self.max_phrase_overlays),
@@ -124,6 +128,26 @@ impl CanvasV2 {
         }
         Ok(())
     }
+}
+
+/// Rejects a `map_presentation.require` id outside the closed vocabulary. The
+/// Go ingress owns the same list; a plan whose requirement this compiler cannot
+/// name must not be sealed.
+pub(super) fn validate_map_requirements(require: &[String]) -> Result<(), EditorialPlanError> {
+    for requirement in require {
+        let id = requirement.trim().to_ascii_lowercase();
+        if !super::super::types::MAP_REQUIREMENT_IDS.contains(&id.as_str()) {
+            return Err(EditorialPlanError::invalid(
+                "canvas.map_presentation.require",
+                format!(
+                    "{:?} is not a certified capability; choose one of {}",
+                    requirement,
+                    super::super::types::MAP_REQUIREMENT_IDS.join(", ")
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn is_hex_rgb(value: &str) -> bool {
@@ -390,5 +414,32 @@ impl MediaV2 {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod map_requirement_tests {
+    use super::*;
+
+    #[test]
+    fn unknown_capability_fails_closed() {
+        let err = validate_map_requirements(&["pin_accent".to_string()])
+            .expect_err("an unknown capability must not be sealed into a plan");
+        let message = format!("{err} {err:?}");
+        assert!(message.contains("map_presentation.require"), "{message}");
+        assert!(message.contains("pin_timing"), "{message}");
+    }
+
+    #[test]
+    fn certified_capabilities_pass() {
+        let require: Vec<String> =
+            crate::editorial_plan_v2::request::types::MAP_REQUIREMENT_IDS
+                .iter()
+                .map(|id| id.to_string())
+                .collect();
+        validate_map_requirements(&require).expect("every certified capability is accepted");
+        validate_map_requirements(&[]).expect("an absent list is the best-effort path");
+        validate_map_requirements(&[" PIN_TIMING ".to_string()])
+            .expect("the vocabulary is matched after normalization");
     }
 }
