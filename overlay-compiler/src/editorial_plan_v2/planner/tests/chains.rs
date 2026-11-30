@@ -25,6 +25,16 @@ fn chain_keeps_its_background_layer() {
 }
 
 #[test]
+fn chain_overlap_keeps_resolved_map_items() {
+    let chain = chain_item("chain", 0, 5_000_000, &[(0, 2_500_000)]);
+    let mut map = overlay_item("map", "map", "MAP", 1_000_000, 3_000_000);
+    map.map = Some(serde_json::json!({"entity_id": "catskill"}));
+
+    let resolved = resolve_chain_overlaps(vec![chain, map]);
+    assert!(resolved.iter().any(|item| item.id == "map"));
+}
+
+#[test]
 fn timeline_dates_use_chain_gaps_and_keep_a_readable_hold() {
     let chain = chain_item(
         "chain",

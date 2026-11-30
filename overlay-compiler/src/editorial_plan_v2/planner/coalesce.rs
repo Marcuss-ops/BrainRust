@@ -128,9 +128,10 @@ pub(super) fn coalesce_chained_overlays(
 /// overlay that was placed on its own beat. The renderer then composites the
 /// later item on top and the chain, including its captions, disappears from the
 /// final video. The chain is the editorial owner of its window: any non-chain,
-/// non-background item that intersects it is dropped, exactly as the map
-/// resolver drops an item it cannot shift past a map. Two chains never share a
-/// window either; the later one is dropped instead of letting both render.
+/// non-background item that intersects it is dropped, except resolved maps,
+/// which must survive for rendering and category certification. Two chains
+/// never share a window either; the later one is dropped instead of letting
+/// both render.
 ///
 /// Background layers are the canvas, not competing overlays, so they survive.
 pub(super) fn resolve_chain_overlaps(items: Vec<PlanItemV2>) -> Vec<PlanItemV2> {
@@ -231,6 +232,9 @@ pub(super) fn resolve_chain_overlaps(items: Vec<PlanItemV2>) -> Vec<PlanItemV2> 
             if is_chain_kind(&item.kind) || is_background_template(&item.template_id) {
                 return true;
             }
+            if is_resolved_map(item) {
+                return true;
+            }
             let (start, end) = item.window_us();
             if is_timeline_date_card(item) {
                 return !chain_segments.iter().any(|(scene_id, segments)| {
@@ -255,6 +259,10 @@ pub(super) fn resolve_chain_overlaps(items: Vec<PlanItemV2>) -> Vec<PlanItemV2> 
         })
         .map(|(_, item)| item)
         .collect()
+}
+
+fn is_resolved_map(item: &PlanItemV2) -> bool {
+    item.kind.trim().eq_ignore_ascii_case("map") && item.map.is_some()
 }
 
 fn is_plain_scene_image(item: &PlanItemV2) -> bool {
