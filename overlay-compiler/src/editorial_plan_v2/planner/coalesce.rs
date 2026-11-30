@@ -172,8 +172,8 @@ pub(super) fn resolve_chain_overlaps(items: Vec<PlanItemV2>) -> Vec<PlanItemV2> 
         .enumerate()
         .filter(|(index, item)| is_chain_kind(&item.kind) && !dropped.contains(index))
         .map(|(_, item)| {
-            let (start, duration) = item.window_us();
-            (item.scene_id.clone(), start, start.saturating_add(duration))
+            let (start, end) = item.window_us();
+            (item.scene_id.clone(), start, end)
         })
         .collect();
     let occupied_non_chain_windows: Vec<(String, String, i64, i64)> = items
@@ -184,6 +184,20 @@ pub(super) fn resolve_chain_overlaps(items: Vec<PlanItemV2>) -> Vec<PlanItemV2> 
             (item.id.clone(), item.scene_id.clone(), start, end)
         })
         .collect();
+    let mut scene_bounds = std::collections::HashMap::<String, (i64, i64)>::new();
+    for item in &items {
+        let (start, end) = item.window_us();
+        if end <= start {
+            continue;
+        }
+        scene_bounds
+            .entry(item.scene_id.clone())
+            .and_modify(|bounds| {
+                bounds.0 = bounds.0.min(start);
+                bounds.1 = bounds.1.max(end);
+            })
+            .or_insert((start, end));
+    }
     for item in &mut items {
         if is_plain_scene_image(item)
             && !fit_image_between_chain_segments(
@@ -191,6 +205,7 @@ pub(super) fn resolve_chain_overlaps(items: Vec<PlanItemV2>) -> Vec<PlanItemV2> 
                 &chain_segments,
                 &reserved_chain_windows,
                 &occupied_non_chain_windows,
+                scene_bounds.get(&item.scene_id).copied(),
             )
         {
             item.duration_us = 0;
@@ -254,9 +269,11 @@ fn fit_image_between_chain_segments(
     chains: &[(String, Vec<(i64, i64)>)],
     reserved: &[(String, i64, i64)],
     occupied: &[(String, String, i64, i64)],
+    scene_bounds: Option<(i64, i64)>,
 ) -> bool {
-    const MIN_IMAGE_HOLD_US: i64 = 2_500_000;
-    let required = item.duration_us.max(MIN_IMAGE_HOLD_US);
+    const PREFERRED_IMAGE_HOLD_US: i64 = 2_500_000;
+    const MIN_READABLE_IMAGE_HOLD_US: i64 = 1_200_000;
+    let required = item.duration_us.max(PREFERRED_IMAGE_HOLD_US);
     let (start, end) = item.window_us();
     let overlaps_chain_window = reserved.iter().any(|(scene_id, chain_start, chain_end)| {
         scene_id == &item.scene_id && windows_overlap(start, end, *chain_start, *chain_end)
@@ -264,36 +281,60 @@ fn fit_image_between_chain_segments(
     if !overlaps_chain_window {
         return true;
     }
-    for (scene_id, segments) in chains {
-        if scene_id != &item.scene_id || segments.len() < 2 {
+    let Some((scene_start, scene_end)) = scene_bounds else {
+        return false;
+    };
+    let mut blocked: Vec<(i64, i64)> = chains
+        .iter()
+        .filter(|(scene_id, _)| scene_id == &item.scene_id)
+        .flat_map(|(_, segments)| segments.iter().copied())
+        .chain(occupied.iter().filter_map(|(id, scene_id, occupied_start, occupied_end)| {
+            (id != &item.id && scene_id == &item.scene_id)
+                .then_some((*occupied_start, *occupied_end))
+        }))
+        .filter(|(blocked_start, blocked_end)| *blocked_end > *blocked_start)
+        .collect();
+    blocked.sort_by_key(|window| window.0);
+
+    // Search the whole scene, including free space before and after chains.
+    let mut free = Vec::new();
+    let mut cursor = scene_start;
+    for (blocked_start, blocked_end) in blocked {
+        let blocked_start = blocked_start.max(scene_start);
+        let blocked_end = blocked_end.min(scene_end);
+        if blocked_start > cursor {
+            free.push((cursor, blocked_start));
+        }
+        cursor = cursor.max(blocked_end);
+        if cursor >= scene_end {
+            break;
+        }
+    }
+    if cursor < scene_end {
+        free.push((cursor, scene_end));
+    }
+    free.sort_by_key(|(gap_start, gap_end)| {
+        if start < *gap_start {
+            gap_start.saturating_sub(start)
+        } else if start >= *gap_end {
+            start.saturating_sub(*gap_end)
+        } else {
+            0
+        }
+    });
+    for (gap_start, gap_end) in free {
+        let hold = required.min(gap_end.saturating_sub(gap_start));
+        if hold < MIN_READABLE_IMAGE_HOLD_US {
             continue;
         }
-        for pair in segments.windows(2) {
-            let gap_start = pair[0].1;
-            let gap_end = pair[1].0;
-            if gap_end.saturating_sub(gap_start) < required {
-                continue;
-            }
-            let candidate_end = gap_start.saturating_add(required);
-            if occupied
-                .iter()
-                .any(|(id, occupied_scene, occupied_start, occupied_end)| {
-                    id != &item.id
-                        && occupied_scene == &item.scene_id
-                        && windows_overlap(gap_start, candidate_end, *occupied_start, *occupied_end)
-                })
-            {
-                continue;
-            }
-            if start >= gap_start && end <= gap_end {
-                return true;
-            }
-            item.start_us = gap_start;
-            item.duration_us = required;
-            item.start_ms = gap_start / 1_000;
-            item.end_ms = (gap_start.saturating_add(required) + 999) / 1_000;
+        if start >= gap_start && end <= gap_end {
             return true;
         }
+        item.start_us = gap_start;
+        item.duration_us = hold;
+        item.start_ms = gap_start / 1_000;
+        item.end_ms = (gap_start.saturating_add(hold) + 999) / 1_000;
+        return true;
     }
     false
 }
@@ -312,9 +353,9 @@ fn visible_chain_windows(item: &PlanItemV2) -> Vec<(i64, i64)> {
         .and_then(|params| params.get("chain_segments"))
         .and_then(Value::as_array)
     else {
-        let (start, duration) = item.window_us();
-        return (duration > 0)
-            .then_some((start, start + duration))
+        let (start, end) = item.window_us();
+        return (end > start)
+            .then_some((start, end))
             .into_iter()
             .collect();
     };

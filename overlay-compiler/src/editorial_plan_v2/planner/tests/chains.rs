@@ -5,7 +5,9 @@ fn chain_reserves_its_window_from_standalone_overlays() {
     let after = overlay_item("later", "image", "IMAGE_OVERLAY", 10_000_000, 2_000_000);
     let resolved = resolve_chain_overlaps(vec![chain, overlapped, after]);
     let ids: Vec<&str> = resolved.iter().map(|item| item.id.as_str()).collect();
-    assert_eq!(vec!["chain", "later"], ids);
+    assert_eq!(vec!["chain", "photo", "later"], ids);
+    let photo = resolved.iter().find(|item| item.id == "photo").unwrap();
+    assert_eq!((5_000_000, 10_000_000), photo.window_us());
 }
 
 #[test]
@@ -53,7 +55,11 @@ fn timeline_dates_use_chain_gaps_and_keep_a_readable_hold() {
     assert_eq!((4_500_000, 8_700_000), date_gap.window_us());
     let date_tail = resolved.iter().find(|item| item.id == "date-tail").expect("date after segment");
     assert_eq!((12_700_000, 17_700_000), date_tail.window_us());
-    assert!(!resolved.iter().any(|item| item.id == "photo"));
+    let photo = resolved
+        .iter()
+        .find(|item| item.id == "photo")
+        .expect("photo fits in the two-second gap before the date");
+    assert_eq!((2_500_000, 4_500_000), photo.window_us());
 }
 
 #[test]
@@ -71,6 +77,30 @@ fn scene_image_uses_chain_gap_before_being_pruned() {
         .find(|item| item.id == "photo")
         .expect("photo moved to gap");
     assert_eq!((2_500_000, 5_500_000), photo.window_us());
+}
+
+#[test]
+fn scene_image_uses_free_space_after_chain_segments() {
+    let chain = chain_item("chain-after", 5_000_000, 5_000_000, &[(5_000_000, 2_000_000)]);
+    let photo = overlay_item("photo-after", "image", "IMAGE_OVERLAY", 6_000_000, 2_000_000);
+    let resolved = resolve_chain_overlaps(vec![chain, photo]);
+    let photo = resolved
+        .iter()
+        .find(|item| item.id == "photo-after")
+        .expect("photo moved into the suffix after the chain");
+    assert_eq!((7_000_000, 9_500_000), photo.window_us());
+}
+
+#[test]
+fn chain_window_uses_absolute_end_not_start_plus_end() {
+    let chain = chain_item("late-chain", 10_000_000, 5_000_000, &[(10_000_000, 2_000_000)]);
+    let photo = overlay_item("late-photo", "image", "IMAGE_OVERLAY", 12_000_000, 2_000_000);
+    let resolved = resolve_chain_overlaps(vec![chain, photo]);
+    let photo = resolved
+        .iter()
+        .find(|item| item.id == "late-photo")
+        .expect("photo fits after the chain's visible segment");
+    assert_eq!((12_000_000, 14_000_000), photo.window_us());
 }
 
 #[test]
