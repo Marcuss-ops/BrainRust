@@ -29,6 +29,9 @@ fn chain_overlap_keeps_resolved_map_items() {
     let chain = chain_item("chain", 0, 5_000_000, &[(0, 2_500_000)]);
     let mut map = overlay_item("map", "map", "MAP", 1_000_000, 3_000_000);
     map.map = Some(serde_json::json!({"entity_id": "catskill"}));
+    map.duration_us = 0;
+    map.start_ms = 1_000;
+    map.end_ms = 4_000;
 
     let resolved =
         resolve_chain_overlaps_with_scene_ends(vec![chain, map], &chain_ends(10_000_000));

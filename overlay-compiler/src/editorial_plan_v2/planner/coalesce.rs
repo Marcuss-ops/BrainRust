@@ -281,7 +281,7 @@ fn fit_resolved_maps_after_chains(
 ) {
     let scene_starts: std::collections::HashMap<String, i64> = items
         .iter()
-        .filter(|item| item.duration_us > 0)
+        .filter(|item| item.window_us().1 > item.window_us().0)
         .fold(std::collections::HashMap::new(), |mut starts, item| {
             let start = item.window_us().0;
             starts
@@ -292,7 +292,7 @@ fn fit_resolved_maps_after_chains(
         });
     let inferred_scene_ends: std::collections::HashMap<String, i64> = items
         .iter()
-        .filter(|item| item.duration_us > 0)
+        .filter(|item| item.window_us().1 > item.window_us().0)
         .fold(std::collections::HashMap::new(), |mut ends, item| {
             let end = item.window_us().1;
             ends.entry(item.scene_id.clone())
@@ -302,10 +302,13 @@ fn fit_resolved_maps_after_chains(
         });
 
     for index in 0..items.len() {
-        if !is_resolved_map(&items[index]) || items[index].duration_us <= 0 {
+        if !is_resolved_map(&items[index]) {
             continue;
         }
         let (start, end) = items[index].window_us();
+        if end <= start {
+            continue;
+        }
         let duration = end.saturating_sub(start);
         let scene_id = items[index].scene_id.clone();
         let overlaps: Vec<(i64, i64)> = chains
