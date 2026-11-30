@@ -64,7 +64,7 @@
               "duration_us": 2500000,
               "entity_caption": "Ada Lovelace",
               "entity_id": "person-ada",
-              "entity_style_id": "premium_below_random_v1",
+              "entity_style_id": "random",
               "image_preset_id": "image_scale_in",
               "kind": "entity_image",
               "motion_id": "entity_soft_rise",
@@ -102,7 +102,7 @@
               "duration_us": 2500000,
               "entity_caption": "Grace Hopper",
               "entity_id": "person-grace",
-              "entity_style_id": "premium_below_random_v1",
+              "entity_style_id": "random",
               "image_preset_id": "image_scale_in",
               "kind": "entity_image",
               "motion_id": "entity_reveal_push",
@@ -144,7 +144,7 @@
         "template_id": "image_popup",
         "image_preset_id": "image_scale_in",
         "motion_id": "entity_soft_rise",
-        "entity_style_id": "premium_below_random_v1",
+        "entity_style_id": "random",
         "motion_params": {
           "enter_frames": 8
         },

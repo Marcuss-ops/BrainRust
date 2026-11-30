@@ -77,7 +77,7 @@
         "template_id": "image_popup",
         "image_preset_id": "image_scale_in",
         "motion_id": "entity_reveal_push",
-        "entity_style_id": "premium_below_random_v1",
+        "entity_style_id": "random",
         "motion_params": {
           "enter_frames": 8
         },
