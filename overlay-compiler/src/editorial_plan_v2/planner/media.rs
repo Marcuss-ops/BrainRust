@@ -226,7 +226,17 @@ pub(super) fn append_entity_cards(
                 verified_entity_assets(media, entity)
             };
             if assets.is_empty() {
-                if text_cards >= 2 {
+                // Payloads can raise the text-only fallback ceiling for
+                // entity cards. Keep the conservative default when omitted.
+                let text_card_limit = request
+                    .canvas
+                    .group_limits
+                    .get("entity_text_cards")
+                    .or_else(|| request.canvas.group_limits.get("entities_with_text"))
+                    .copied()
+                    .filter(|limit| *limit >= 0)
+                    .unwrap_or(2) as usize;
+                if text_cards >= text_card_limit {
                     push_entity_decision(
                         decisions,
                         REASON_TEXT_CARD_LIMIT,

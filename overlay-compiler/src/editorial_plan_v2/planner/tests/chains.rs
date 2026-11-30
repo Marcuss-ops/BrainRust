@@ -57,6 +57,23 @@ fn timeline_dates_use_chain_gaps_and_keep_a_readable_hold() {
 }
 
 #[test]
+fn scene_image_uses_chain_gap_before_being_pruned() {
+    let chain = chain_item(
+        "chain",
+        0,
+        12_700_000,
+        &[(0, 2_500_000), (8_700_000, 4_000_000)],
+    );
+    let photo = overlay_item("photo", "image", "IMAGE_OVERLAY", 9_000_000, 3_000_000);
+    let resolved = resolve_chain_overlaps(vec![chain, photo]);
+    let photo = resolved
+        .iter()
+        .find(|item| item.id == "photo")
+        .expect("photo moved to gap");
+    assert_eq!((2_500_000, 5_500_000), photo.window_us());
+}
+
+#[test]
 fn date_is_not_blocked_by_a_chain_that_loses_chain_admission() {
     let winner = chain_item("winner", 0, 5_000_000, &[(0, 2_500_000)]);
     let loser = chain_item("loser", 4_000_000, 5_000_000, &[(6_000_000, 2_500_000)]);

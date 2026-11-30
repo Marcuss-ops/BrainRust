@@ -167,7 +167,35 @@ pub(super) fn resolve_chain_overlaps(items: Vec<PlanItemV2>) -> Vec<PlanItemV2> 
         .filter(|(index, item)| is_chain_kind(&item.kind) && !dropped.contains(index))
         .map(|(_, item)| (item.scene_id.clone(), visible_chain_windows(item)))
         .collect();
+    let reserved_chain_windows: Vec<(String, i64, i64)> = items
+        .iter()
+        .enumerate()
+        .filter(|(index, item)| is_chain_kind(&item.kind) && !dropped.contains(index))
+        .map(|(_, item)| {
+            let (start, duration) = item.window_us();
+            (item.scene_id.clone(), start, start.saturating_add(duration))
+        })
+        .collect();
+    let occupied_non_chain_windows: Vec<(String, String, i64, i64)> = items
+        .iter()
+        .filter(|item| !is_chain_kind(&item.kind) && !is_background_template(&item.template_id))
+        .map(|item| {
+            let (start, end) = item.window_us();
+            (item.id.clone(), item.scene_id.clone(), start, end)
+        })
+        .collect();
     for item in &mut items {
+        if is_plain_scene_image(item)
+            && !fit_image_between_chain_segments(
+                item,
+                &chain_segments,
+                &reserved_chain_windows,
+                &occupied_non_chain_windows,
+            )
+        {
+            item.duration_us = 0;
+            continue;
+        }
         if !is_timeline_date_card(item) {
             continue;
         }
@@ -197,12 +225,77 @@ pub(super) fn resolve_chain_overlaps(items: Vec<PlanItemV2>) -> Vec<PlanItemV2> 
                         })
                 });
             }
+            if is_plain_scene_image(item) {
+                return item.duration_us > 0
+                    && !chain_segments.iter().any(|(scene_id, segments)| {
+                        scene_id == &item.scene_id
+                            && segments.iter().any(|(segment_start, segment_end)| {
+                                windows_overlap(start, end, *segment_start, *segment_end)
+                            })
+                    });
+            }
             !kept_windows.iter().any(|(chain_start, chain_end)| {
                 windows_overlap(start, end, *chain_start, *chain_end)
             })
         })
         .map(|(_, item)| item)
         .collect()
+}
+
+fn is_plain_scene_image(item: &PlanItemV2) -> bool {
+    item.kind == "image" && item.duration_us > 0
+}
+
+/// Generic scene photos are sequenced after entity chains are coalesced. If
+/// that sequence lands on a chain segment, try the real quiet gaps between
+/// its visible segments before dropping the photo with the chain container.
+fn fit_image_between_chain_segments(
+    item: &mut PlanItemV2,
+    chains: &[(String, Vec<(i64, i64)>)],
+    reserved: &[(String, i64, i64)],
+    occupied: &[(String, String, i64, i64)],
+) -> bool {
+    const MIN_IMAGE_HOLD_US: i64 = 2_500_000;
+    let required = item.duration_us.max(MIN_IMAGE_HOLD_US);
+    let (start, end) = item.window_us();
+    let overlaps_chain_window = reserved.iter().any(|(scene_id, chain_start, chain_end)| {
+        scene_id == &item.scene_id && windows_overlap(start, end, *chain_start, *chain_end)
+    });
+    if !overlaps_chain_window {
+        return true;
+    }
+    for (scene_id, segments) in chains {
+        if scene_id != &item.scene_id || segments.len() < 2 {
+            continue;
+        }
+        for pair in segments.windows(2) {
+            let gap_start = pair[0].1;
+            let gap_end = pair[1].0;
+            if gap_end.saturating_sub(gap_start) < required {
+                continue;
+            }
+            let candidate_end = gap_start.saturating_add(required);
+            if occupied
+                .iter()
+                .any(|(id, occupied_scene, occupied_start, occupied_end)| {
+                    id != &item.id
+                        && occupied_scene == &item.scene_id
+                        && windows_overlap(gap_start, candidate_end, *occupied_start, *occupied_end)
+                })
+            {
+                continue;
+            }
+            if start >= gap_start && end <= gap_end {
+                return true;
+            }
+            item.start_us = gap_start;
+            item.duration_us = required;
+            item.start_ms = gap_start / 1_000;
+            item.end_ms = (gap_start.saturating_add(required) + 999) / 1_000;
+            return true;
+        }
+    }
+    false
 }
 
 const DATE_CARD_READABLE_FLOOR_US: i64 = 2_000_000;
