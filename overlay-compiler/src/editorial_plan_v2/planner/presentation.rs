@@ -572,12 +572,18 @@ fn normalize_presentation_item(item: &mut PlanItemV2) {
     // caption gets the runtime family. Earlier this branch assigned the same
     // constant on both paths, which looked like a second author overriding the
     // value `media.rs` had already set.
-    if !item.caption_font_family.trim().is_empty() || !item.entity_caption.trim().is_empty() {
+    // Fill-only (BR-RES-05): the runtime family is a default for a card that
+    // carries a caption, never a rewrite of a value the producer authored.
+    if item.caption_font_family.trim().is_empty() && !item.entity_caption.trim().is_empty() {
         item.caption_font_family = PLAYFAIR_RUNTIME_FAMILY.to_string();
     }
     if !item.entity_caption.trim().is_empty() {
-        item.caption_layout = "below".to_string();
-        item.caption_color = PRESENTATION_TEXT_FILL.to_string();
+        if item.caption_layout.trim().is_empty() {
+            item.caption_layout = "below".to_string();
+        }
+        if item.caption_color.trim().is_empty() {
+            item.caption_color = PRESENTATION_TEXT_FILL.to_string();
+        }
     }
     if item
         .caption_motion_id
@@ -653,10 +659,20 @@ fn normalize_presentation_item(item: &mut PlanItemV2) {
         "quote" => normalize_text_item(item, 72.0),
         "entity_image" | "entity_card" | "location" | "organization" | "concept" => {
             if !item.asset_refs.is_empty() || !item.entity_caption.trim().is_empty() {
-                item.caption_layout = "below".to_string();
-                item.caption_font_family = PLAYFAIR_RUNTIME_FAMILY.to_string();
-                item.caption_color = PRESENTATION_TEXT_FILL.to_string();
-                item.entity_style_id = "premium_below_random_v1".to_string();
+                // Fill-only: an explicit presentation value is authored intent
+                // and outranks the lane default (BR-RES-05).
+                if item.caption_layout.trim().is_empty() {
+                    item.caption_layout = "below".to_string();
+                }
+                if item.caption_font_family.trim().is_empty() {
+                    item.caption_font_family = PLAYFAIR_RUNTIME_FAMILY.to_string();
+                }
+                if item.caption_color.trim().is_empty() {
+                    item.caption_color = PRESENTATION_TEXT_FILL.to_string();
+                }
+                if item.entity_style_id.trim().is_empty() {
+                    item.entity_style_id = "premium_below_random_v1".to_string();
+                }
                 if let Some(params) = item.params.as_mut() {
                     strip_presentation_text_keys(params);
                     if let Some(object) = params.as_object_mut() {
@@ -854,3 +870,7 @@ pub(super) fn name_slug(value: &str) -> String {
 #[cfg(test)]
 #[path = "bullet_pin_tests.rs"]
 mod bullet_pin_tests;
+
+#[cfg(test)]
+#[path = "presentation_pin_tests.rs"]
+mod presentation_pin_tests;

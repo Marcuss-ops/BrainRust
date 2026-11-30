@@ -453,4 +453,57 @@ mod explicit_motion_guard_tests {
         normalize_image_presentation(&request, &mut images).expect("normalize");
         assert_eq!("pinned_image", images[0].motion_id);
     }
+
+    /// BR-RES-05: a captioned entity card used to be stamped with the lane
+    /// default (`premium_below_random_v1`, Playfair) even when the producer had
+    /// authored a style. The lane now fills only an empty value; this test fails
+    /// if the default wins again.
+    #[test]
+    fn explicit_entity_style_and_caption_font_survive_the_captioned_lane() {
+        let asset = || AssetRefV2 {
+            asset_id: "portrait".to_string(),
+            url: "https://cdn.example/portrait.png".to_string(),
+            sha256: "a".repeat(64),
+            media_type: "image/png".to_string(),
+        };
+
+        let mut request = request();
+        let mut authored = vec![PlanItemV2 {
+            id: "authored".to_string(),
+            scene_id: "scene-1".to_string(),
+            kind: "entity_image".to_string(),
+            entity_caption: "Ada Lovelace".to_string(),
+            entity_style_id: "premium_portrait_frame_v1".to_string(),
+            caption_font_family: "authored_serif".to_string(),
+            caption_color: "#112233".to_string(),
+            asset_refs: vec![asset()],
+            ..Default::default()
+        }];
+        assign_entity_media(&request, &mut authored).expect("assign entity media");
+        assert_eq!(
+            "premium_portrait_frame_v1", authored[0].entity_style_id,
+            "the captioned lane overwrote an explicit entity style"
+        );
+        assert_eq!(
+            "authored_serif", authored[0].caption_font_family,
+            "the captioned lane overwrote an explicit caption font"
+        );
+        assert_eq!("#112233", authored[0].caption_color);
+
+        // Nothing authored: the canvas pin is the next authority, then the lane
+        // default. This is the precedence the contract records.
+        request.canvas.entity_style_id = "premium_canvas_pin_v1".to_string();
+        let mut pinned = vec![PlanItemV2 {
+            id: "pinned".to_string(),
+            scene_id: "scene-1".to_string(),
+            kind: "entity_image".to_string(),
+            entity_caption: "Ada Lovelace".to_string(),
+            asset_refs: vec![asset()],
+            ..Default::default()
+        }];
+        assign_entity_media(&request, &mut pinned).expect("assign entity media");
+        assert_eq!("premium_canvas_pin_v1", pinned[0].entity_style_id);
+        assert_eq!("playfair_display_italic", pinned[0].caption_font_family);
+        assert_eq!("below", pinned[0].caption_layout);
+    }
 }
