@@ -360,6 +360,113 @@ fn render_audio_plan_silence_only_plan_renders_pinned_silence() {
 }
 
 #[test]
+fn render_audio_plan_cut_clip_origin_range_narrated_then_fixed_uses_physical_window() {
+    if !ffmpeg_available() {
+        return;
+    }
+    let dir = work_dir("cut-clip-narrated-fixed");
+    let clip = dir.join("7BVZlFKYz3k_main_07_part01.m4a");
+    let status = Command::new("ffmpeg")
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=220:duration=60.01",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+            "-c:a",
+            "aac",
+            clip.to_str().unwrap(),
+        ])
+        .status()
+        .expect("generate the already-cut 60.010s clip fixture");
+    assert!(status.success());
+
+    // The parent-video coordinates 706000..766000ms are deliberately absent
+    // from seeks. Both scenes address the physical cut file from 0ms; the
+    // first event is ducked under narration and the second is protected as a
+    // fixed/no_voiceover cutaway.
+    let output = dir.join("master.m4a");
+    let plan = json!({
+        "audio_plan_version": "compiled-audio-plan.v2",
+        "duration_us": 119_820_000i64,
+        "master_duration_us": 119_820_000i64,
+        "tracks": [
+            {
+                "track_id": "voiceover",
+                "role": "VOICEOVER",
+                "events": [{
+                    "event_id": "contesto-10-vo",
+                    "type": "VOICEOVER",
+                    "asset_id": "narration",
+                    "timeline_start_us": 0,
+                    "duration_us": 60_010_000i64,
+                    "source_in_us": 0,
+                    "source_duration_us": 60_010_000i64,
+                    "use_original_audio": false,
+                    "gain_db": 0.0
+                }]
+            },
+            {
+                "track_id": "clip-audio",
+                "role": "CLIP_AUDIO",
+                "events": [
+                    {
+                        "event_id": "contesto-10-clip",
+                        "type": "CLIP_AUDIO",
+                        "asset_id": "cut-clip",
+                        "timeline_start_us": 0,
+                        "duration_us": 60_010_000i64,
+                        "source_in_us": 0,
+                        "source_duration_us": 60_010_000i64,
+                        "use_original_audio": true,
+                        "gain_db": -8.0
+                    },
+                    {
+                        "event_id": "saviano-documenti-10-clip",
+                        "type": "CLIP_AUDIO",
+                        "asset_id": "cut-clip",
+                        "timeline_start_us": 60_010_000i64,
+                        "duration_us": 59_810_000i64,
+                        "source_in_us": 0,
+                        "source_duration_us": 59_810_000i64,
+                        "use_original_audio": true,
+                        "protected_original_audio": true,
+                        "gain_db": 0.0
+                    }
+                ]
+            }
+        ],
+        "canonical_audio_profile": {
+            "codec": "aac", "profile": "lc", "sample_rate": 48000,
+            "channels": 2, "channel_layout": "stereo", "bitrate": "128k"
+        }
+    });
+    let response = response_value(&pipelinegen_muscles::process(request(
+        output.to_str().unwrap(),
+        plan,
+        json!([
+            {"asset_id": "cut-clip", "path": clip.to_string_lossy()},
+            {"asset_id": "narration", "path": clip.to_string_lossy()}
+        ]),
+    )));
+    assert_eq!(response["ok"], json!(true), "error: {}", response["error"]);
+    let duration = probe_field(output.to_str().unwrap(), "duration");
+    let duration = duration.parse::<f64>().expect("parse output duration");
+    assert!(
+        (duration - 119.82).abs() <= 0.08,
+        "rendered audio duration {duration}s must match the narrated + fixed scene plan"
+    );
+    assert_no_temporaries(&dir);
+}
+
+#[test]
 fn render_audio_plan_fails_closed_on_a_short_source_without_temporaries() {
     if !ffmpeg_available() {
         return;
@@ -394,10 +501,16 @@ fn render_audio_plan_fails_closed_on_a_short_source_without_temporaries() {
     )));
     assert_eq!(response["ok"], json!(false));
     let error = response["error"].as_str().unwrap_or("");
-    assert!(
-        error.contains("shorter than required source range"),
-        "unexpected error: {error}"
-    );
+    for expected in [
+        "event_id=bgm-1",
+        "asset_id=bgm",
+        "source_in_us=0",
+        "required_end_us=8000000",
+        "probed_duration_us=",
+        "tolerance_ms=40",
+    ] {
+        assert!(error.contains(expected), "missing {expected:?}: {error}");
+    }
     assert!(
         !output.exists(),
         "a failed render must not publish an output"

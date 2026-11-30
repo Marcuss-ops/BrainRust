@@ -80,7 +80,13 @@ impl<'a> RenderContext<'a> {
                 }
             };
             let probe = sources
-                .ensure_source(event.asset_id.as_deref().unwrap_or(""), path, source_end)
+                .ensure_source(
+                    &event.event_id,
+                    event.asset_id.as_deref().unwrap_or(""),
+                    path,
+                    event.source_in_us,
+                    source_end,
+                )
                 .map_err(|error| RenderError::new(Some(path.clone()), error.to_string()))?;
             let targeting = self.track_targeting(&track_id);
             chains.push(ChainSpec {
@@ -149,7 +155,7 @@ impl<'a> RenderContext<'a> {
                     ));
                 }
                 let probe = sources
-                    .ensure_source(&layer.asset_id, path, layer.duration_us)
+                    .ensure_source(&layer_name, &layer.asset_id, path, 0, layer.duration_us)
                     .map_err(|error| RenderError::new(Some(path.clone()), error.to_string()))?;
                 let targeting = self.layer_targeting(layer_name)?;
                 chains.push(ChainSpec {

@@ -148,8 +148,10 @@ impl SourceCaches {
     /// source that cannot cover the declared range.
     pub(super) fn ensure_source(
         &mut self,
+        event_id: &str,
         asset_id: &str,
         path: &str,
+        source_in_us: i64,
         required_end_us: i64,
     ) -> Result<SourceProbe, MuscleError> {
         let probe = if let Some(probe) = self.probes.get(path) {
@@ -161,7 +163,10 @@ impl SourceCaches {
         };
         if probe.duration_sec * 1_000_000.0 + 40_000.0 < required_end_us as f64 {
             return Err(MuscleError::generic(format!(
-                "audio asset {asset_id} is shorter than required source range"
+                "audio source range exceeds probed media: event_id={event_id} asset_id={asset_id} path={path} source_in_us={source_in_us} required_end_us={required_end_us} required_end_ms={} probed_duration_us={} probed_duration_ms={} tolerance_ms=40",
+                required_end_us / 1_000,
+                (probe.duration_sec * 1_000_000.0).round() as i64,
+                (probe.duration_sec * 1_000.0).round() as i64,
             )));
         }
         Ok(probe)

@@ -23,6 +23,7 @@ struct Stream {
     channels: Option<u32>,
     channel_layout: Option<String>,
     start_time: Option<String>,
+    duration: Option<String>,
 }
 
 // SourceProbe is the per-asset audio format facts the renderer needs to
@@ -80,8 +81,12 @@ pub(super) fn probe_source(ffmpeg: &str, path: &str) -> Result<SourceProbe, Musc
         .streams
         .iter()
         .find(|stream| stream.codec_type.as_deref() == Some("audio"));
+    let audio_duration = audio
+        .and_then(|stream| stream.duration.as_deref())
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|value| value.is_finite() && *value > 0.0);
     Ok(SourceProbe {
-        duration_sec: duration,
+        duration_sec: audio_duration.map_or(duration, |audio| duration.min(audio)),
         sample_rate: audio.and_then(|stream| stream.sample_rate.as_deref()?.parse().ok()),
         channels: audio.and_then(|stream| stream.channels),
         channel_layout: audio.and_then(|stream| stream.channel_layout.clone()),
