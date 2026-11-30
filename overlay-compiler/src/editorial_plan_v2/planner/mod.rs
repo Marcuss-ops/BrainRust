@@ -370,7 +370,7 @@ pub fn compile_plan_owned(
     // before the scene clamp, so the renderer can never hide the chain behind
     // a later image (or another chain) in the final composite.
     let before_chain_overlap = items.len();
-    items = resolve_chain_overlaps(items);
+    items = resolve_chain_overlaps_with_scene_ends(items, &scene_ends);
     record_drops(
         &mut intake,
         "chain_overlap",

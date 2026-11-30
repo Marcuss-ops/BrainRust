@@ -2,8 +2,8 @@
 use super::{
     assign_long_phrase_motions, assign_short_phrase_motions, attach_dates_to_entities,
     clip_items_to_scene_bounds, compile_plan, date_motion_pool, mark_motion_origin, motion_origin,
-    resolve_chain_overlaps, seeded_index_in, EditorialPlanV2Request, MotionSelectionState,
-    PlanItemV2, ORIGIN_AUTO, ORIGIN_EXPLICIT,
+    resolve_chain_overlaps, resolve_chain_overlaps_with_scene_ends, seeded_index_in,
+    EditorialPlanV2Request, MotionSelectionState, PlanItemV2, ORIGIN_AUTO, ORIGIN_EXPLICIT,
 };
 
 fn motion_state() -> MotionSelectionState {

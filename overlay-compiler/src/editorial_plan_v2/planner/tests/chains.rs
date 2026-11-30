@@ -30,8 +30,13 @@ fn chain_overlap_keeps_resolved_map_items() {
     let mut map = overlay_item("map", "map", "MAP", 1_000_000, 3_000_000);
     map.map = Some(serde_json::json!({"entity_id": "catskill"}));
 
-    let resolved = resolve_chain_overlaps(vec![chain, map]);
-    assert!(resolved.iter().any(|item| item.id == "map"));
+    let resolved =
+        resolve_chain_overlaps_with_scene_ends(vec![chain, map], &chain_ends(10_000_000));
+    let map = resolved
+        .iter()
+        .find(|item| item.id == "map")
+        .expect("resolved map");
+    assert_eq!((5_000_000, 8_000_000), map.window_us());
 }
 
 #[test]
@@ -60,10 +65,21 @@ fn timeline_dates_use_chain_gaps_and_keep_a_readable_hold() {
     date_at_segment_tail.scene_id = "scene-1".to_string();
     let blocked_image = overlay_item("photo", "image", "IMAGE_OVERLAY", 4_000_000, 1_000_000);
 
-    let resolved = resolve_chain_overlaps(vec![chain, date_in_gap, date_at_segment_tail, blocked_image]);
-    let date_gap = resolved.iter().find(|item| item.id == "date-gap").expect("date in gap");
+    let resolved = resolve_chain_overlaps(vec![
+        chain,
+        date_in_gap,
+        date_at_segment_tail,
+        blocked_image,
+    ]);
+    let date_gap = resolved
+        .iter()
+        .find(|item| item.id == "date-gap")
+        .expect("date in gap");
     assert_eq!((4_500_000, 8_700_000), date_gap.window_us());
-    let date_tail = resolved.iter().find(|item| item.id == "date-tail").expect("date after segment");
+    let date_tail = resolved
+        .iter()
+        .find(|item| item.id == "date-tail")
+        .expect("date after segment");
     assert_eq!((12_700_000, 17_700_000), date_tail.window_us());
     let photo = resolved
         .iter()
@@ -91,8 +107,19 @@ fn scene_image_uses_chain_gap_before_being_pruned() {
 
 #[test]
 fn scene_image_uses_free_space_after_chain_segments() {
-    let chain = chain_item("chain-after", 5_000_000, 5_000_000, &[(5_000_000, 2_000_000)]);
-    let photo = overlay_item("photo-after", "image", "IMAGE_OVERLAY", 6_000_000, 2_000_000);
+    let chain = chain_item(
+        "chain-after",
+        5_000_000,
+        5_000_000,
+        &[(5_000_000, 2_000_000)],
+    );
+    let photo = overlay_item(
+        "photo-after",
+        "image",
+        "IMAGE_OVERLAY",
+        6_000_000,
+        2_000_000,
+    );
     let resolved = resolve_chain_overlaps(vec![chain, photo]);
     let photo = resolved
         .iter()
@@ -103,8 +130,19 @@ fn scene_image_uses_free_space_after_chain_segments() {
 
 #[test]
 fn chain_window_uses_absolute_end_not_start_plus_end() {
-    let chain = chain_item("late-chain", 10_000_000, 5_000_000, &[(10_000_000, 2_000_000)]);
-    let photo = overlay_item("late-photo", "image", "IMAGE_OVERLAY", 12_000_000, 2_000_000);
+    let chain = chain_item(
+        "late-chain",
+        10_000_000,
+        5_000_000,
+        &[(10_000_000, 2_000_000)],
+    );
+    let photo = overlay_item(
+        "late-photo",
+        "image",
+        "IMAGE_OVERLAY",
+        12_000_000,
+        2_000_000,
+    );
     let resolved = resolve_chain_overlaps(vec![chain, photo]);
     let photo = resolved
         .iter()
@@ -883,16 +921,19 @@ fn chain_text_split_and_scene_clamp_stay_chronological() {
         "chain segments must stay chronological: {starts:?}"
     );
     assert!(
-        segments
-            .iter()
-            .all(|segment| segment["duration_us"].as_i64().is_some_and(|duration| duration > 0)),
+        segments.iter().all(|segment| segment["duration_us"]
+            .as_i64()
+            .is_some_and(|duration| duration > 0)),
         "every kept segment needs a readable window"
     );
     let total: i64 = segments
         .iter()
         .map(|segment| segment["duration_us"].as_i64().expect("duration_us"))
         .sum();
-    assert_eq!(12_000_000, total, "split and clamp must conserve the window");
+    assert_eq!(
+        12_000_000, total,
+        "split and clamp must conserve the window"
+    );
 }
 
 /// Builds the request with the declared capability catalog the producer now
@@ -1029,9 +1070,10 @@ fn the_declared_catalog_survives_the_request_wire() {
     let request = chain_request_with_capabilities(&[("chain_enabled", 1)], capabilities);
     let encoded = serde_json::to_value(&request).expect("encode request");
     assert!(encoded["motion_capabilities"]["motions"].is_array());
-    let decoded: EditorialPlanV2Request =
-        serde_json::from_value(encoded).expect("decode request");
-    let catalog = decoded.motion_capabilities.expect("catalog survives the wire");
+    let decoded: EditorialPlanV2Request = serde_json::from_value(encoded).expect("decode request");
+    let catalog = decoded
+        .motion_capabilities
+        .expect("catalog survives the wire");
     assert_eq!(2, catalog.len());
     assert!(catalog.chain_capable("short_phrase_editorial_focus_resolve"));
     assert!(!catalog.chain_capable("short_phrase_burst"));
@@ -1076,7 +1118,11 @@ fn a_date_attached_to_a_chained_entity_card_is_never_replayed_standalone() {
     let attachments = segments[0]["params"]["attachments"]
         .as_array()
         .expect("the segment keeps its date attachment");
-    assert_eq!(1, attachments.len(), "one value, one attachment: {attachments:?}");
+    assert_eq!(
+        1,
+        attachments.len(),
+        "one value, one attachment: {attachments:?}"
+    );
     assert_eq!("date", attachments[0]["role"].as_str().unwrap());
     assert_eq!("1955", attachments[0]["value"].as_str().unwrap());
     assert!(

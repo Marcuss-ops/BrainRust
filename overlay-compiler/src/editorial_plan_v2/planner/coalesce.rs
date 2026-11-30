@@ -134,7 +134,15 @@ pub(super) fn coalesce_chained_overlays(
 /// both render.
 ///
 /// Background layers are the canvas, not competing overlays, so they survive.
+#[cfg(test)]
 pub(super) fn resolve_chain_overlaps(items: Vec<PlanItemV2>) -> Vec<PlanItemV2> {
+    resolve_chain_overlaps_with_scene_ends(items, &BTreeMap::new())
+}
+
+pub(super) fn resolve_chain_overlaps_with_scene_ends(
+    items: Vec<PlanItemV2>,
+    scene_ends: &BTreeMap<String, i64>,
+) -> Vec<PlanItemV2> {
     let mut items = items;
     let mut chains: Vec<(usize, i64, i64)> = items
         .iter()
@@ -177,6 +185,7 @@ pub(super) fn resolve_chain_overlaps(items: Vec<PlanItemV2>) -> Vec<PlanItemV2> 
             (item.scene_id.clone(), start, end)
         })
         .collect();
+    fit_resolved_maps_after_chains(&mut items, &reserved_chain_windows, scene_ends);
     let occupied_non_chain_windows: Vec<(String, String, i64, i64)> = items
         .iter()
         .filter(|item| !is_chain_kind(&item.kind) && !is_background_template(&item.template_id))
@@ -265,6 +274,92 @@ fn is_resolved_map(item: &PlanItemV2) -> bool {
     item.kind.trim().eq_ignore_ascii_case("map") && item.map.is_some()
 }
 
+fn fit_resolved_maps_after_chains(
+    items: &mut [PlanItemV2],
+    chains: &[(String, i64, i64)],
+    scene_ends: &BTreeMap<String, i64>,
+) {
+    let scene_starts: std::collections::HashMap<String, i64> = items
+        .iter()
+        .filter(|item| item.duration_us > 0)
+        .fold(std::collections::HashMap::new(), |mut starts, item| {
+            let start = item.window_us().0;
+            starts
+                .entry(item.scene_id.clone())
+                .and_modify(|current| *current = (*current).min(start))
+                .or_insert(start);
+            starts
+        });
+    let inferred_scene_ends: std::collections::HashMap<String, i64> = items
+        .iter()
+        .filter(|item| item.duration_us > 0)
+        .fold(std::collections::HashMap::new(), |mut ends, item| {
+            let end = item.window_us().1;
+            ends.entry(item.scene_id.clone())
+                .and_modify(|current| *current = (*current).max(end))
+                .or_insert(end);
+            ends
+        });
+
+    for index in 0..items.len() {
+        if !is_resolved_map(&items[index]) || items[index].duration_us <= 0 {
+            continue;
+        }
+        let (start, end) = items[index].window_us();
+        let duration = end.saturating_sub(start);
+        let scene_id = items[index].scene_id.clone();
+        let overlaps: Vec<(i64, i64)> = chains
+            .iter()
+            .filter(|(chain_scene, chain_start, chain_end)| {
+                chain_scene == &scene_id && windows_overlap(start, end, *chain_start, *chain_end)
+            })
+            .map(|(_, chain_start, chain_end)| (*chain_start, *chain_end))
+            .collect();
+        if overlaps.is_empty() {
+            continue;
+        }
+        let scene_start = scene_starts.get(&scene_id).copied().unwrap_or(0);
+        let scene_end = scene_ends
+            .get(&scene_id)
+            .copied()
+            .or_else(|| inferred_scene_ends.get(&scene_id).copied())
+            .unwrap_or(end);
+        let after = overlaps.iter().map(|(_, chain_end)| *chain_end).max();
+        let before = overlaps.iter().map(|(chain_start, _)| *chain_start).min();
+        let candidates = [
+            after,
+            before.map(|chain_start| chain_start.saturating_sub(duration)),
+        ];
+        let target = candidates.into_iter().flatten().find(|candidate| {
+            let candidate_end = candidate.saturating_add(duration);
+            *candidate >= scene_start
+                && candidate_end <= scene_end
+                && !chains.iter().any(|(chain_scene, chain_start, chain_end)| {
+                    chain_scene == &scene_id
+                        && windows_overlap(*candidate, candidate_end, *chain_start, *chain_end)
+                })
+                && !items.iter().enumerate().any(|(other_index, other)| {
+                    other_index != index
+                        && is_resolved_map(other)
+                        && other.scene_id == scene_id
+                        && windows_overlap(
+                            *candidate,
+                            candidate_end,
+                            other.window_us().0,
+                            other.window_us().1,
+                        )
+                })
+        });
+        let Some(target) = target else {
+            continue;
+        };
+        items[index].start_us = target;
+        items[index].duration_us = duration;
+        items[index].start_ms = target / 1_000;
+        items[index].end_ms = (target.saturating_add(duration) + 999) / 1_000;
+    }
+}
+
 fn is_plain_scene_image(item: &PlanItemV2) -> bool {
     item.kind == "image" && item.duration_us > 0
 }
@@ -296,10 +391,14 @@ fn fit_image_between_chain_segments(
         .iter()
         .filter(|(scene_id, _)| scene_id == &item.scene_id)
         .flat_map(|(_, segments)| segments.iter().copied())
-        .chain(occupied.iter().filter_map(|(id, scene_id, occupied_start, occupied_end)| {
-            (id != &item.id && scene_id == &item.scene_id)
-                .then_some((*occupied_start, *occupied_end))
-        }))
+        .chain(
+            occupied
+                .iter()
+                .filter_map(|(id, scene_id, occupied_start, occupied_end)| {
+                    (id != &item.id && scene_id == &item.scene_id)
+                        .then_some((*occupied_start, *occupied_end))
+                }),
+        )
         .filter(|(blocked_start, blocked_end)| *blocked_end > *blocked_start)
         .collect();
     blocked.sort_by_key(|window| window.0);
@@ -362,10 +461,7 @@ fn visible_chain_windows(item: &PlanItemV2) -> Vec<(i64, i64)> {
         .and_then(Value::as_array)
     else {
         let (start, end) = item.window_us();
-        return (end > start)
-            .then_some((start, end))
-            .into_iter()
-            .collect();
+        return (end > start).then_some((start, end)).into_iter().collect();
     };
     let mut windows: Vec<(i64, i64)> = segments
         .iter()
