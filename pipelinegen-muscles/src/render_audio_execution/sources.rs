@@ -115,7 +115,10 @@ impl SourceCaches {
                 crate::parallel::bounded_map(&pending, crate::parallel::MAX_PARALLEL_IO, |path| {
                     Ok(measure_mean_volume_db(ffmpeg, path).ok())
                 });
-            loudness_ms = measured_started.elapsed().as_millis() as i64;
+            // The protocol reports integer milliseconds. A completed cold
+            // measurement that finishes within the first millisecond still
+            // consumed this stage and must not look like a cache hit.
+            loudness_ms = measured_started.elapsed().as_millis().max(1) as i64;
             for (path, mean) in pending.iter().zip(measured) {
                 let mean = mean.ok().flatten();
                 loudness.insert(path.clone(), mean);
