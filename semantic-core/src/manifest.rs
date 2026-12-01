@@ -648,7 +648,10 @@ pub struct SemanticManifest {
     pub events: Vec<crate::event::EventFrame>,
     /// Additive v3 entity projection: linked ids, roles, glosses, exclusions
     /// and typed retrieval intents. Empty when decoding a v2 manifest.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    // Go's v3 adapter requires this additive projection to be present even
+    // when the analyzer found no entities. An empty array is the wire-level
+    // distinction between "no entities" and an older/incomplete manifest.
+    #[serde(default)]
     pub entities: Vec<LinkedEntity>,
     /// Grounded identities, facts and dates joined across scene boundaries.
     pub story_graph: StoryGraph,
