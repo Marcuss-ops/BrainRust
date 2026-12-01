@@ -374,6 +374,26 @@ fn date_motion_family_filters_the_date_pool() {
 }
 
 #[test]
+fn metric_motion_family_forces_single_metric_to_typewriter() {
+    let mut request = request();
+    request.canvas.metric_motion_family = "typewriter".to_string();
+    request.scenes[0].annotations = Some(
+        serde_json::from_value(serde_json::json!({
+            "numbers": [
+                {"text": "45 milioni di euro", "type": "NUMBER", "start_us": 1_000_000, "duration_us": 700_000}
+            ]
+        }))
+        .expect("annotations"),
+    );
+    request.budgets.as_mut().expect("budgets").max_per_scene = 10;
+    let compiled = compile_plan(&request).expect("plan");
+    let metric = compiled.plan.items.iter()
+        .find(|item| item.template_id == "METRIC_STAT_CARD")
+        .expect("metric card");
+    assert!(metric.motion_id.starts_with("metric_typewriter_"), "picked {}", metric.motion_id);
+}
+
+#[test]
 fn repeated_dates_and_metrics_rotate_their_motion_pools() {
     let mut request = request();
     request.canvas.date_motion_family = "typewriter".to_string();

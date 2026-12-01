@@ -1073,10 +1073,20 @@ pub(crate) fn date_motion_pool(request: &EditorialPlanV2Request) -> Vec<&str> {
 }
 
 pub(crate) fn metric_motion_pool(request: &EditorialPlanV2Request) -> Vec<&str> {
+    let family = request
+        .canvas
+        .metric_motion_family
+        .trim()
+        .to_ascii_lowercase();
     request
         .canvas
         .metric_motions
         .iter()
         .map(String::as_str)
+        .filter(|motion| {
+            family.is_empty()
+                || family == "auto"
+                || numeric_motion_family(motion, &request.canvas.motion_families) == family
+        })
         .collect()
 }

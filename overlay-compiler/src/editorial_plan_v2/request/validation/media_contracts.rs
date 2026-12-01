@@ -105,6 +105,21 @@ impl CanvasV2 {
                 format!("unsupported family {:?}", self.date_motion_family),
             ));
         }
+        if !matches!(
+            self.metric_motion_family
+                .trim()
+                .to_ascii_lowercase()
+                .as_str(),
+            "" | "auto" | "classic" | "didone" | "typewriter"
+        ) {
+            return Err(EditorialPlanError::invalid(
+                "canvas.metric_motion_family",
+                format!(
+                    "unsupported family {:?} (expected auto, classic, didone or typewriter)",
+                    self.metric_motion_family
+                ),
+            ));
+        }
         // A mandatory capability the compiler does not know cannot be
         // honoured, and silently dropping it would turn the caller's contract
         // into a best-effort render.

@@ -275,6 +275,9 @@ pub struct CanvasV2 {
     /// `classic`). Empty/`auto` keeps the full certified date pool.
     #[serde(default)]
     pub date_motion_family: String,
+    /// Optional certified metric-motion family (typewriter, didone, classic).
+    #[serde(default)]
+    pub metric_motion_family: String,
     /// Emit one deterministic light leak at every real video clip start.
     #[serde(default)]
     pub light_leak_on_clip_start: bool,
