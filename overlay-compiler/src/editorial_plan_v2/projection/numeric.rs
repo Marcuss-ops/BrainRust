@@ -7,10 +7,12 @@ pub(super) fn clean_numeric_value(value: &str, lexicon: &NumericLexiconV2) -> St
     if value.is_empty() {
         return String::new();
     }
-    if is_numeric_value(value, lexicon) {
-        return value.to_string();
-    }
     let mut trimmed = value.to_string();
+    trim_trailing_numeric_prepositions(&mut trimmed);
+    if is_numeric_value(&trimmed, lexicon) {
+        return trimmed;
+    }
+    trimmed = value.to_string();
     while !is_numeric_value(&trimmed, lexicon) {
         let fields: Vec<&str> = trimmed.split_whitespace().collect();
         if fields.len() < 2 {
@@ -18,6 +20,7 @@ pub(super) fn clean_numeric_value(value: &str, lexicon: &NumericLexiconV2) -> St
         }
         trimmed = fields[..fields.len() - 1].join(" ");
     }
+    trim_trailing_numeric_prepositions(&mut trimmed);
     if is_numeric_value(&trimmed, lexicon) {
         return trimmed;
     }
@@ -39,6 +42,24 @@ pub(super) fn clean_numeric_value(value: &str, lexicon: &NumericLexiconV2) -> St
         return parts[0].to_string();
     }
     String::new()
+}
+
+fn trim_trailing_numeric_prepositions(value: &mut String) {
+    const TRAILING_PREPOSITIONS: &[&str] = &[
+        "di", "del", "della", "dello", "dei", "degli", "delle", "da", "de", "of", "for", "per",
+    ];
+    loop {
+        let Some((head, tail)) = value.rsplit_once(char::is_whitespace) else {
+            return;
+        };
+        if !TRAILING_PREPOSITIONS
+            .iter()
+            .any(|word| tail.eq_ignore_ascii_case(word))
+        {
+            return;
+        }
+        *value = head.trim_end().to_string();
+    }
 }
 
 pub(super) fn is_numeric_value(value: &str, lexicon: &NumericLexiconV2) -> bool {
@@ -502,5 +523,32 @@ mod tests {
     fn date_tokens_accepts_non_italian_months() {
         assert!(date_tokens("13 janvier 2007").is_some());
         assert!(date_tokens("not a date").is_none());
+    }
+
+    #[test]
+    fn numeric_cleanup_preserves_units_and_drops_dangling_prepositions() {
+        let lexicon = NumericLexiconV2 {
+            words: vec!["milioni".into()],
+            context: vec![
+                "euro".into(),
+                "spettatori".into(),
+                "per".into(),
+                "cento".into(),
+                "di".into(),
+            ],
+        };
+        assert_eq!(
+            "45 milioni di euro",
+            clean_numeric_value("45 milioni di euro", &lexicon)
+        );
+        assert_eq!(
+            "12.500 spettatori",
+            clean_numeric_value("12.500 spettatori", &lexicon)
+        );
+        assert_eq!("45 milioni", clean_numeric_value("45 milioni di", &lexicon));
+        assert_eq!(
+            "84 per cento",
+            clean_numeric_value("84 per cento", &lexicon)
+        );
     }
 }

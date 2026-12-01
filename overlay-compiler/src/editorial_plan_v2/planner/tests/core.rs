@@ -1857,3 +1857,26 @@ fn a_date_outside_the_entity_sentence_stays_a_standalone_card() {
         compiled.plan.intake.dropped_by_reason.get("date_attached")
     );
 }
+
+
+#[test]
+fn metrics_overlapping_a_date_are_serialized_after_it_when_scene_has_room() {
+    let mut request = request();
+    request.scenes[0].duration_us = 20_000_000;
+    let mut date = overlay_item("date", "number", "TIMELINE_DATE_CARD", 10_000_000, 3_700_000);
+    date.text = "28 maggio 2017".into();
+    let mut first = overlay_item("metric-786", "number", "METRIC_STAT_CARD", 9_500_000, 1_500_000);
+    first.text = "786 presenze ufficiali".into();
+    let mut second = overlay_item("metric-307", "number", "METRIC_STAT_CARD", 10_500_000, 1_500_000);
+    second.text = "307 gol".into();
+    let mut third = overlay_item("metric-84", "number", "METRIC_STAT_CARD", 11_000_000, 1_500_000);
+    third.text = "84 per cento".into();
+    let mut items = vec![date, first, second, third];
+
+    super::reanchor_metrics_after_dates(&request, &mut items);
+
+    assert_eq!(13_700_000, items[1].start_us);
+    assert_eq!(15_200_000, items[2].start_us);
+    assert_eq!(16_700_000, items[3].start_us);
+    assert!(items.iter().all(|item| item.start_us + item.duration_us <= 20_000_000));
+}

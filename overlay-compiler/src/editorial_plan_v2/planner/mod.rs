@@ -293,6 +293,7 @@ pub fn compile_plan_owned(
     // their spoken schedule, and the resolver trims it against that schedule
     // instead of re-deriving one downstream.
     items = map_groups::group_map_items(items, request);
+    reanchor_metrics_after_dates(request, &mut items);
     let before_overlap = items.len();
     items = resolve_overlaps(request, items, &mut decisions);
     record_drops(&mut intake, "overlap", before_overlap, items.len());

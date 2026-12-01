@@ -444,6 +444,113 @@ pub(super) fn resolve_overlaps(
     resolved
 }
 
+/// Keep grounded metrics that collide with a timeline date by serializing them
+/// after that date while there is room in the same scene. Numeric cards share
+/// a centered presentation surface, so a plain overlap resolver otherwise
+/// drops later metrics from dense date windows.
+pub(super) fn reanchor_metrics_after_dates(
+    request: &EditorialPlanV2Request,
+    items: &mut [PlanItemV2],
+) {
+    let scene_bounds: BTreeMap<&str, (i64, i64)> = request
+        .scenes
+        .iter()
+        .map(|scene| {
+            (
+                scene.id.as_str(),
+                (
+                    scene.timeline_start_us,
+                    scene.timeline_start_us.saturating_add(scene.duration_us),
+                ),
+            )
+        })
+        .collect();
+
+    // Process in transcript order so several metrics sharing one date window
+    // are laid out consecutively and deterministically.
+    let mut metric_indices: Vec<usize> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item.kind == "number" && item.template_id == "METRIC_STAT_CARD")
+        .map(|(index, _)| index)
+        .collect();
+    metric_indices.sort_by_key(|index| (items[*index].start_us, *index));
+
+    for index in metric_indices {
+        let (scene_start, scene_end) = match scene_bounds.get(items[index].scene_id.as_str()) {
+            Some(bounds) => *bounds,
+            None => continue,
+        };
+        let original_start = items[index].start_us;
+        let duration = items[index].duration_us;
+        let original_end = original_start.saturating_add(duration);
+        let date_end = items
+            .iter()
+            .filter(|other| {
+                other.scene_id == items[index].scene_id
+                    && other.kind == "number"
+                    && other.template_id == "TIMELINE_DATE_CARD"
+            })
+            .filter_map(|date| {
+                let (date_start, date_end) = date.window_us();
+                (original_start < date_end && date_start < original_end).then_some(date_end)
+            })
+            .max();
+        let Some(date_end) = date_end else {
+            continue;
+        };
+        let mut candidate = date_end.max(original_start);
+
+        // Walk forward over occupied centered-text windows. The date itself
+        // has ended at the initial candidate, and earlier metrics already
+        // shifted by this pass become blockers for later ones.
+        loop {
+            if candidate.saturating_add(duration) > scene_end {
+                break;
+            }
+            let blocker_end = items
+                .iter()
+                .enumerate()
+                .filter(|(other_index, other)| {
+                    *other_index != index
+                        && other.scene_id == items[index].scene_id
+                        && matches!(
+                            other.kind.as_str(),
+                            "number"
+                                | "quote"
+                                | "lower_third"
+                                | "entity_card"
+                                | "organization"
+                                | "location"
+                                | "concept"
+                        )
+                })
+                .filter_map(|(_, other)| {
+                    let (start, end) = other.window_us();
+                    (candidate < end && start < candidate.saturating_add(duration)).then_some(end)
+                })
+                .max();
+            match blocker_end {
+                Some(end) if end > candidate => candidate = end,
+                _ => break,
+            }
+        }
+        if candidate < scene_start || candidate.saturating_add(duration) > scene_end {
+            continue;
+        }
+        let item = &mut items[index];
+        if let Some(params) = item.params.get_or_insert_with(|| json!({})).as_object_mut() {
+            params.insert(
+                "occlusion_shift_us".to_string(),
+                json!(candidate - original_start),
+            );
+        }
+        item.start_us = candidate;
+        item.start_ms = candidate / 1_000;
+        item.end_ms = (candidate.saturating_add(duration) + 999) / 1_000;
+    }
+}
+
 /// Centered text cards cannot share the same visible window. This includes
 /// phrases, entity cards and organization cards (r48: a `Prime Video Sport`
 /// organization card covered the following `Francesco Totti` card). Go
