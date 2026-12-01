@@ -2,7 +2,9 @@
 //! four-digit year and order-ambiguous `DD/MM/YYYY` forms.
 
 use super::era::era_after;
-use super::scan::{digits_at, language_is_day_first, next_after_separator_valid, separated_digits};
+use super::scan::{
+    digits_at, language_is_day_first, month_names, next_after_separator_valid, separated_digits,
+};
 use super::Era::Ce;
 use super::RawFact;
 
@@ -19,7 +21,7 @@ pub(super) fn collect_numeric_facts(source: &str, language: &str) -> Vec<RawFact
             Some(index) => index,
             None => break,
         };
-        if let Some(end) = try_iso_or_yyyy(source, index, &mut out) {
+        if let Some(end) = try_iso_or_yyyy(source, index, language, &mut out) {
             cursor = end;
             continue;
         }
@@ -35,7 +37,12 @@ pub(super) fn collect_numeric_facts(source: &str, language: &str) -> Vec<RawFact
 /// `YYYY-MM[-DD]`, `YYYY/MM[/DD]`, and (without a delimiter) the bare
 /// four-digit year. Delimited forms with impossible months or days are still
 /// reported, unresolved, so the source surface survives.
-fn try_iso_or_yyyy(source: &str, index: usize, out: &mut Vec<RawFact>) -> Option<usize> {
+fn try_iso_or_yyyy(
+    source: &str,
+    index: usize,
+    language: &str,
+    out: &mut Vec<RawFact>,
+) -> Option<usize> {
     let bytes = source.as_bytes();
     let year_len = digits_at(bytes, index).filter(|&count| count == 4)?;
     let year: i32 = source[index..index + year_len].parse().ok()?;
@@ -46,7 +53,9 @@ fn try_iso_or_yyyy(source: &str, index: usize, out: &mut Vec<RawFact>) -> Option
     let Some(delimiter) = delimiter else {
         if (1000..=2099).contains(&year) {
             let explicit_era = era_after(source, after_year);
-            if explicit_era.is_some() || has_temporal_year_context(source, index, after_year) {
+            if explicit_era.is_some()
+                || has_temporal_year_context(source, index, after_year, language)
+            {
                 out.push(RawFact::bare(
                     index,
                     after_year,
@@ -94,7 +103,7 @@ fn try_iso_or_yyyy(source: &str, index: usize, out: &mut Vec<RawFact>) -> Option
 /// This avoids turning model years ("a 2016 Dodge") and product numbers
 /// ("bottles of 1942") into dates while retaining common narrated forms such
 /// as "in 1998", "nel 1998", "born 1998", and "1998 was the turning point".
-fn has_temporal_year_context(source: &str, start: usize, end: usize) -> bool {
+fn has_temporal_year_context(source: &str, start: usize, end: usize, _language: &str) -> bool {
     let Some(before) = source.get(..start) else {
         return false;
     };
@@ -114,6 +123,15 @@ fn has_temporal_year_context(source: &str, start: usize, end: usize) -> bool {
         .collect();
     let previous = before_words.last().map(String::as_str).unwrap_or_default();
     let following = after_words.first().map(String::as_str).unwrap_or_default();
+
+    // A year directly before a month is an unambiguous year-month surface,
+    // even when the preceding prose has no date preposition ("1998 marzo").
+    if month_names()
+        .iter()
+        .any(|(month, _)| month.eq_ignore_ascii_case(following))
+    {
+        return true;
+    }
 
     // Chinese and Japanese write the year unit immediately after the digits.
     let trimmed_after = after.trim_start();
@@ -146,6 +164,16 @@ fn has_temporal_year_context(source: &str, start: usize, end: usize) -> bool {
         "aged",
         "age",
         "nel",
+        "al",
+        "allo",
+        "alla",
+        "all",
+        "ai",
+        "alle",
+        "del",
+        "dello",
+        "della",
+        "dell",
         "nello",
         "nella",
         "nell",
@@ -193,6 +221,19 @@ fn has_temporal_year_context(source: &str, start: usize, end: usize) -> bool {
         return true;
     }
 
+    // Relative clauses can introduce their own explicit year anchor, e.g.
+    // "three years after the 2010 arrest" / "tre anni dopo il 2010".
+    if matches!(previous, "the" | "a" | "an" | "il" | "lo" | "la" | "l'")
+        && before_words.iter().rev().skip(1).take(3).any(|word| {
+            matches!(
+                word.as_str(),
+                "after" | "before" | "dopo" | "prima" | "tras" | "avant"
+            )
+        })
+    {
+        return true;
+    }
+
     let temporal_verbs = [
         "was",
         "is",
@@ -209,6 +250,7 @@ fn has_temporal_year_context(source: &str, start: usize, end: usize) -> bool {
         "died",
         "won",
         "avvenne",
+        "finì",
         "iniziò",
         "cominciò",
         "nacque",

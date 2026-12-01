@@ -255,6 +255,10 @@ pub fn embedded_assets() -> Vec<(String, &'static str)> {
             include_str!("../../lexicon/place_index_v1.json"),
         ),
         (
+            "lexicon/place_index_us_v1.json".to_string(),
+            include_str!("../../lexicon/place_index_us_v1.json"),
+        ),
+        (
             "lexicon/place_roles.json".to_string(),
             include_str!("../../lexicon/place_roles.json"),
         ),

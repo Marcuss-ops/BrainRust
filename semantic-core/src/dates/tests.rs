@@ -264,6 +264,33 @@ fn english_month_day_comma_year() {
 }
 
 #[test]
+fn english_ordinal_month_days_keep_the_suffix_in_the_surface() {
+    for (text, normalized) in [
+        ("On February 23rd, 2026 the hearing began.", "2026-02-23"),
+        (
+            "On October 30th, 2026 the report was published.",
+            "2026-10-30",
+        ),
+    ] {
+        let all = facts(text, "en");
+        assert_grounded(text, &all);
+        let fact = all
+            .iter()
+            .find(|fact| fact.normalized.as_deref() == Some(normalized))
+            .unwrap_or_else(|| panic!("missing {normalized} from {all:?}"));
+        assert!(fact.surface.contains("th") || fact.surface.contains("rd"));
+    }
+}
+
+#[test]
+fn product_and_model_numbers_are_not_bare_years() {
+    let text = "Two bottles of 1942 tequila stood beside a 2016 Dodge Charger.";
+    let all = facts(text, "en");
+    assert_grounded(text, &all);
+    assert!(all.is_empty(), "product identifiers became dates: {all:?}");
+}
+
+#[test]
 fn unlisted_language_uses_the_default_date_order() {
     // The day/month order is read from the profile's `default` entry for
     // a language without its own: day-first, never English month-first.

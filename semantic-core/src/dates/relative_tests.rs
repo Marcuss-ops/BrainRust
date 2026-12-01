@@ -49,6 +49,61 @@ fn explicit_anchor_wins_over_the_narrative() {
 }
 
 #[test]
+fn relative_with_a_nominal_complement_does_not_borrow_a_scene_date() {
+    let text = "Nel dicembre 2025 uscì una canzone. Cinque anni dopo una canzone da 50 dollari.";
+    let words = [fact(text, "Cinque", 5)];
+    let facts = all(text, "it", &words, None);
+    let relative = facts
+        .iter()
+        .find(|fact| fact.surface == "Cinque anni dopo")
+        .expect("relative fact");
+    assert_eq!(relative.normalized, None);
+    assert_eq!(relative.precision, PRECISION_UNRESOLVED);
+}
+
+#[test]
+fn year_to_the_day_after_is_not_reduced_to_a_day_offset() {
+    let text = "One year to the day after the Dallas arrest.";
+    let words = [fact(text, "One", 1)];
+    let facts = all(text, "en", &words, None);
+    let relative = facts
+        .iter()
+        .find(|fact| fact.relative.is_some())
+        .expect("relative fact");
+    assert_eq!(relative.surface, "One year to the day after");
+    assert_eq!(
+        relative.relative.as_ref().map(|r| r.unit.as_str()),
+        Some("year")
+    );
+    assert_eq!(relative.normalized, None);
+}
+
+#[test]
+fn demonstrative_month_inherits_the_previous_absolute_year() {
+    for (text, language, surface, expected) in [
+        (
+            "February 2023 ended. That December began.",
+            "en",
+            "That December",
+            "2023-12",
+        ),
+        (
+            "Febbraio 2023 finì. Quel dicembre iniziò.",
+            "it",
+            "Quel dicembre",
+            "2023-12",
+        ),
+    ] {
+        let facts = all(text, language, &[], None);
+        let fact = facts
+            .iter()
+            .find(|fact| fact.surface == surface)
+            .unwrap_or_else(|| panic!("missing {surface:?}: {facts:?}"));
+        assert_eq!(fact.normalized.as_deref(), Some(expected));
+    }
+}
+
+#[test]
 fn deictic_reference_is_optional_and_calendar_correct() {
     let text = "Ieri è successo.";
     let unresolved = all(text, "it", &[], None);
