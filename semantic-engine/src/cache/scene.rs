@@ -149,8 +149,13 @@ impl SceneCache {
         let mut hasher = Sha256::new();
         hasher.update(b"scene-context");
         hasher.update(
-            serde_json::to_vec(&(&context.person_name_tokens, &context.person_surnames))
-                .unwrap_or_default(),
+            serde_json::to_vec(&(
+                &context.person_name_tokens,
+                &context.person_names,
+                &context.person_aliases,
+                &context.person_surnames,
+            ))
+            .unwrap_or_default(),
         );
         lowercase_hex(&hasher.finalize())
     }
@@ -363,11 +368,9 @@ mod tests {
         };
         assert!(error.contains(CACHE_DIR_ENV), "{error}");
         assert!(open_errors() > before, "the failure must be counted");
-        assert!(
-            SceneCache::from_root_result(dir.clone(), 1 << 20)
-                .expect("a directory opens")
-                .is_some()
-        );
+        assert!(SceneCache::from_root_result(dir.clone(), 1 << 20)
+            .expect("a directory opens")
+            .is_some());
         let _ = fs::remove_dir_all(&dir);
     }
 

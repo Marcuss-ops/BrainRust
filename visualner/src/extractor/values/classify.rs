@@ -255,6 +255,7 @@ pub(crate) fn curated_typed_entity(text: &str) -> Option<String> {
                 "FACILITY"
                     | "STRUCTURE"
                     | "LOCATION"
+                    | "PERSON"
                     | "ORGANIZATION"
                     | "ORG"
                     | "BRAND"

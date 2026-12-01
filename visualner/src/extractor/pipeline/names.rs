@@ -428,6 +428,22 @@ pub(super) fn structurally_specific_visual_concept(
     let has_nominal_head = span
         .iter()
         .any(|token| matches!(token.upos.as_deref(), Some("NOUN" | "PROPN")));
+    // Single common nouns are where transcript filler and generic discourse
+    // words flood VISUAL_CONCEPT. Concrete visual objects have their own
+    // typed lexicon; a generic concept needs a proper-name head or a compound
+    // phrase to be a useful image subject.
+    if span.len() == 1 && span[0].upos.as_deref() != Some("PROPN") {
+        return false;
+    }
+    if span.first().is_some_and(|token| {
+        matches!(token.upos.as_deref(), Some("DET" | "PRON"))
+            || matches!(
+                token.text.to_lowercase().as_str(),
+                "mio" | "mia" | "miei" | "mie" | "my" | "his" | "her" | "our" | "your"
+            )
+    }) {
+        return false;
+    }
     let starts_as_noun_phrase = span
         .first()
         .is_some_and(|token| matches!(token.upos.as_deref(), Some("NOUN" | "PROPN" | "ADJ")));
@@ -500,7 +516,104 @@ pub fn script_person_tokens(source_texts: &[&str], language: &str) -> ScriptCont
             }
         }
     }
+    for text in source_texts {
+        collect_explicit_person_aliases(
+            text,
+            language,
+            &context.person_names,
+            &mut context.person_aliases,
+        );
+    }
     context
+}
+
+fn collect_explicit_person_aliases(
+    source: &str,
+    language: &str,
+    names: &BTreeSet<String>,
+    aliases: &mut BTreeMap<String, String>,
+) {
+    let Ok(tokens) = tokenize_untyped(source, language) else {
+        return;
+    };
+    let lower: Vec<String> = tokens
+        .iter()
+        .map(|token| token.text.to_lowercase())
+        .collect();
+    let cues: &[(&[&str], bool)] = &[
+        (&["known", "as"], false),
+        (&["also", "known", "as"], false),
+        (&["aka"], false),
+        (&["called"], false),
+        (&["real", "name", "is"], true),
+        (&["whose", "real", "name", "is"], true),
+        (&["vero", "nome", "è"], true),
+        (&["detto"], false),
+        (&["chiamato"], false),
+    ];
+    for (cue, cue_is_real_name) in cues {
+        for index in 0..lower.len().saturating_sub(cue.len().saturating_sub(1)) {
+            if !lower
+                .get(index..index + cue.len())
+                .is_some_and(|part| part.iter().map(String::as_str).eq(cue.iter().copied()))
+            {
+                continue;
+            }
+            let before = nearest_name_run(&lower, index, names, true);
+            let after = nearest_name_run(&lower, index + cue.len(), names, false);
+            let (Some(before), Some(after)) = (before, after) else {
+                continue;
+            };
+            let (alias, canonical) = if *cue_is_real_name {
+                (before, after)
+            } else {
+                (after, before)
+            };
+            if alias != canonical {
+                aliases.insert(alias, canonical);
+            }
+        }
+    }
+}
+
+fn nearest_name_run(
+    tokens: &[String],
+    boundary: usize,
+    names: &BTreeSet<String>,
+    before: bool,
+) -> Option<String> {
+    let mut matches = Vec::new();
+    for name in names {
+        let parts: Vec<String> = name.split_whitespace().map(str::to_string).collect();
+        if parts.is_empty() {
+            continue;
+        }
+        for start in 0..=tokens.len().saturating_sub(parts.len()) {
+            if tokens.get(start..start + parts.len()) != Some(parts.as_slice()) {
+                continue;
+            }
+            let end = start + parts.len();
+            let gap = if before {
+                boundary.saturating_sub(end)
+            } else {
+                start.saturating_sub(boundary)
+            };
+            if gap <= 6 && ((before && end <= boundary) || (!before && start >= boundary)) {
+                matches.push((gap, start, name.clone()));
+            }
+        }
+    }
+    matches.sort_by_key(|(gap, start, _)| {
+        (
+            *gap,
+            if before {
+                std::cmp::Reverse(*start)
+            } else {
+                std::cmp::Reverse(usize::MAX - *start)
+            },
+        )
+    });
+    matches.first().map(|(_, _, name)| name.clone())
 }
 pub(super) fn flush_name_run(
     run: &mut Vec<&Token>,
@@ -561,6 +674,13 @@ pub(super) fn flush_name_run(
             run.clear();
             return;
         }
+        context.person_names.insert(
+            run.iter()
+                .map(|token| token.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase(),
+        );
         // A facility noun also opens ordinary names: "Stadio Aurora" is a
         // facility whose second token is part of its name, not its city, so a
         // facility keeps its trailing place only when the language's genitive

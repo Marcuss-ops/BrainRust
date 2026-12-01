@@ -1,0 +1,13 @@
+{
+  "schema": "place_index.v1",
+  "version": "place_index.v1-us-states-and-test-cities-2026-12-01",
+  "entries": [
+    {"id":"wd:Q1612","name":"Arkansas","kind":"state","lat":34.799999,"lon":-92.199997,"parent_ids":["wd:Q30"],"aliases":{"en":["Arkansas"],"it":["Arkansas"]},"context_terms":["United States","USA","U.S.","state"],"counter_terms":[]},
+    {"id":"wd:Q1527","name":"Minnesota","kind":"state","lat":46.0,"lon":-94.0,"parent_ids":["wd:Q30"],"aliases":{"en":["Minnesota"],"it":["Minnesota"]},"context_terms":["United States","USA","U.S.","state"],"counter_terms":[]},
+    {"id":"wd:Q1509","name":"Tennessee","kind":"state","lat":35.8601,"lon":-86.6602,"parent_ids":["wd:Q30"],"aliases":{"en":["Tennessee"],"it":["Tennessee"]},"context_terms":["United States","USA","U.S.","state"],"counter_terms":[]},
+    {"id":"wd:Q1439","name":"Texas","kind":"state","lat":31.0,"lon":-100.0,"parent_ids":["wd:Q30"],"aliases":{"en":["Texas"],"it":["Texas"]},"context_terms":["United States","USA","U.S.","state"],"counter_terms":[]},
+    {"id":"wd:Q23556","name":"Atlanta","kind":"city","lat":33.749,"lon":-84.388,"parent_ids":["wd:Q1428"],"aliases":{"en":["Atlanta"],"it":["Atlanta"]},"context_terms":["Georgia","United States","USA"],"counter_terms":[]},
+    {"id":"wd:Q492197","name":"Allen","kind":"city","lat":33.1032,"lon":-96.6706,"parent_ids":["wd:Q1439"],"aliases":{"en":["Allen"],"it":["Allen"]},"context_terms":["Texas","Dallas","United States","USA"],"counter_terms":[]},
+    {"id":"wd:Q16557","name":"Dallas","kind":"city","lat":32.7767,"lon":-96.797,"parent_ids":["wd:Q1439"],"aliases":{"en":["Dallas"],"it":["Dallas"]},"context_terms":["Texas","United States","USA"],"counter_terms":[]}
+  ]
+}

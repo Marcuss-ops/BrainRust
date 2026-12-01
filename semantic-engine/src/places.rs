@@ -9,6 +9,7 @@ use serde::Deserialize;
 use visualner::VisualEntity;
 
 const INDEX_JSON: &str = include_str!("../../lexicon/place_index_v1.json");
+const US_INDEX_JSON: &str = include_str!("../../lexicon/place_index_us_v1.json");
 const ROLES_JSON: &str = include_str!("../../lexicon/place_roles.json");
 const KIND_CUES_JSON: &str = include_str!("../../lexicon/place_kind_cues.json");
 
@@ -78,9 +79,15 @@ struct IndexEntry {
 fn index() -> &'static [IndexEntry] {
     static ENTRIES: OnceLock<Vec<IndexEntry>> = OnceLock::new();
     ENTRIES.get_or_init(|| {
-        serde_json::from_str::<IndexFile>(INDEX_JSON)
+        let mut entries = serde_json::from_str::<IndexFile>(INDEX_JSON)
             .expect("embedded place index must be valid JSON")
-            .entries
+            .entries;
+        entries.extend(
+            serde_json::from_str::<IndexFile>(US_INDEX_JSON)
+                .expect("embedded US place index must be valid JSON")
+                .entries,
+        );
+        entries
     })
 }
 

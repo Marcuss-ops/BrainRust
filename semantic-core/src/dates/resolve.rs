@@ -14,6 +14,29 @@ use super::{
 /// evidence.
 pub(super) fn resolve(source: &str, mut facts: Vec<RawFact>) -> Vec<TemporalFact> {
     facts.sort_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
+    let mut previous_absolute: Option<(i32, Option<u8>)> = None;
+    for fact in &mut facts {
+        if fact.unresolved && fact.year == 0 && fact.day.is_none() {
+            let surface = source
+                .get(fact.start..fact.end)
+                .unwrap_or("")
+                .to_lowercase();
+            let demonstrative = ["that ", "this ", "quel ", "quello ", "questa ", "questo "]
+                .iter()
+                .any(|prefix| surface.starts_with(prefix));
+            if demonstrative {
+                if let (Some((year, prior_month)), Some(month)) = (previous_absolute, fact.month) {
+                    let resolved_year =
+                        year + i32::from(prior_month.is_some_and(|prior| month < prior));
+                    fact.year = resolved_year;
+                    fact.unresolved = false;
+                }
+            }
+        }
+        if !fact.unresolved && fact.year > 0 {
+            previous_absolute = Some((fact.year, fact.month));
+        }
+    }
     let mut out_raw: Vec<RawFact> = Vec::with_capacity(facts.len());
     for fact in facts {
         if let Some(kept) = out_raw.last() {

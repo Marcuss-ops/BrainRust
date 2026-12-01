@@ -38,6 +38,13 @@ pub fn extract(source_text: &str, options: &ExtractOptions) -> Result<Vec<Visual
 #[derive(Debug, Default, Clone)]
 pub struct ScriptContext {
     pub person_name_tokens: BTreeSet<String>,
+    /// Full multi-token personal names explicitly present in the script.
+    /// This allows an unambiguous one-token stage name or surname to point to
+    /// its full identity without relying on a global alias dictionary.
+    pub person_names: BTreeSet<String>,
+    /// Alias -> full name, populated only from explicit alias/name statements
+    /// in the transcript ("known as", "real name is", and equivalents).
+    pub person_aliases: BTreeMap<String, String>,
     /// Surname -> full name for the two-word person names the script states
     /// ("Alberto Stasi" -> "stasi" -> "Alberto Stasi"). A later bare "Stasi"
     /// is that person, not a visual concept and not a second identity. Only

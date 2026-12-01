@@ -32,11 +32,48 @@ impl IdentityLookup {
             .iter()
             .map(|entity| {
                 let lower = entity.text.to_lowercase();
-                if entity.r#type == "PERSON" && lower.split_whitespace().count() == 1 {
-                    if let Some(canonical) = context.person_surnames.get(&lower) {
+                if entity.r#type == "PERSON" {
+                    if let Some(canonical) = context.person_aliases.get(&lower) {
                         return registry.register_mention(
                             "PERSON",
                             canonical,
+                            &entity.text,
+                            scene_id,
+                            entity.start,
+                            entity.end,
+                        );
+                    }
+                }
+                if entity.r#type == "PERSON" && lower.split_whitespace().count() == 1 {
+                    let canonical = context.person_surnames.get(&lower).or_else(|| {
+                        let matches: Vec<&String> = context
+                            .person_names
+                            .iter()
+                            .filter(|name| name.split_whitespace().any(|token| token == &lower))
+                            .collect();
+                        (matches.len() == 1).then(|| matches[0])
+                    });
+                    if let Some(canonical) = canonical {
+                        return registry.register_mention(
+                            "PERSON",
+                            canonical,
+                            &entity.text,
+                            scene_id,
+                            entity.start,
+                            entity.end,
+                        );
+                    }
+                }
+                if entity.r#type == "PERSON" {
+                    let prefix_matches: Vec<&String> = context
+                        .person_names
+                        .iter()
+                        .filter(|name| name.starts_with(&format!("{lower} ")))
+                        .collect();
+                    if prefix_matches.len() == 1 {
+                        return registry.register_mention(
+                            "PERSON",
+                            prefix_matches[0],
                             &entity.text,
                             scene_id,
                             entity.start,

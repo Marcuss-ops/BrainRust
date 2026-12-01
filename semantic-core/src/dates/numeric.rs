@@ -45,8 +45,15 @@ fn try_iso_or_yyyy(source: &str, index: usize, out: &mut Vec<RawFact>) -> Option
     });
     let Some(delimiter) = delimiter else {
         if (1000..=2099).contains(&year) {
-            let era = era_after(source, after_year).unwrap_or(Ce);
-            out.push(RawFact::bare(index, after_year, year, era));
+            let explicit_era = era_after(source, after_year);
+            if explicit_era.is_some() || has_temporal_year_context(source, index, after_year) {
+                out.push(RawFact::bare(
+                    index,
+                    after_year,
+                    year,
+                    explicit_era.unwrap_or(Ce),
+                ));
+            }
             return Some(after_year);
         }
         return None;
@@ -81,6 +88,140 @@ fn try_iso_or_yyyy(source: &str, index: usize, out: &mut Vec<RawFact>) -> Option
         unresolved: false,
     });
     Some(cursor)
+}
+
+/// A four-digit number is a year only when nearby language marks it as time.
+/// This avoids turning model years ("a 2016 Dodge") and product numbers
+/// ("bottles of 1942") into dates while retaining common narrated forms such
+/// as "in 1998", "nel 1998", "born 1998", and "1998 was the turning point".
+fn has_temporal_year_context(source: &str, start: usize, end: usize) -> bool {
+    let Some(before) = source.get(..start) else {
+        return false;
+    };
+    let Some(after) = source.get(end..) else {
+        return false;
+    };
+    let before_words: Vec<String> = before
+        .split(|character: char| !character.is_alphanumeric() && character != '\'')
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let after_words: Vec<String> = after
+        .split(|character: char| !character.is_alphanumeric() && character != '\'')
+        .filter(|word| !word.is_empty())
+        .take(2)
+        .map(str::to_lowercase)
+        .collect();
+    let previous = before_words.last().map(String::as_str).unwrap_or_default();
+    let following = after_words.first().map(String::as_str).unwrap_or_default();
+
+    // Chinese and Japanese write the year unit immediately after the digits.
+    let trimmed_after = after.trim_start();
+    if ["年", "年度", "年间"]
+        .iter()
+        .any(|suffix| trimmed_after.starts_with(suffix))
+    {
+        return true;
+    }
+    // Turkish often attaches a temporal case suffix with an apostrophe:
+    // "2020'de" / "2020'da".
+    if matches!(following, "'de" | "'da" | "'te" | "'ta" | "yılında" | "yıl") {
+        return true;
+    }
+
+    let common_before = [
+        "in",
+        "on",
+        "during",
+        "since",
+        "from",
+        "by",
+        "until",
+        "through",
+        "between",
+        "after",
+        "before",
+        "born",
+        "year",
+        "aged",
+        "age",
+        "nel",
+        "nello",
+        "nella",
+        "nell",
+        "dal",
+        "dallo",
+        "dalla",
+        "dall",
+        "durante",
+        "anno",
+        "anni",
+        "en",
+        "desde",
+        "depuis",
+        "durant",
+        "im",
+        "am",
+        "seit",
+        "von",
+        "em",
+        "no",
+        "na",
+        "nos",
+        "nas",
+        "ano",
+        "pada",
+        "sejak",
+        "tahun",
+        "w",
+        "we",
+        "od",
+        "roku",
+        "podczas",
+        "в",
+        "во",
+        "с",
+        "после",
+        "году",
+        "год",
+        "bij",
+        "vanaf",
+        "sinds",
+        "geboren",
+    ];
+    if common_before.contains(&previous) {
+        return true;
+    }
+
+    let temporal_verbs = [
+        "was",
+        "is",
+        "saw",
+        "marked",
+        "began",
+        "started",
+        "ended",
+        "launched",
+        "released",
+        "occurred",
+        "happened",
+        "born",
+        "died",
+        "won",
+        "avvenne",
+        "iniziò",
+        "cominciò",
+        "nacque",
+        "terminò",
+        "vide",
+        "segnò",
+        "lanzado",
+        "nasceu",
+        "ocorreu",
+        "rozpoczął",
+        "начался",
+    ];
+    temporal_verbs.contains(&following)
 }
 
 /// `DD/MM/YYYY`, `MM/DD/YYYY`, `DD-MM-YYYY`. The order is resolved by

@@ -176,7 +176,27 @@ fn push_segment(text: &str, start: usize, end: usize, output: &mut Vec<SentenceS
     {
         return;
     }
-    let slice = &text[start..end];
+    let mut start = start;
+    let mut slice = &text[start..end];
+    // Defensive VTT cleanup: the canonical subtitle parser strips these, but
+    // callers may submit raw cue text directly. Move byte offsets past speaker
+    // markers and discard standalone sound annotations without rewriting the
+    // grounded source surface.
+    loop {
+        let trimmed = slice.trim_start();
+        start += slice.len() - trimmed.len();
+        slice = trimmed;
+        if let Some(rest) = slice.strip_prefix(">>") {
+            start += 2;
+            slice = rest;
+            continue;
+        }
+        break;
+    }
+    slice = slice.trim_end();
+    if is_vtt_annotation(slice) {
+        return;
+    }
     let leading = slice.len() - slice.trim_start().len();
     let value = slice.trim();
     if value.is_empty() {
@@ -187,6 +207,19 @@ fn push_segment(text: &str, start: usize, end: usize, output: &mut Vec<SentenceS
         start_byte,
         end_byte: start_byte + value.len(),
     });
+}
+
+fn is_vtt_annotation(value: &str) -> bool {
+    matches!(
+        value.trim().to_lowercase().as_str(),
+        "[music]"
+            | "[applause]"
+            | "[laughter]"
+            | "[laughing]"
+            | "[cheering]"
+            | "[silence]"
+            | "[inaudible]"
+    )
 }
 
 fn split_long_segment(

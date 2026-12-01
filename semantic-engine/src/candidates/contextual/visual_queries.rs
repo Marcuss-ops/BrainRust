@@ -214,7 +214,11 @@ pub(super) fn inherited_scene_visual_queries(
                 // Search backwards for the nearest asserted event that named
                 // both an actor/organization and a visual product. The
                 // anaphor in this sentence is what licenses inheritance.
-                for prior_index in (0..index).rev().take(4) {
+                // Inherited context is licensed only by the immediately
+                // preceding sentence. A multi-minute scene can contain many
+                // unrelated products; searching several sentences backward
+                // attaches distant brands to the current visual mention.
+                for prior_index in (0..index).rev().take(1) {
                     let prior = &sentences[prior_index];
                     let prior_text = source.get(prior.start_byte..prior.end_byte).unwrap_or("");
                     if semantic_core::relations::clause_status(prior_text, &[language])

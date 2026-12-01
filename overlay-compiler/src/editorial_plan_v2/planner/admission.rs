@@ -70,6 +70,9 @@ pub(super) fn admit(
     };
     let mut group_counts: BTreeMap<&'static str, i64> = BTreeMap::new();
     let mut scene_counts: BTreeMap<String, i64> = BTreeMap::new();
+    let mut scene_phrase_counts: BTreeMap<String, i64> = BTreeMap::new();
+    let mut scene_short_counts: BTreeMap<String, i64> = BTreeMap::new();
+    let mut scene_long_counts: BTreeMap<String, i64> = BTreeMap::new();
     let mut phrases = 0;
     let mut images = 0;
     let mut maps = 0;
@@ -103,6 +106,18 @@ pub(super) fn admit(
             if spends_phrase_budget && phrase_limit > 0 && phrases >= phrase_limit {
                 drop_candidate(&mut intake, decisions, "budget", item);
                 continue;
+            }
+            if spends_phrase_budget {
+                let scene = item.scene_id.as_str();
+                let total = scene_phrase_counts.get(scene).copied().unwrap_or(0);
+                let short = super::word_count(&item.text) <= 5;
+                let lane = if short { scene_short_counts.get(scene).copied().unwrap_or(0) } else { scene_long_counts.get(scene).copied().unwrap_or(0) };
+                let total_cap = request.canvas.max_phrases_per_scene;
+                let lane_cap = if short { request.canvas.max_short_phrases_per_scene } else { request.canvas.max_long_phrases_per_scene };
+                if total_cap > 0 && total >= total_cap || lane_cap > 0 && lane >= lane_cap {
+                    drop_candidate(&mut intake, decisions, "phrase_per_scene", item);
+                    continue;
+                }
             }
             if role(item) == "scene_bullet" && budgets.bullet > 0 && bullets >= budgets.bullet {
                 drop_candidate(&mut intake, decisions, "budget", item);
@@ -143,6 +158,11 @@ pub(super) fn admit(
             }
             if role(item) == "scene_bullet" || role(item) == "chapter_bullet" {
                 bullets += 1;
+            }
+            if !matches!(role(item), "scene_title" | "chapter_title" | "scene_bullet" | "chapter_bullet") {
+                *scene_phrase_counts.entry(item.scene_id.clone()).or_default() += 1;
+                if super::word_count(&item.text) <= 5 { *scene_short_counts.entry(item.scene_id.clone()).or_default() += 1; }
+                else { *scene_long_counts.entry(item.scene_id.clone()).or_default() += 1; }
             }
         }
         if is_image(item) {

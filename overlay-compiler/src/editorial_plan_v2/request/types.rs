@@ -124,6 +124,12 @@ pub struct CanvasV2 {
     #[serde(default)]
     pub max_phrase_overlays: i64,
     #[serde(default)]
+    pub max_phrases_per_scene: i64,
+    #[serde(default)]
+    pub max_short_phrases_per_scene: i64,
+    #[serde(default)]
+    pub max_long_phrases_per_scene: i64,
+    #[serde(default)]
     pub max_image_overlays: i64,
     #[serde(default)]
     pub max_map_overlays: i64,

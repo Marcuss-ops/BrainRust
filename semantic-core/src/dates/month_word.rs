@@ -170,11 +170,28 @@ fn month_word_fact(
         .as_ref()
         .map_or(month_start, |(_, day_start)| *day_start);
     let Some((year_value, era, year_end)) = year else {
+        if day_value.is_none() {
+            if let Some(start) = demonstrative_month_start(text, month_start, language) {
+                return Some(RawFact {
+                    start,
+                    end: month_end,
+                    year: 0,
+                    era: Ce,
+                    month: Some(month),
+                    day: None,
+                    ambiguous: false,
+                    unresolved: true,
+                });
+            }
+            return None;
+        }
         let day_stated = day_value?;
         let day_u8 = u8::try_from(day_stated).ok()?;
         return Some(RawFact {
             start,
-            end: month_end,
+            // Keep a following day (including an English ordinal suffix) in
+            // the source span when the year is not stated.
+            end: day_after.map_or(month_end, |(_, day_end)| day_end),
             year: 0,
             era: Ce,
             month: Some(month),
@@ -195,6 +212,21 @@ fn month_word_fact(
         day,
         false,
     ))
+}
+
+fn demonstrative_month_start(text: &str, month_start: usize, language: &str) -> Option<usize> {
+    let prefix = text.get(..month_start)?;
+    let trimmed = prefix.trim_end();
+    let word_start = trimmed
+        .rfind(|ch: char| !ch.is_alphanumeric())
+        .map_or(0, |index| index + 1);
+    let word = trimmed.get(word_start..)?.to_lowercase();
+    let forms: &[&str] = if language.starts_with("it") {
+        &["quel", "quello", "questa", "questo"]
+    } else {
+        &["that", "this"]
+    };
+    forms.contains(&word.as_str()).then_some(word_start)
 }
 /// `(day_value, day_start)` for a 1–2 digit day immediately before the
 /// month token, separated by whitespace or one preposition connector
@@ -302,6 +334,15 @@ fn day_digits_before(source: &str, month_start: usize) -> Option<(u32, usize)> {
     while cursor > 0 && bytes[cursor - 1].is_ascii_whitespace() {
         cursor -= 1;
     }
+    // English day-first forms may spell the ordinal suffix before the month
+    // ("23rd February"). The suffix stays inside the fact span, whose end is
+    // the month end, but is not part of the numeric day.
+    if cursor >= 3
+        && matches_english_ordinal_suffix(&bytes[cursor - 2..cursor])
+        && bytes[cursor - 3].is_ascii_digit()
+    {
+        cursor -= 2;
+    }
     // German ordinal days carry a dot ("12. März"); it belongs to the date but
     // not to the day digits. Only a dot directly after the digits is consumed.
     if cursor > 1 && bytes[cursor - 1] == b'.' && bytes[cursor - 2].is_ascii_digit() {
@@ -334,7 +375,7 @@ fn day_digits_before(source: &str, month_start: usize) -> Option<(u32, usize)> {
 /// years, not days, and are left to `year_after`.
 fn day_after(
     source: &str,
-    _language: &str,
+    language: &str,
     month_end: usize,
     words: &[SpelledNumber],
 ) -> Option<(u32, usize)> {
@@ -356,10 +397,37 @@ fn day_after(
         if !(1..=31).contains(&value) {
             return None;
         }
-        return Some((value, digits_end));
+        let day_end = if language.starts_with("en") {
+            consume_english_ordinal_suffix(bytes, digits_end)
+        } else {
+            digits_end
+        };
+        return Some((value, day_end));
     }
     let (value, end) = spelled_number_after(source, words, cursor, 1, 31)?;
     Some((value as u32, end))
+}
+
+fn matches_english_ordinal_suffix(suffix: &[u8]) -> bool {
+    suffix.eq_ignore_ascii_case(b"st")
+        || suffix.eq_ignore_ascii_case(b"nd")
+        || suffix.eq_ignore_ascii_case(b"rd")
+        || suffix.eq_ignore_ascii_case(b"th")
+}
+
+fn consume_english_ordinal_suffix(bytes: &[u8], end: usize) -> usize {
+    let Some(suffix_end) = end.checked_add(2) else {
+        return end;
+    };
+    let Some(suffix) = bytes.get(end..suffix_end) else {
+        return end;
+    };
+    if !matches_english_ordinal_suffix(suffix)
+        || bytes.get(suffix_end).is_some_and(u8::is_ascii_alphabetic)
+    {
+        return end;
+    }
+    suffix_end
 }
 
 /// Locates the stated year after a month token across at most one connector

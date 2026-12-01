@@ -169,7 +169,7 @@ pub(super) fn extend(
                 None => (RelativeAnchor::Unresolved, None),
             }
         } else {
-            match narrative_anchor(source, &absolute, candidate.start) {
+            match narrative_anchor(source, &absolute, candidate.start, candidate.end, language) {
                 Some(index) => (
                     RelativeAnchor::Fact { fact_index: index },
                     Some((
@@ -372,6 +372,31 @@ fn offset_at(
     rules: &LanguageRules,
     words: &[SpelledNumber],
 ) -> Option<Candidate> {
+    // English idiom: "one year to the day after <event>". The words "to the
+    // day" intensify the anniversary; they do not change the unit to days.
+    if let Some((amount, after_amount)) = amount_at(source, tokens, index, words) {
+        if let Some((unit, unit_end)) = unit_at(tokens, lower, after_amount, rules) {
+            if unit == "year"
+                && lower
+                    .get(unit_end..unit_end + 3)
+                    .is_some_and(|tail| tail.iter().map(String::as_str).eq(["to", "the", "day"]))
+            {
+                let after_day = unit_end + 3;
+                if let Some(after) = cue_at(tokens, lower, after_day, &rules.after) {
+                    return Some(Candidate {
+                        start: tokens[index].start,
+                        end: tokens[after_day + after - 1].end,
+                        kind: "offset",
+                        direction: "after",
+                        amount,
+                        unit: "year".to_string(),
+                        deictic: false,
+                        explicit_anchor: None,
+                    });
+                }
+            }
+        }
+    }
     // "hace 3 años", "vor 3 Jahren", "il y a 3 ans" -> deictic, before.
     if let Some(next) = cue_at(tokens, lower, index, &rules.ago_prefix) {
         if let Some((amount, after_amount)) = amount_at(source, tokens, index + next, words) {
@@ -542,13 +567,72 @@ fn explicit_anchor(source: &str, absolute: &[Absolute], position: usize) -> Opti
         .map(|(index, _)| index)
 }
 
-fn narrative_anchor(_source: &str, absolute: &[Absolute], position: usize) -> Option<usize> {
-    absolute
+fn narrative_anchor(
+    source: &str,
+    absolute: &[Absolute],
+    position: usize,
+    relative_end: usize,
+    language: &str,
+) -> Option<usize> {
+    // A relative phrase that governs its own nominal complement ("five years
+    // after a song") is not an anaphor to the last date in the scene.
+    if has_nominal_complement_after(source, relative_end, language) {
+        return None;
+    }
+    let (index, anchor) = absolute
         .iter()
         .enumerate()
         .filter(|(_, fact)| fact.end <= position)
         .max_by_key(|(_, fact)| fact.end)
-        .map(|(index, _)| index)
+        .map(|(index, fact)| (index, fact))?;
+    let gap = source.get(anchor.end..position)?;
+    let sentence_breaks = gap
+        .chars()
+        .filter(|character| matches!(character, '.' | '!' | '?' | '\n'))
+        .count()
+        + gap.matches(">>").count();
+    // Carry a narrative date across at most one sentence or speaker turn.
+    // Longer gaps need a local/explicit anchor; otherwise preserve the
+    // relative wording as unresolved rather than borrowing an unrelated date.
+    (sentence_breaks <= 1 && gap.len() <= 300).then_some(index)
+}
+
+fn has_nominal_complement_after(source: &str, end: usize, language: &str) -> bool {
+    let preceding = source.get(..end).unwrap_or("").to_lowercase();
+    if preceding.trim_end().ends_with("to the day after") {
+        return false;
+    }
+    let Some(rest) = source.get(end..) else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    if rest
+        .chars()
+        .next()
+        .is_some_and(|character| matches!(character, ',' | ';' | ':' | '—' | '–'))
+    {
+        return false;
+    }
+    let token = rest
+        .split(|character: char| !character.is_alphanumeric() && character != '\'')
+        .find(|token| !token.is_empty())
+        .unwrap_or_default()
+        .to_lowercase();
+    let articles: &[&str] = if language.starts_with("en") {
+        &[
+            "a", "an", "the", "this", "that", "his", "her", "their", "its",
+        ]
+    } else if language.starts_with("it") {
+        &[
+            "un", "uno", "una", "un'", "il", "lo", "la", "i", "gli", "le", "l'", "del", "dello",
+            "della", "dei", "degli", "delle", "di",
+        ]
+    } else {
+        &[
+            "a", "an", "the", "un", "une", "el", "la", "los", "las", "les", "del", "de",
+        ]
+    };
+    articles.contains(&token.as_str())
 }
 
 #[derive(Debug, Clone, Copy)]

@@ -28,11 +28,20 @@
     "mar morto",
     "vicino oriente",
     "medio oriente",
-    "estremo oriente"
+    "estremo oriente",
+    "arkansas",
+    "minnesota",
+    "tennessee",
+    "texas",
+    "allen",
+    "atlanta",
+    "dallas"
   ],
   "typed_entities": {
-    "ORG": ["NASA", "ESA", "CERN", "ANSA", "l’ansa", "l’esa", "Chicago Bulls", "SpaceX"],
-    "BRAND": ["Air Jordan"],
-    "EVENT": ["Miss Black America", "Miss America", "Miss Universe", "Miss World", "Miss Italia"]
+    "ORG": ["NASA", "ESA", "CERN", "ANSA", "l’ansa", "l’esa", "Chicago Bulls", "SpaceX", "Apple Music", "Booking.com", "Chuck E. Cheese"],
+    "BRAND": ["Air Jordan", "Adidas", "Richard Mille", "Audemars Piguet"],
+    "PRODUCT": ["Dodge Charger"],
+    "EVENT": ["Miss Black America", "Miss America", "Miss Universe", "Miss World", "Miss Italia", "World Series"],
+    "PERSON": ["Key Glock"]
   }
 }
