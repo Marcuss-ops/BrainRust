@@ -1,0 +1,3 @@
+# Common Portuguese words misread as sentence-initial places in short captions.
+antes
+ele
