@@ -1,0 +1,4 @@
+# pl place candidate blocklist — common words that must not become map pins.
+# These are map-candidate exclusions, separate from the entity-extraction list.
+media
+można
