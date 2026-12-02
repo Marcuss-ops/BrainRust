@@ -1,0 +1,21 @@
+# Portuguese possessive determiners/pronouns; these must not be geocoded as places.
+meu
+minha
+meus
+minhas
+teu
+tua
+teus
+tuas
+seu
+sua
+seus
+suas
+nosso
+nossa
+nossos
+nossas
+vosso
+vossa
+vossos
+vossas
