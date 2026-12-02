@@ -142,7 +142,8 @@
     "zeitgenössischen medien"
   ],
   "place_candidate_blocklist": [
-    "dauer"
+    "dauer",
+    "sportarena"
   ],
   "place_candidate_token_blocklist": [],
   "negative_particles": [],
