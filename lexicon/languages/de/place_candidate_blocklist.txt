@@ -1,0 +1,2 @@
+# de place candidate blocklist — common nouns that must not become map pins.
+dauer

@@ -2,3 +2,4 @@
 # These are map-candidate exclusions, separate from the entity-extraction list.
 media
 można
+derby
