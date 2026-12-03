@@ -21,6 +21,9 @@
 mod date_motion_family;
 mod editorial;
 mod error;
+// Generated from PipelineGen's contracts/media-constants-v1: the planner and
+// the renderer cap a light-leak insert with the same number.
+mod generated_media_constants;
 mod planner;
 mod projection;
 mod request;

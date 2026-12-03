@@ -2,6 +2,7 @@ use super::super::request::{
     BudgetsV2, EditorialBulletV2, EditorialManifestV2, EditorialSceneV2, EntityTimelineV2, MediaV2,
     SceneEntityTimelineV2, TimingV2, VoiceoverV2, WordTimingV2,
 };
+use crate::editorial_plan_v2::generated_media_constants::LIGHT_LEAK_MAX_DURATION_US;
 
 #[test]
 fn compiles_title_bullet_and_verified_entity_image() {
@@ -617,7 +618,9 @@ fn clip_start_light_leaks_skip_freeze_and_respect_the_seal() {
         .filter(|item| item.kind == "light_leak")
         .collect::<Vec<_>>();
     assert_eq!(1, leaks.len(), "only the real in-seal clip gets a leak");
-    assert_eq!(1_200_000, leaks[0].duration_us);
+    // The cap comes from the shared media-constants contract, not a literal:
+    // the planner and the renderer must cover the join identically.
+    assert_eq!(LIGHT_LEAK_MAX_DURATION_US, leaks[0].duration_us);
     assert!(leaks[0].motion_id.starts_with("lightleak_"));
 }
 
@@ -646,7 +649,7 @@ fn clip_start_light_leak_straddles_the_cut_without_moving_the_timeline() {
     assert_eq!(2, leaks.len(), "one leak per real clip start");
     // The first clip starts at 0, so its leak can only run forward.
     assert_eq!(0, leaks[0].start_us);
-    assert_eq!(1_200_000, leaks[0].duration_us);
+    assert_eq!(LIGHT_LEAK_MAX_DURATION_US, leaks[0].duration_us);
     // The second clip's cut is covered on BOTH sides: half the leak plays
     // over the outgoing clip instead of leaving it naked.
     // The cue is clamped to the incoming clip's own length (1s here).

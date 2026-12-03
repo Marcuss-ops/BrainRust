@@ -2,6 +2,7 @@
 //! light-leak inserts. Purely the look of an already-admitted item.
 
 use super::*;
+use crate::editorial_plan_v2::generated_media_constants::LIGHT_LEAK_MAX_DURATION_US;
 use crate::editorial_plan_v2::EditorialBulletStyleV2;
 
 /// The light-leak entrance comes from the request's certified
@@ -50,7 +51,7 @@ pub(super) fn append_light_leak_items(
             let Some(scene) = scene else {
                 continue;
             };
-            let mut duration = clip.duration_us.min(1_200_000);
+            let mut duration = clip.duration_us.min(LIGHT_LEAK_MAX_DURATION_US);
             // The leak straddles the cut: half of it plays over the outgoing
             // clip and half over the incoming one, so the join is covered on
             // both sides. Starting AT the cut left the outgoing frames naked
@@ -104,7 +105,7 @@ pub(super) fn append_light_leak_items(
                 "light-leak-overlay-{}",
                 short_hash(&format!("{}\0{}", request.plan.plan_id, overlay.id))
             );
-            let duration = overlay.duration_us.min(1_200_000);
+            let duration = overlay.duration_us.min(LIGHT_LEAK_MAX_DURATION_US);
             let mut item = scene_item(
                 id.clone(),
                 scene,
