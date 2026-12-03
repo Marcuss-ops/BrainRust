@@ -28,6 +28,8 @@ impl Worker {
             disk_open_error: None,
             scene_open_error: None,
             budget: SemanticResourceBudget::observed(),
+            #[cfg(test)]
+            analysis_calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         }
     }
 
@@ -56,6 +58,23 @@ impl Worker {
             // Installed once, before any request: the Rayon pool and the ONNX
             // thread limit are process-global, not per-call settings.
             budget: SemanticResourceBudget::resolve().install(),
+            #[cfg(test)]
+            analysis_calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        }
+    }
+
+    /// Takes the manifest-cache lock under the ONE policy this worker has: a
+    /// poisoned lock is recovered and its invariants repaired, never degraded
+    /// to a silent cache miss (BR-NEW-04).
+    fn lock_cache(&self) -> std::sync::MutexGuard<'_, ManifestCache> {
+        match self.cache.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => {
+                let mut guard = poisoned.into_inner();
+                guard.repair_invariants();
+                self.cache.clear_poison();
+                guard
+            }
         }
     }
 
@@ -74,10 +93,7 @@ impl Worker {
                 let ner = visualner::ner_status();
                 // The cache lock is only taken for this read: health never holds
                 // it across analysis work, so it cannot delay a request.
-                let cache = self
-                    .cache
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let cache = self.lock_cache();
                 let (hits, misses) = cache.stats();
                 let (max_entries, max_bytes) = cache.capacity();
                 json!({
@@ -192,13 +208,26 @@ impl Worker {
         // historical key (empty suffix), so existing entries stay valid.
         let fingerprint = request_fingerprint(&request, &analyzers);
         let key = format!("{fingerprint}{}", version.cache_suffix());
-        if let Some((manifest, encoded)) = self
-            .cache
-            .lock()
-            .ok()
-            .and_then(|mut cache| cache.get_encoded(&key))
-        {
+        if let Some((manifest, encoded)) = self.lock_cache().get_encoded(&key) {
             return manifest_response_bytes(&encoded, manifest.as_ref(), true);
+        }
+        // The canonical entry lives under the bare fingerprint (the v3 key) and
+        // is version-independent. A v4 caller that missed its own representation
+        // re-projects those bytes instead of running the analysis again.
+        if version != semantic_core::ManifestVersion::V3 {
+            // Bind the lookup before the `if let`: the guard must be released
+            // before the insert below takes the same lock (self-deadlock).
+            let canonical_entry = self.lock_cache().peek_encoded(&fingerprint);
+            if let Some((manifest, canonical)) = canonical_entry {
+                let encoded =
+                    match Self::encode_manifest(manifest.as_ref(), version, Some(&canonical)) {
+                        Ok(encoded) => encoded,
+                        Err(err) => return error_response(ErrorCode::Encode, &err),
+                    };
+                self.lock_cache()
+                    .insert_encoded(key, Arc::clone(&manifest), Arc::clone(&encoded));
+                return manifest_response_bytes(&encoded, manifest.as_ref(), true);
+            }
         }
 
         // The disk key is a wider hash of the same request bytes and stays
@@ -217,11 +246,11 @@ impl Worker {
                 // A poisoned manifest mutex is recovered, not treated as a
                 // disabled cache: silently skipping the store made a panic in
                 // another thread look like a legitimate miss (BR-RES-07).
-                let mut cache = self
-                    .cache
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                cache.insert_encoded(key.clone(), Arc::clone(&manifest), Arc::clone(&encoded));
+                self.lock_cache().insert_encoded(
+                    key.clone(),
+                    Arc::clone(&manifest),
+                    Arc::clone(&encoded),
+                );
                 return manifest_response_bytes(&encoded, manifest.as_ref(), true);
             }
         }
@@ -235,56 +264,73 @@ impl Worker {
         // analysis and differ only in the encoder applied afterwards.
         let reused = std::cell::Cell::new(false);
         let (result, leader) = self.run_single_flight(&fingerprint, || {
-            // A caller can miss the cache, then reach the flight map only after
-            // the previous leader stored its result and removed the entry. Re-check
-            // under the leader slot so that window cannot duplicate the analysis.
-            {
-                let cache = self
-                    .cache
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                if let Some((manifest, _encoded)) = cache.peek_encoded(&key) {
-                    reused.set(true);
-                    return Ok((manifest, None));
-                }
-            }
-            let manifest = Arc::new(analyze_script_with_scene_cache(
-                &request,
-                self.scene_cache.as_deref(),
-            )?);
-            // Only the disk store needs the canonical v3 bytes: it always
-            // keeps v3 and re-projects a v4 hit. A v4 request without the disk
-            // store therefore skips the v3 serialization entirely, and a v3
-            // request reuses these bytes instead of encoding a second copy.
-            let canonical_v3 = match (self.disk.as_ref(), disk_key.as_deref()) {
-                (Some(disk), Some(disk_key)) => {
-                    let encoded = serde_json::to_vec(manifest.as_ref())
-                        .map_err(|err| format!("encode manifest: {err}"))?;
-                    disk.store_bytes(disk_key, &encoded);
-                    Some(Arc::from(encoded))
-                }
-                _ => None,
-            };
-            Ok((manifest, canonical_v3))
+            self.analyze_canonical(&request, &fingerprint, disk_key.as_deref(), &reused)
         });
         let (manifest, canonical_v3) = match result {
             Ok(outcome) => outcome,
             Err(message) => return error_response(ErrorCode::Execution, &message),
         };
-        let encoded = match Self::encode_manifest(manifest.as_ref(), version, canonical_v3.as_ref())
-        {
+        let encoded = match Self::encode_manifest(manifest.as_ref(), version, Some(&canonical_v3)) {
             Ok(encoded) => encoded,
             Err(err) => return error_response(ErrorCode::Encode, &err),
         };
         // The key carries the version, so the leader and a waiter of another
         // version each store their own representation, never the other's.
-        let mut cache = self
-            .cache
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        cache.insert_encoded(key, Arc::clone(&manifest), Arc::clone(&encoded));
+        self.lock_cache()
+            .insert_encoded(key, Arc::clone(&manifest), Arc::clone(&encoded));
         let cached = !leader || reused.get();
         manifest_response_bytes(&encoded, manifest.as_ref(), cached)
+    }
+
+    /// The leader half of the single flight: reuse a canonical entry if a
+    /// previous flight already published one, otherwise run the analysis once
+    /// and publish the canonical v3 entry **before** the flight completes.
+    ///
+    /// `reused` reports the leader found an entry published by an earlier
+    /// flight, which makes its response a cache hit even though it led this
+    /// flight. The canonical key is the bare fingerprint, so a caller of either
+    /// wire version can find the result (BR-NEW-01).
+    fn analyze_canonical(
+        &self,
+        request: &semantic_core::ScriptRequest,
+        fingerprint: &str,
+        disk_key: Option<&str>,
+        reused: &std::cell::Cell<bool>,
+    ) -> FlightResult {
+        // A caller can miss the cache, then reach the flight map only after the
+        // previous leader stored its result and removed the entry. Re-check the
+        // canonical entry under the leader slot, independent of the requested
+        // wire version, so that window cannot duplicate the analysis.
+        if let Some((manifest, canonical)) = self.lock_cache().peek_encoded(fingerprint) {
+            reused.set(true);
+            return Ok((manifest, canonical));
+        }
+        #[cfg(test)]
+        self.analysis_calls
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let manifest = Arc::new(analyze_script_with_scene_cache(
+            request,
+            self.scene_cache.as_deref(),
+        )?);
+        // Canonical v3 bytes are produced exactly once per analysis: the disk
+        // store always keeps v3, the memory cache publishes them under the bare
+        // fingerprint, and a v3 response reuses this buffer.
+        let canonical_v3: Arc<[u8]> = Arc::from(
+            serde_json::to_vec(manifest.as_ref())
+                .map_err(|err| format!("encode manifest: {err}"))?,
+        );
+        if let (Some(disk), Some(disk_key)) = (self.disk.as_ref(), disk_key) {
+            disk.store_bytes(disk_key, &canonical_v3);
+        }
+        // Publish before `run_single_flight` completes the flight: any caller
+        // that arrives after the entry is removed but before its own insert
+        // finds this canonical entry, for either wire version.
+        self.lock_cache().insert_encoded(
+            fingerprint.to_string(),
+            Arc::clone(&manifest),
+            Arc::clone(&canonical_v3),
+        );
+        Ok((manifest, canonical_v3))
     }
 
     /// Encode one manifest for the requested wire version. v3 is the canonical
@@ -409,6 +455,116 @@ mod tests {
         assert_ne!(v3.as_ref(), v4.as_ref(), "v4 is a distinct representation");
     }
 
+    fn analyze_line(text: &str, version: Option<&str>) -> String {
+        let mut request = serde_json::json!({
+            "operation": "analyze_script",
+            "language": "it",
+            "scenes": [{"scene_id": "s1", "text": text}]
+        });
+        if let Some(version) = version {
+            request["manifest_version"] = serde_json::json!(version);
+        }
+        request.to_string()
+    }
+
+    fn analysis_count(worker: &Worker) -> usize {
+        worker
+            .analysis_calls
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// BR-NEW-01: the leader publishes the canonical entry before the flight is
+    /// completed and removed. A mixed v3/v4 batch against a memory-only worker
+    /// must therefore run the analyzer exactly once: the v4 caller re-projects
+    /// the canonical bytes instead of starting a second analysis.
+    #[test]
+    fn mixed_version_concurrent_requests_share_one_analysis_without_disk() {
+        let worker = Worker::new(64);
+        let text = "Corrado Augias visitò un museo storico.";
+        let line_v3 = analyze_line(text, None);
+        let line_v4 = analyze_line(text, Some("semantic_manifest.v4"));
+        let start = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for index in 0..8 {
+                let start = &start;
+                let worker = &worker;
+                let line = if index % 2 == 0 { &line_v3 } else { &line_v4 };
+                scope.spawn(move || {
+                    start.wait();
+                    let response: serde_json::Value =
+                        serde_json::from_str(&worker.handle_line(line)).expect("analyze response");
+                    assert_eq!(response["ok"], true, "{response}");
+                });
+            }
+        });
+        assert_eq!(
+            analysis_count(&worker),
+            1,
+            "a v3/v4 pair must share one analysis even though the disk cache is off"
+        );
+    }
+
+    /// The v3-then-v4 sequence hits the cross-version fast path (not the
+    /// single flight). It must re-project the canonical entry and release the
+    /// lookup guard before inserting the v4 representation.
+    #[test]
+    fn a_v4_request_after_v3_reprojects_the_canonical_entry() {
+        let worker = Worker::new(8);
+        let text = "Corrado Augias visitò un museo storico.";
+        let v3: serde_json::Value =
+            serde_json::from_str(&worker.handle_line(&analyze_line(text, None)))
+                .expect("v3 response");
+        assert_eq!(v3["cached"], false);
+        let v4: serde_json::Value = serde_json::from_str(
+            &worker.handle_line(&analyze_line(text, Some("semantic_manifest.v4"))),
+        )
+        .expect("v4 response");
+        assert_eq!(v4["cached"], true);
+        assert_eq!(v4["manifest"]["schema_version"], "semantic_manifest.v4");
+        assert_eq!(
+            analysis_count(&worker),
+            1,
+            "the v4 projection must reuse the v3 analysis"
+        );
+    }
+
+    /// BR-NEW-04: a panic while holding the cache mutex must not turn the next
+    /// request into a silent miss. The lock is recovered, the accounting is
+    /// repaired and the warm entry is still served as a hit.
+    #[test]
+    fn a_poisoned_cache_lock_is_recovered_instead_of_becoming_a_silent_miss() {
+        let worker = Worker::new(8);
+        let line = analyze_line("Il comune di Garlasco ha 42 abitanti.", None);
+        let first: serde_json::Value =
+            serde_json::from_str(&worker.handle_line(&line)).expect("first response");
+        assert_eq!(first["cached"], false);
+
+        let cache = Arc::clone(&worker.cache);
+        std::thread::spawn(move || {
+            let _guard = cache.lock().expect("cache lock");
+            panic!("poison the cache mutex");
+        })
+        .join()
+        .ok();
+
+        let second: serde_json::Value =
+            serde_json::from_str(&worker.handle_line(&line)).expect("second response");
+        assert_eq!(second["ok"], true);
+        assert_eq!(
+            second["cached"], true,
+            "the recovered cache must serve the warm entry"
+        );
+        let (hits, _) = worker.lock_cache().stats();
+        assert_eq!(
+            hits, 1,
+            "the lookup must count as a hit, not skip the cache"
+        );
+        assert!(
+            worker.cache.lock().is_ok(),
+            "recovery clears the poison so later requests take the normal path"
+        );
+    }
+
     #[test]
     fn identical_concurrent_requests_share_one_analysis() {
         let worker = Worker::new(8);
@@ -427,7 +583,7 @@ mod tests {
                             .run_single_flight("same-key", || {
                                 CALLS.fetch_add(1, Ordering::SeqCst);
                                 std::thread::sleep(Duration::from_millis(500));
-                                Err::<(Arc<SemanticManifest>, Option<Arc<[u8]>>), String>(
+                                Err::<(Arc<SemanticManifest>, Arc<[u8]>), String>(
                                     "forced".to_string(),
                                 )
                             })

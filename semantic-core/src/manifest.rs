@@ -179,10 +179,9 @@ pub fn validate_recipe(recipe: &str) -> Result<(), String> {
     if recipe.is_empty() {
         return Err("recipe id is empty".to_string());
     }
-    if !recipe
-        .chars()
-        .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_')
-    {
+    if !recipe.chars().all(|character| {
+        character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_'
+    }) {
         return Err(format!("recipe id `{recipe}` must be lower_snake_case"));
     }
     Ok(())

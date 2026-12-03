@@ -171,6 +171,38 @@ impl ManifestCache {
         }
     }
 
+    /// Re-establishes the accounting invariants after a panic interrupted a
+    /// mutation while the lock was held.
+    ///
+    /// `insert_encoded` updates the map, the byte total and the eviction order
+    /// in sequence; a panic between those steps can leave `total_bytes` stale,
+    /// duplicate an order entry or leave an entry order-less. Recovering the
+    /// mutex without repairing that state would keep serving a cache whose
+    /// accounting disagrees with its contents (BR-NEW-04). The repair is cheap
+    /// and runs only on the poisoned path.
+    pub fn repair_invariants(&mut self) {
+        for entry in self.entries.values_mut() {
+            entry.bytes = entry.encoded.len();
+        }
+        self.total_bytes = self.entries.values().map(|entry| entry.bytes).sum();
+
+        let mut repaired = VecDeque::with_capacity(self.order.len());
+        for key in self.order.drain(..) {
+            if self.entries.contains_key(&key) && !repaired.contains(&key) {
+                repaired.push_back(key);
+            }
+        }
+        let mut missing: Vec<String> = self
+            .entries
+            .keys()
+            .filter(|key| !repaired.contains(key))
+            .cloned()
+            .collect();
+        missing.sort();
+        repaired.extend(missing);
+        self.order = repaired;
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -378,6 +410,36 @@ mod tests {
             serde_json::to_vec(cached.as_ref()).unwrap(),
             serde_json::to_vec(&first).unwrap()
         );
+    }
+
+    #[test]
+    fn repair_restores_accounting_after_an_interrupted_insert() {
+        let scenes = vec![scene("s1", "Testo condiviso.")];
+        let key = cache_key("it", &scenes);
+        let mut cache = ManifestCache::new(4);
+        cache.insert(key.clone(), Arc::new(manifest_with("it", &scenes)));
+        let expected_bytes = cache
+            .entries
+            .get(&key)
+            .expect("inserted entry")
+            .encoded
+            .len();
+
+        // Simulate a panic between `entries.insert` and the accounting/order
+        // updates: a wrong total, a duplicated key and a ghost entry.
+        cache.total_bytes = 0;
+        cache.order.push_back(key.clone());
+        cache.order.push_back("ghost".to_string());
+
+        cache.repair_invariants();
+
+        assert_eq!(cache.bytes(), expected_bytes);
+        assert_eq!(cache.order, VecDeque::from([key.clone()]));
+        assert_eq!(
+            cache.entries.get(&key).expect("entry").bytes,
+            expected_bytes
+        );
+        assert_eq!(cache.len(), 1);
     }
 
     #[test]

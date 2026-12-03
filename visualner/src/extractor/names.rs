@@ -510,10 +510,18 @@ pub(crate) fn is_name_particle(text: &str, language: &str) -> bool {
 }
 
 /// True for a token spelled entirely in capitals, ignoring punctuation and
-/// digits. Single letters are excluded so initials stay name fragments.
+/// digits. Single letters are excluded so initials stay name fragments. One
+/// pass, no temporary collection: this runs per token on the hot extraction
+/// path (BR-NEW-05).
 fn is_all_caps_word(text: &str) -> bool {
-    let letters: Vec<char> = text.chars().filter(|ch| ch.is_alphabetic()).collect();
-    letters.len() >= 2 && letters.iter().all(|ch| ch.is_uppercase())
+    let mut letters = 0;
+    for ch in text.chars().filter(|ch| ch.is_alphabetic()) {
+        if !ch.is_uppercase() {
+            return false;
+        }
+        letters += 1;
+    }
+    letters >= 2
 }
 
 /// True for editorial headings: a multi-word all-caps run, or a long single
@@ -562,6 +570,49 @@ pub(crate) fn candidate_from_tokens(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The allocation-free rewrite must keep the exact Unicode classification
+    /// of the reference implementation it replaced (BR-NEW-05).
+    #[test]
+    fn all_caps_word_matches_the_temporary_collection_reference() {
+        fn reference(text: &str) -> bool {
+            let letters: Vec<char> = text.chars().filter(|ch| ch.is_alphabetic()).collect();
+            letters.len() >= 2 && letters.iter().all(|ch| ch.is_uppercase())
+        }
+
+        for sample in [
+            "DNA",
+            "Dna",
+            "USA",
+            "A",
+            "A1B",
+            "123",
+            "",
+            "ÈCOLE",
+            "École",
+            "ÄÖÜ",
+            "Äö",
+            "İSTANBUL",
+            "istanbul",
+            "МОСКВА",
+            "Москва",
+            "ΑΘΗΝΑ",
+            "Αθήνα",
+            "東京",
+            "NOME-CHE-TORNA",
+            "NOME_2",
+            "ǅUNGLA",
+        ] {
+            assert_eq!(
+                is_all_caps_word(sample),
+                reference(sample),
+                "classification drifted for {sample:?}"
+            );
+        }
+        assert!(is_all_caps_word("DNA"));
+        assert!(!is_all_caps_word("Dna"));
+        assert!(!is_all_caps_word("A"));
+    }
 
     fn tokens(words: &[(&str, Option<&str>)]) -> Vec<Token> {
         let mut cursor = 0usize;

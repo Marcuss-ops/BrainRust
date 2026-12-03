@@ -447,11 +447,10 @@ mod map_requirement_tests {
 
     #[test]
     fn certified_capabilities_pass() {
-        let require: Vec<String> =
-            crate::editorial_plan_v2::request::types::MAP_REQUIREMENT_IDS
-                .iter()
-                .map(|id| id.to_string())
-                .collect();
+        let require: Vec<String> = crate::editorial_plan_v2::request::types::MAP_REQUIREMENT_IDS
+            .iter()
+            .map(|id| id.to_string())
+            .collect();
         validate_map_requirements(&require).expect("every certified capability is accepted");
         validate_map_requirements(&[]).expect("an absent list is the best-effort path");
         validate_map_requirements(&[" PIN_TIMING ".to_string()])

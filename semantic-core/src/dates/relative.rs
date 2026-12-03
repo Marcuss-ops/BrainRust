@@ -583,8 +583,7 @@ fn narrative_anchor(
         .iter()
         .enumerate()
         .filter(|(_, fact)| fact.end <= position)
-        .max_by_key(|(_, fact)| fact.end)
-        .map(|(index, fact)| (index, fact))?;
+        .max_by_key(|(_, fact)| fact.end)?;
     let gap = source.get(anchor.end..position)?;
     let sentence_breaks = gap
         .chars()

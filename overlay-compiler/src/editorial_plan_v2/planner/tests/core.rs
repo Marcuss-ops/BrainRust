@@ -622,6 +622,46 @@ fn clip_start_light_leaks_skip_freeze_and_respect_the_seal() {
 }
 
 #[test]
+fn clip_start_light_leak_straddles_the_cut_without_moving_the_timeline() {
+    let mut request = request();
+    request.canvas.light_leak_on_clip_start = true;
+    let scene_end_us = request.scenes[0].duration_us;
+    let cut_us = scene_end_us / 2;
+    let clip = |index: i64, asset: &str, start_us: i64| super::super::request::ClipV2 {
+        scene_id: "scene-1".to_string(),
+        asset_id: asset.to_string(),
+        index,
+        start_us,
+        duration_us: scene_end_us - start_us,
+        freeze: false,
+    };
+    request.clips = vec![clip(0, "asset-a", 0), clip(1, "asset-b", cut_us)];
+    let compiled = compile_plan(&request).expect("plan");
+    let leaks = compiled
+        .plan
+        .items
+        .iter()
+        .filter(|item| item.kind == "light_leak")
+        .collect::<Vec<_>>();
+    assert_eq!(2, leaks.len(), "one leak per real clip start");
+    // The first clip starts at 0, so its leak can only run forward.
+    assert_eq!(0, leaks[0].start_us);
+    assert_eq!(1_200_000, leaks[0].duration_us);
+    // The second clip's cut is covered on BOTH sides: half the leak plays
+    // over the outgoing clip instead of leaving it naked.
+    // The cue is clamped to the incoming clip's own length (1s here).
+    assert_eq!(1_000_000, leaks[1].duration_us);
+    assert_eq!(cut_us - leaks[1].duration_us / 2, leaks[1].start_us);
+    assert!(leaks[1].start_us < cut_us);
+    assert!(leaks[1].start_us + leaks[1].duration_us > cut_us);
+    // The timeline is untouched: the leak stays inside the cut it covers.
+    for leak in &leaks {
+        assert!(leak.start_us >= 0);
+        assert!(leak.start_us + leak.duration_us <= scene_end_us);
+    }
+}
+
+#[test]
 fn recap_window_fills_three_cards_when_it_has_room() {
     let mut request = request();
     request.scenes[0].duration_ms = 12_000;

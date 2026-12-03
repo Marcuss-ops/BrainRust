@@ -85,13 +85,19 @@ fn same_person_in_two_scenes_keeps_one_canonical_id() {
 
 #[test]
 fn polish_identity_surfaces_remain_grounded_when_matching_uses_lemmas() {
-    let text = "Proszę zamknąć drzwi w pokoju po zakończeniu nagrania.";
-    let value = manifest_value_for("pl", vec![scene("pokoju", text)]);
+    // `Warszawie` is the locative of `Warszawa`: the stable key must use the
+    // dictionary form while the public surface stays the grounded mention.
+    // The previous fixture used `pokoju`, which the Polish place blocklist now
+    // rejects as the false village candidate `Pokój` (BR-NEW-06); the test
+    // property is unchanged and is asserted more strongly below.
+    let text = "Proszę zamknąć drzwi w Warszawie po zakończeniu nagrania.";
+    let value = manifest_value_for("pl", vec![scene("warszawie", text)]);
     let identities = value["scenes"][0]["identities"]
         .as_array()
         .expect("identities array");
     assert!(!identities.is_empty(), "fixture should produce identities");
 
+    let mut saw_lemma_key = false;
     for identity in identities {
         let canonical = identity["canonical_surface"]
             .as_str()
@@ -103,7 +109,18 @@ fn polish_identity_surfaces_remain_grounded_when_matching_uses_lemmas() {
                 .any(|mention| mention["surface"] == canonical),
             "canonical surface {canonical:?} must be a grounded source mention: {identity}"
         );
+        if identity["canonical_id"] == "location:warszawa" {
+            assert_eq!(
+                canonical, "Warszawie",
+                "the canonical surface is the source mention, not the lemma"
+            );
+            saw_lemma_key = true;
+        }
     }
+    assert!(
+        saw_lemma_key,
+        "the identity key must be the dictionary form `location:warszawa`: {identities:?}"
+    );
 }
 
 #[test]

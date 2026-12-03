@@ -311,7 +311,7 @@ fn numeric_facts(
         let Some(surface) = source_text.get(candidate.start..candidate.end) else {
             continue;
         };
-        let Ok(kind) = NumericKind::from_wire(&candidate.entity_type) else {
+        let Ok(kind) = NumericKind::from_wire(candidate.entity_type) else {
             continue;
         };
         out.push(NumericFact {

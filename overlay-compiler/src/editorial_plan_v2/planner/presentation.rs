@@ -51,8 +51,15 @@ pub(super) fn append_light_leak_items(
                 continue;
             };
             let mut duration = clip.duration_us.min(1_200_000);
+            // The leak straddles the cut: half of it plays over the outgoing
+            // clip and half over the incoming one, so the join is covered on
+            // both sides. Starting AT the cut left the outgoing frames naked
+            // and made the join read as a hard cut. The item stays inside the
+            // cut, so the timeline duration is unchanged and no spoken frame
+            // moves: lip-sync is untouched.
+            let start_us = (clip.start_us - duration / 2).max(0);
             if seal_duration > 0 {
-                duration = duration.min(seal_duration.saturating_sub(clip.start_us));
+                duration = duration.min(seal_duration.saturating_sub(start_us));
             }
             if duration <= 0 {
                 continue;
@@ -69,7 +76,7 @@ pub(super) fn append_light_leak_items(
                 scene,
                 "light_leak",
                 "LIGHT_LEAK",
-                clip.start_us,
+                start_us,
                 duration,
                 String::new(),
             );

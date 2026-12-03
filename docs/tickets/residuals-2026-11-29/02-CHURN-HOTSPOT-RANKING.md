@@ -1,9 +1,22 @@
 # BR-RES-02 — Ranking degli hotspot misurato: churn × dimensione × complessità
 
 - **Priorità:** P1
-- **Stato:** OPEN
+- **Stato:** CLOSED (2026-12-03)
 - **Owner:** workspace `BrainRust`
 - **Origine:** audit 2026-11-29 §6 ("Non ho ricalcolato il churn"), checklist "Shotgun Surgery — da misurare".
+
+## Verifica 2026-12-03
+
+`HOTSPOTS.md` è stato rigenerato sul commit `78be68d` con le tre finestre
+(intero storico, 150 commit, 90 giorni). La tabella decisioni copre ogni file
+mostrato nelle tre top 20 e ogni decisione `refactor` punta a un solo ticket
+esistente. Ripetibilità verificata con due esecuzioni identiche dello script.
+
+```sh
+python3 tools/churn_hotspots.py --top 20
+python3 tools/churn_hotspots.py --commits 150 --top 20
+python3 tools/churn_hotspots.py --days 90 --top 20
+```
 
 ## Problema
 

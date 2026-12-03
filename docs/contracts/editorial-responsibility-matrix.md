@@ -28,6 +28,9 @@ A lane fills gaps; it does not overwrite authored intent. The order is:
 The entity-card defaulting in `planner/media.rs` and
 `planner/presentation.rs` implements exactly this order. Before BR-RES-05 the
 captioned branch skipped step 1, so every captioned card looked identical.
+Before BR-NEW-03 the uncaptioned branch applied the canvas pin over an
+authored item style, so the same violation existed in the other direction.
+Both branches now fill only empty values, and each has its own test.
 
 ## The two acronym policies
 

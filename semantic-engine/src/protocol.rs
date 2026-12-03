@@ -177,14 +177,20 @@ pub struct Worker {
     /// The concurrency this worker resolved and installed. `health` reports
     /// these values instead of echoing the requested environment.
     budget: budget::SemanticResourceBudget,
+    /// Test-only count of analyses executed by this worker. It exists so the
+    /// concurrency test asserts one invocation instead of inferring it from
+    /// timing; it is not part of any release build.
+    #[cfg(test)]
+    analysis_calls: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-/// One canonical analysis plus, when it was produced anyway, its v3 encoding.
+/// One canonical analysis plus its canonical v3 encoding.
 ///
-/// The manifest is the identity of the analysis; the bytes are one possible
-/// representation of it. A waiter for another wire version must encode its own
-/// shape instead of reusing the leader's bytes.
-type FlightResult = Result<(Arc<SemanticManifest>, Option<Arc<[u8]>>), String>;
+/// The manifest is the identity of the analysis; the bytes are the canonical
+/// representation every wire version starts from. A waiter for another wire
+/// version encodes its own shape instead of reusing the leader's bytes, but it
+/// always has the canonical bytes available.
+type FlightResult = Result<(Arc<SemanticManifest>, Arc<[u8]>), String>;
 
 /// One analysis in progress, keyed by the request fingerprint.
 struct Flight {

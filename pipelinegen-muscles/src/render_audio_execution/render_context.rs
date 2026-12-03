@@ -155,7 +155,7 @@ impl<'a> RenderContext<'a> {
                     ));
                 }
                 let probe = sources
-                    .ensure_source(&layer_name, &layer.asset_id, path, 0, layer.duration_us)
+                    .ensure_source(layer_name, &layer.asset_id, path, 0, layer.duration_us)
                     .map_err(|error| RenderError::new(Some(path.clone()), error.to_string()))?;
                 let targeting = self.layer_targeting(layer_name)?;
                 chains.push(ChainSpec {

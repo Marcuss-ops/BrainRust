@@ -635,9 +635,11 @@ pub(super) fn assign_entity_media(
                     pinned.to_string()
                 };
             }
-        } else if !pinned.is_empty() {
+        } else if item.entity_style_id.trim().is_empty() && !pinned.is_empty() {
             // An uncaptioned card has no name to place below the portrait, so
-            // an explicit pinned selector survives instead of being replaced.
+            // it has no lane default of its own. The canvas pin fills the gap
+            // only when the producer authored no style: the item value always
+            // wins over the canvas (BR-NEW-03).
             item.entity_style_id = pinned.to_string();
         }
         // Authored here, before coalescing, so a captioned card keeps its

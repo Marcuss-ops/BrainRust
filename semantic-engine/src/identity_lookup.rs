@@ -49,7 +49,9 @@ impl IdentityLookup {
                         let matches: Vec<&String> = context
                             .person_names
                             .iter()
-                            .filter(|name| name.split_whitespace().any(|token| token == &lower))
+                            .filter(|name| {
+                                name.split_whitespace().any(|token| token == lower.as_str())
+                            })
                             .collect();
                         (matches.len() == 1).then(|| matches[0])
                     });

@@ -506,4 +506,51 @@ mod explicit_motion_guard_tests {
         assert_eq!("playfair_display_italic", pinned[0].caption_font_family);
         assert_eq!("below", pinned[0].caption_layout);
     }
+
+    /// BR-NEW-03: the uncaptioned branch used to stamp the canvas pin over any
+    /// authored style. The item value is the first authority whether or not the
+    /// card has a caption.
+    #[test]
+    fn explicit_entity_style_survives_the_uncaptioned_canvas_pin() {
+        let mut request = request();
+        request.canvas.entity_style_id = "premium_canvas_pin_v1".to_string();
+
+        let mut authored = vec![PlanItemV2 {
+            id: "authored".to_string(),
+            scene_id: "scene-1".to_string(),
+            kind: "entity_image".to_string(),
+            entity_style_id: "premium_portrait_frame_v1".to_string(),
+            ..Default::default()
+        }];
+        assign_entity_media(&request, &mut authored).expect("assign entity media");
+        assert_eq!(
+            "premium_portrait_frame_v1", authored[0].entity_style_id,
+            "the canvas pin overwrote the item's explicit style on an uncaptioned card"
+        );
+
+        // An empty item style still falls back to the canvas pin, then to the
+        // lane default when no pin is configured.
+        let mut empty = vec![PlanItemV2 {
+            id: "empty".to_string(),
+            scene_id: "scene-1".to_string(),
+            kind: "entity_image".to_string(),
+            ..Default::default()
+        }];
+        assign_entity_media(&request, &mut empty).expect("assign entity media");
+        assert_eq!("premium_canvas_pin_v1", empty[0].entity_style_id);
+
+        request.canvas.entity_style_id.clear();
+        let mut fallback = vec![PlanItemV2 {
+            id: "fallback".to_string(),
+            scene_id: "scene-1".to_string(),
+            kind: "entity_image".to_string(),
+            ..Default::default()
+        }];
+        assign_entity_media(&request, &mut fallback).expect("assign entity media");
+        assert!(
+            fallback[0].entity_style_id.is_empty(),
+            "without an item value or canvas pin the lane leaves the value for the \
+             presentation default instead of inventing one here"
+        );
+    }
 }

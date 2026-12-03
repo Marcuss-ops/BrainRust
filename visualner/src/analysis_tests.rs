@@ -40,7 +40,10 @@ fn numeric_facts_survive_a_low_entity_budget() {
             "surface must be verbatim at its offsets"
         );
         assert_eq!(fact.evidence, fact.surface);
-        assert!(matches!(fact.kind.as_wire(), "NUMBER" | "PERCENT" | "MONEY"));
+        assert!(matches!(
+            fact.kind.as_wire(),
+            "NUMBER" | "PERCENT" | "MONEY"
+        ));
     }
     let surfaces: Vec<&str> = analysis
         .numeric_facts
@@ -327,7 +330,13 @@ fn mixed_digit_and_word_scales_are_one_fact() {
     let facts: Vec<(&str, Option<f64>, Option<&str>)> = it
         .numeric_facts
         .iter()
-        .map(|fact| (fact.surface.as_str(), fact.value, fact.form.map(crate::analysis::NumericForm::as_wire)))
+        .map(|fact| {
+            (
+                fact.surface.as_str(),
+                fact.value,
+                fact.form.map(crate::analysis::NumericForm::as_wire),
+            )
+        })
         .collect();
     assert!(
         facts.iter().any(|(surface, value, form)| surface
@@ -398,10 +407,9 @@ fn numeric_facts_parse_units_by_language_convention() {
         .find(|fact| fact.kind == crate::analysis::NumericKind::Money)
         .expect("$1,200 must produce a MONEY fact");
     assert_eq!(money.value, Some(1200.0));
-    let percent = en
-        .numeric_facts
-        .iter()
-        .find(|fact| fact.kind == crate::analysis::NumericKind::Percent && fact.value == Some(25.0));
+    let percent = en.numeric_facts.iter().find(|fact| {
+        fact.kind == crate::analysis::NumericKind::Percent && fact.value == Some(25.0)
+    });
     assert!(percent.is_some(), "facts: {:?}", en.numeric_facts);
 
     // Italian decimal comma: 12,5% parses to 12.5.

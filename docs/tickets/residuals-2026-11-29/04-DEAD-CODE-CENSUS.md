@@ -1,9 +1,20 @@
 # BR-RES-04 — Censimento del dead code a livello di funzione e ratchet
 
 - **Priorità:** P1
-- **Stato:** OPEN
+- **Stato:** CLOSED (2026-12-03)
 - **Owner:** workspace `BrainRust`
 - **Origine:** audit 2026-11-29 §5 ("Dead Code — censimento ancora necessario") e §9 punto 5.
+
+## Verifica 2026-12-03
+
+```sh
+python3 tools/dead_code_census.py --check
+# dead code census: ok (0 frozen items, 3 documented allows)
+```
+
+Il censimento gira in CI subito dopo il gate strutturale. Le tre
+`#[allow(dead_code)]` residue hanno una motivazione scritta; nessun item nuovo
+non raggiungibile è stato introdotto da questa wave.
 
 ## Problema
 

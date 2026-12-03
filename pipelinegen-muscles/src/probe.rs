@@ -164,7 +164,7 @@ pub(crate) fn validate_output(
         .ok_or_else(|| MuscleError::generic("ffprobe returned no duration"))?
         .parse::<f64>()
         .map_err(|error| MuscleError::generic(format!("invalid duration: {error}")))?;
-    if duration <= 0.0 || (duration - expected_duration).abs() > 0.25 {
+    if !duration_matches(duration, expected_duration) {
         return Err(MuscleError::generic(format!(
             "duration violation: got {duration:.3}s, expected {expected_duration:.3}s"
         )));
@@ -183,8 +183,10 @@ pub(crate) fn validate_output(
         || video.height != Some(profile.height)
         || !video_codec_matches(video.codec_name.as_deref(), &encoder.codec)
         || video.pix_fmt.as_deref() != Some("yuv420p")
-        || parse_frame_rate(video.avg_frame_rate.as_deref().unwrap_or(""))
-            .is_none_or(|fps| (fps - profile.fps_float()).abs() > 0.5)
+        || !frame_rate_matches(
+            parse_frame_rate(video.avg_frame_rate.as_deref().unwrap_or("")),
+            profile.fps_float(),
+        )
     {
         return Err(MuscleError::generic("canonical video profile violation"));
     }
@@ -243,6 +245,26 @@ pub(crate) fn video_codec_matches(actual: Option<&str>, expected: &str) -> bool 
         Some(codec) => codec == expected,
         None => false,
     }
+}
+
+/// Fail-closed duration boundary (BR-NEW-02).
+///
+/// Ordered comparisons alone are not a validation: every comparison against
+/// `f64::NAN` is false, so `duration <= 0.0 || (duration - expected).abs() > 0.25`
+/// accepts a NaN duration. Finiteness is checked first, and a non-finite or
+/// non-positive expected value is never treated as a match.
+fn duration_matches(duration: f64, expected: f64) -> bool {
+    duration.is_finite()
+        && expected.is_finite()
+        && duration > 0.0
+        && expected > 0.0
+        && (duration - expected).abs() <= 0.25
+}
+
+/// Same fail-closed rule for the frame rate: NaN and infinities are a
+/// profile violation, not an accepted value.
+fn frame_rate_matches(actual: Option<f64>, expected: f64) -> bool {
+    actual.is_some_and(|fps| fps.is_finite() && (fps - expected).abs() <= 0.5)
 }
 
 fn parse_frame_rate(value: &str) -> Option<f64> {
@@ -498,7 +520,30 @@ pub(crate) fn probe_file(ffprobe: &str, path: &str) -> Result<MediaMetadata, Mus
 
 #[cfg(test)]
 mod extradata_tests {
-    use super::hash_ffprobe_extradata;
+    use super::{duration_matches, frame_rate_matches, hash_ffprobe_extradata};
+
+    #[test]
+    fn duration_rejects_non_finite_and_non_positive_values() {
+        assert!(duration_matches(4.0, 4.0));
+        assert!(duration_matches(4.24, 4.0));
+        assert!(!duration_matches(f64::NAN, 4.0));
+        assert!(!duration_matches(4.0, f64::NAN));
+        assert!(!duration_matches(f64::INFINITY, 4.0));
+        assert!(!duration_matches(4.0, f64::NEG_INFINITY));
+        assert!(!duration_matches(0.0, 0.0));
+        assert!(!duration_matches(-4.0, 4.0));
+        assert!(!duration_matches(4.3, 4.0));
+    }
+
+    #[test]
+    fn frame_rate_rejects_non_finite_and_missing_values() {
+        assert!(frame_rate_matches(Some(30.0), 30.0));
+        assert!(frame_rate_matches(Some(29.97), 30.0));
+        assert!(!frame_rate_matches(Some(f64::NAN), 30.0));
+        assert!(!frame_rate_matches(Some(f64::INFINITY), 30.0));
+        assert!(!frame_rate_matches(None, 30.0));
+        assert!(!frame_rate_matches(Some(25.0), 30.0));
+    }
 
     // ffprobe prints avcC as an offset-prefixed hex dump with a printable
     // column. The identity must be SHA-256 of the decoded bytes, exactly as

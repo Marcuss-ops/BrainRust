@@ -1,9 +1,19 @@
 # BR-RES-07 — Retry fragili e falsi successi nei percorsi degradati
 
 - **Priorità:** P1
-- **Stato:** OPEN
+- **Stato:** PARTIAL (2026-12-03)
 - **Owner:** `semantic-engine`, `visualner`, `pipelinegen-muscles`, `ndjson-stdio`
 - **Origine:** audit 2026-11-29 §5 ("Fragile Retry — da verificare", "False Success — da verificare nei percorsi degradati").
+
+## Verifica 2026-12-03
+
+BR-NEW-02 ha chiuso il falso successo numerico in
+`pipelinegen-muscles/src/probe.rs`: durata e frame rate rifiutano `NaN`,
+infiniti, zero e valori non positivi (test dedicati). BR-NEW-04 ha allineato il
+recupero del mutex al contratto `degraded-paths.md` e la cache ripara gli
+invarianti dopo un panic. Restano non verificati end-to-end i percorsi
+degradati NER/render e la copertura di osservabilità: per questo il ticket
+resta PARTIAL.
 
 ## Problema
 

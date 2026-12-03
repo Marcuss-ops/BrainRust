@@ -1,9 +1,18 @@
 # BR-RES-01 — Landare il cut audit 2026-11-29 e riportare la CI verde sul SHA pubblico
 
 - **Priorità:** P0
-- **Stato:** OPEN
+- **Stato:** PARTIAL (2026-12-03)
 - **Owner:** repo `BrainRust` (landing) + pin del binario `semantic-engine`
 - **Origine:** audit 2026-11-29 §4 BR-01; verifica locale 2026-11-29.
+
+## Verifica 2026-12-03
+
+`main` è a `78be68d` e i gate locali ora passano: `fmt`, `clippy -D warnings`
+(quattro errori pre-esistenti corretti), test workspace, build release,
+structural budget riconciliato, dead code census. Resta non eseguibile da qui
+la sola conferma di **cinque run CI verdi sul nuovo SHA**, che richiede un push
+su `main`; la parità golden con `refactored` usando il binario release non è
+stata rieseguita. Vedi [audit-2026-12-03](../audit-2026-12-03/00-INDEX.md).
 
 ## Problema
 

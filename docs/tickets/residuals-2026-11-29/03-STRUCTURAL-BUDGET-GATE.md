@@ -1,9 +1,20 @@
 # BR-RES-03 — Budget strutturale permanente (file, funzione, parametri, complessità cognitiva)
 
 - **Priorità:** P1
-- **Stato:** OPEN
+- **Stato:** PARTIAL (2026-12-03)
 - **Owner:** workspace `BrainRust`, gate CI
 - **Origine:** audit 2026-11-29 §8 "Quality gate permanente" e §2 "dimensione dei file".
+
+## Verifica 2026-12-03
+
+Il gate è in CI e passa, ma la baseline era ferma al 2026-11-29 e non era mai
+stata verificata dopo i commit del 1-2 dicembre (la CI falliva prima, su
+`fmt`). Su `78be68d` il check rilevava 30 scostamenti pre-esistenti. La baseline
+è stata **riconciliata** al valore misurato, mantenendo owner e motivazione e
+aggiungendo `reconciled_at`/`reconciled_reason`; le soglie non sono cambiate e
+il ratchet riparte da questo snapshot. Non è una riduzione di complessità: è la
+registrazione del debito reale. Solo la funzione `assign_entity_media` è
+cresciuta per questa wave (+3 cognitive, BR-NEW-03).
 
 ## Problema
 

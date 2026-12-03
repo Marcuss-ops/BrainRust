@@ -1,9 +1,21 @@
 # BR-RES-05 — Feature envy: decisioni nel crate sbagliato
 
 - **Priorità:** P1
-- **Stato:** OPEN
+- **Stato:** PARTIAL (2026-12-03)
 - **Owner:** `overlay-compiler`, `semantic-core`, `visualner`, contratto con `RenderingGen`
 - **Origine:** audit 2026-11-29 §5 ("Feature Envy — da analizzare a livello di funzione").
+
+## Verifica 2026-12-03
+
+Il caso 1 è chiuso su **entrambi** i rami: il ramo `captioned` rispetta il
+valore esplicito (fix BR-RES-05) e il ramo senza caption non applica più il
+canvas pin sopra uno stile autore (BR-NEW-03). Test:
+`explicit_entity_style_and_caption_font_survive_the_captioned_lane`,
+`explicit_entity_style_survives_the_uncaptioned_canvas_pin`. La matrice
+responsabilità × crate è versionata e il caso 2 (due `is_acronym`) resta una
+policy distinta documentata. Restano PARTIAL il censimento esteso a
+`presentation.rs`/`visual_recipes.rs` e la decisione definitiva su chi risolve
+tipografia e palette.
 
 ## Problema
 

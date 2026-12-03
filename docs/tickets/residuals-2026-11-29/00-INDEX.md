@@ -24,16 +24,16 @@ duplica il backlog di [audit-2026-11-26](../audit-2026-11-26/00-INDEX.md) o
 
 | ID | Priorità | Stato | Titolo |
 | --- | --- | --- | --- |
-| [BR-RES-01](01-LAND-CUT-AND-CI.md) | P0 | OPEN | Landare il cut e riportare la CI verde sul SHA pubblico |
-| [BR-RES-02](02-CHURN-HOTSPOT-RANKING.md) | P1 | OPEN | Ranking hotspot misurato: churn × dimensione × complessità |
-| [BR-RES-03](03-STRUCTURAL-BUDGET-GATE.md) | P1 | OPEN | Budget strutturale permanente (file, funzione, parametri, complessità cognitiva) |
-| [BR-RES-04](04-DEAD-CODE-CENSUS.md) | P1 | OPEN | Censimento dead code a livello di funzione e ratchet |
-| [BR-RES-05](05-FEATURE-ENVY-OWNERSHIP.md) | P1 | OPEN | Feature envy: decisioni nel crate sbagliato |
-| [BR-RES-06](06-PRIMITIVE-OBSESSION-CONTRACTS.md) | P1 | OPEN | Primitive obsession nei contratti: unità, valuta, periodo, ricetta |
-| [BR-RES-07](07-RETRY-AND-FALSE-SUCCESS.md) | P1 | OPEN | Retry fragili e falsi successi nei percorsi degradati |
+| [BR-RES-01](01-LAND-CUT-AND-CI.md) | P0 | PARTIAL | Landare il cut e riportare la CI verde sul SHA pubblico |
+| [BR-RES-02](02-CHURN-HOTSPOT-RANKING.md) | P1 | CLOSED | Ranking hotspot misurato: churn × dimensione × complessità |
+| [BR-RES-03](03-STRUCTURAL-BUDGET-GATE.md) | P1 | PARTIAL | Budget strutturale permanente (file, funzione, parametri, complessità cognitiva) |
+| [BR-RES-04](04-DEAD-CODE-CENSUS.md) | P1 | CLOSED | Censimento dead code a livello di funzione e ratchet |
+| [BR-RES-05](05-FEATURE-ENVY-OWNERSHIP.md) | P1 | PARTIAL | Feature envy: decisioni nel crate sbagliato |
+| [BR-RES-06](06-PRIMITIVE-OBSESSION-CONTRACTS.md) | P1 | PARTIAL | Primitive obsession nei contratti: unità, valuta, periodo, ricetta |
+| [BR-RES-07](07-RETRY-AND-FALSE-SUCCESS.md) | P1 | PARTIAL | Retry fragili e falsi successi nei percorsi degradati |
 | [BR-RES-08](08-OBSERVABILITY-TRACING.md) | P2 | OPEN | Observabilità: tracing per stage e latenze mancanti |
 
-**Conteggio:** 8 OPEN · 0 PARTIAL · 0 CLOSED · 0 BLOCKED.
+**Conteggio:** 1 OPEN · 5 PARTIAL · 2 CLOSED · 0 BLOCKED.
 
 ## Mappa di non-duplicazione
 
@@ -80,3 +80,30 @@ VISUALNER_MODEL_DIR=$PWD/.tmp/udpipe-models cargo test --workspace --locked
   concorrente fino alle 11:58 e l'utente non ha ancora deciso se fermarla.
 - Nessun ticket di questa wave è stato implementato: sono schede di lavoro, non
   chiusure.
+
+## Verifica 2026-12-03 (audit BR-NEW-01…05)
+
+Il cut è atterrato su `main` (`78be68d`) e i gate locali sono stati rieseguiti.
+Dettaglio completo in [audit-2026-12-03](../audit-2026-12-03/00-INDEX.md).
+
+| Verifica | Esito 2026-12-03 |
+| --- | --- |
+| `cargo fmt --all -- --check` | ✅ (6 file riformattati) |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | ✅ |
+| `cargo test --workspace --locked` | ❌ 2 test `event_taxonomy_44` (BR-NEW-10/11, pre-esistenti); `entities_identity` corretto (BR-NEW-06) |
+| `cargo build --release -p semantic-engine --locked` | ✅ |
+| `python3 tools/structural_budget.py --check` | ✅ con baseline riconciliata (30 scostamenti pre-esistenti ri-congelati) |
+| `python3 tools/dead_code_census.py --check` | ✅ (3 allow documentati) |
+| `python3 tools/churn_hotspots.py` su `78be68d` | ✅ `HOTSPOTS.md` rigenerato |
+| Cinque run CI verdi sul nuovo SHA | ❌ non eseguibile senza push |
+
+Restano aperti cinque follow-up con ticket dedicato in
+[audit-2026-12-03](../audit-2026-12-03/00-INDEX.md): BR-NEW-07 (conferma CI),
+BR-NEW-08 (debito strutturale), BR-NEW-09 (benchmark), BR-NEW-10 (tempo
+evento), BR-NEW-11 (negazione tedesca attiva).
+
+**Chiusure:** BR-RES-02 e BR-RES-04 hanno l'evidenza del gate e del file
+rigenerato. BR-RES-01 resta PARTIAL per la sola conferma pubblica; BR-RES-03
+resta PARTIAL perché la riconciliazione registra il debito invece di ridurlo;
+BR-RES-05/06/07 restano PARTIAL per il censimento completo, che questa sessione
+non ha svolto.

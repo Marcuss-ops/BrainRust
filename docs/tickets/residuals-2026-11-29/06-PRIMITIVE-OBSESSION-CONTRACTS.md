@@ -1,9 +1,18 @@
 # BR-RES-06 — Primitive obsession nei contratti: unità, valuta, periodo, ricetta
 
 - **Priorità:** P1
-- **Stato:** OPEN
+- **Stato:** PARTIAL (2026-12-03)
 - **Owner:** `semantic-core` (modello), consumer `overlay-compiler` e consumer Go
 - **Origine:** audit 2026-11-29 §5 ("Primitive Obsession — da censire nei contratti").
+
+## Verifica 2026-12-03
+
+`semantic-core/src/numbers.rs` espone `NumericKind` e `NumericForm`, e i
+validatori centralizzati di status e recipe esistono. Restano `String` in
+`manifest.rs` per `predicate`, `status`, `normalized_value`, `normalized_date`,
+`recipe` e `subject_entity_id`: dominio aperto o chiuso non è ancora deciso per
+ognuno, quindi il ticket resta PARTIAL. Nessuna nuova duplicazione di regole è
+stata introdotta da questa wave.
 
 ## Problema
 

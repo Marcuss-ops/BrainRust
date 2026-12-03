@@ -420,8 +420,13 @@ mod tests {
         editorial.scenes[0].title = Some("Nike and the museum passage one".to_string());
         editorial.scenes[0].title_source = "topic_validated".to_string();
         let response = project_editorial_scenes(&request).expect("projection");
-        let phrases = response.scene_phrases.get("scene-1").expect("bullet remains");
-        assert!(phrases.iter().all(|phrase| phrase.presentation_role != "scene_title"));
+        let phrases = response
+            .scene_phrases
+            .get("scene-1")
+            .expect("bullet remains");
+        assert!(phrases
+            .iter()
+            .all(|phrase| phrase.presentation_role != "scene_title"));
     }
 
     #[test]
