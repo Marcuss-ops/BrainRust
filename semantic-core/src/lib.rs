@@ -60,7 +60,7 @@ pub mod text;
 pub mod units;
 
 pub use bullets::{BulletCandidate, BulletSignal, SignalKind};
-pub use dates::{temporal_facts, TemporalFact};
+pub use dates::{temporal_facts, DatePrecision, TemporalFact};
 pub use event::{EventEvidence, EventFrame, EventParticipant, EventTime};
 pub use identity::{
     role_of, stable_surface_key, CanonicalIdentity, EntityRole, IdentityRegistry, LinkCandidate,

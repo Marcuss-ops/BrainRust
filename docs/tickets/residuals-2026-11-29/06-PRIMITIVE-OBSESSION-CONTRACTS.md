@@ -8,7 +8,11 @@
 ## Verifica 2026-12-03
 
 `semantic-core/src/numbers.rs` espone `NumericKind` e `NumericForm`, e i
-validatori centralizzati di status e recipe esistono. Restano `String` in
+validatori centralizzati di status e recipe esistono. La remediation del
+2026-12-03 ha tipizzato anche `TemporalFact.precision` come `DatePrecision`
+(`serde(rename_all = "lowercase")`): il wire resta byte-identico, ma un valore
+sconosciuto ora fallisce la deserializzazione invece di diventare un ramo
+runtime. Restano `String` in
 `manifest.rs` per `predicate`, `status`, `normalized_value`, `normalized_date`,
 `recipe` e `subject_entity_id`: dominio aperto o chiuso non è ancora deciso per
 ognuno, quindi il ticket resta PARTIAL. Nessuna nuova duplicazione di regole è

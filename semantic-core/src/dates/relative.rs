@@ -15,8 +15,7 @@ use std::sync::OnceLock;
 use serde::Deserialize;
 
 use super::{
-    days_in_month, RelativeAnchor, RelativeDate, SpelledNumber, TemporalFact, PRECISION_DAY,
-    PRECISION_MONTH, PRECISION_UNRESOLVED, PRECISION_YEAR,
+    days_in_month, DatePrecision, RelativeAnchor, RelativeDate, SpelledNumber, TemporalFact,
 };
 
 const LEXICON_JSON: &str = include_str!("../../../lexicon/relative_time.json");
@@ -96,7 +95,7 @@ struct Absolute {
     start: usize,
     end: usize,
     normalized: String,
-    precision: String,
+    precision: DatePrecision,
 }
 
 /// Appends every relative fact to `facts` (which already holds the absolute
@@ -123,7 +122,7 @@ pub(super) fn extend(
                 start: fact.start_byte,
                 end: fact.end_byte,
                 normalized: fact.normalized.clone()?,
-                precision: fact.precision.clone(),
+                precision: fact.precision,
             })
         })
         .collect();
@@ -161,11 +160,11 @@ pub(super) fn extend(
                 RelativeAnchor::Fact {
                     fact_index: candidate.explicit_anchor.unwrap_or(0),
                 },
-                Some((fact.normalized.as_str(), fact.precision.as_str())),
+                Some((fact.normalized.as_str(), fact.precision)),
             )
         } else if candidate.deictic {
             match reference.as_deref() {
-                Some(value) => (RelativeAnchor::Reference, Some((value, PRECISION_DAY))),
+                Some(value) => (RelativeAnchor::Reference, Some((value, DatePrecision::Day))),
                 None => (RelativeAnchor::Unresolved, None),
             }
         } else {
@@ -174,7 +173,7 @@ pub(super) fn extend(
                     RelativeAnchor::Fact { fact_index: index },
                     Some((
                         absolute[index].normalized.as_str(),
-                        absolute[index].precision.as_str(),
+                        absolute[index].precision,
                     )),
                 ),
                 None => (RelativeAnchor::Unresolved, None),
@@ -194,13 +193,13 @@ pub(super) fn extend(
         });
         let (normalized, precision) = match resolved {
             Some((normalized, precision)) => (Some(normalized), precision),
-            None => (None, PRECISION_UNRESOLVED),
+            None => (None, DatePrecision::Unresolved),
         };
         relative.push(TemporalFact {
             surface: surface.to_string(),
             kind: "DATE".to_string(),
             normalized,
-            precision: precision.to_string(),
+            precision,
             start_byte: candidate.start,
             end_byte: candidate.end,
             evidence: surface.to_string(),
@@ -670,11 +669,11 @@ fn parse_date(value: &str) -> Option<DateParts> {
 
 fn arithmetic(
     anchor: &str,
-    precision: &str,
+    precision: DatePrecision,
     direction: &str,
     amount: i64,
     unit: &str,
-) -> Option<(String, &'static str)> {
+) -> Option<(String, DatePrecision)> {
     let parts = parse_date(anchor)?;
     if parts.year <= 0 {
         return None;
@@ -691,7 +690,7 @@ fn arithmetic(
             let days = if unit == "week" { delta * 7 } else { delta };
             let (year, month, day) =
                 civil_from_days(days_from_civil(parts.year, month, day) + days);
-            Some((format_iso(year, Some(month), Some(day)), PRECISION_DAY))
+            Some((format_iso(year, Some(month), Some(day)), DatePrecision::Day))
         }
         "month" => {
             let month = parts.month?;
@@ -726,12 +725,12 @@ fn arithmetic(
     }
 }
 
-fn precision_for(anchor: &str, day: Option<u8>) -> &'static str {
+fn precision_for(anchor: DatePrecision, day: Option<u8>) -> DatePrecision {
     match anchor {
-        PRECISION_DAY if day.is_some() => PRECISION_DAY,
-        PRECISION_MONTH => PRECISION_MONTH,
-        PRECISION_DAY => PRECISION_MONTH,
-        _ => PRECISION_YEAR,
+        DatePrecision::Day if day.is_some() => DatePrecision::Day,
+        DatePrecision::Month => DatePrecision::Month,
+        DatePrecision::Day => DatePrecision::Month,
+        _ => DatePrecision::Year,
     }
 }
 

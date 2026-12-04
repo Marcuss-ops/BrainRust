@@ -47,6 +47,44 @@ pub const PRECISION_YEAR: &str = "year";
 /// Presentable source form that could not be validated as a calendar date.
 pub const PRECISION_UNRESOLVED: &str = "unresolved";
 
+/// Stated calendar precision on the wire.
+///
+/// The four values are a closed set (BR-RES-06): an unknown value fails
+/// deserialization instead of becoming an unhandled runtime branch in every
+/// consumer. `serde(rename_all = "lowercase")` keeps the wire bytes identical
+/// to the former `String` field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DatePrecision {
+    Day,
+    Month,
+    Year,
+    Unresolved,
+}
+
+impl DatePrecision {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Day => PRECISION_DAY,
+            Self::Month => PRECISION_MONTH,
+            Self::Year => PRECISION_YEAR,
+            Self::Unresolved => PRECISION_UNRESOLVED,
+        }
+    }
+}
+
+impl std::fmt::Display for DatePrecision {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl PartialEq<&str> for DatePrecision {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
 /// One grounded date fact. The wire shape follows the integration contract:
 /// `surface`/`type`/`normalized_date`/`precision`/`start_byte`/`end_byte`/
 /// `evidence`.
@@ -64,8 +102,8 @@ pub struct TemporalFact {
     /// of this contract's scope); the era is carried in [`TemporalFact::era`].
     #[serde(rename = "normalized_date")]
     pub normalized: Option<String>,
-    /// One of `day`, `month`, `year`, `unresolved`.
-    pub precision: String,
+    /// Stated calendar precision (`day`, `month`, `year`, `unresolved`).
+    pub precision: DatePrecision,
     /// Inclusive UTF-8 byte offset where the fact's evidence begins.
     pub start_byte: usize,
     /// Exclusive UTF-8 byte offset where the fact's evidence ends.

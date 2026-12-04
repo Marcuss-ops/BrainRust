@@ -1,4 +1,5 @@
 use super::*;
+use crate::dates::{PRECISION_DAY, PRECISION_UNRESOLVED, PRECISION_YEAR};
 
 fn fact(text: &str, surface: &str, value: i64) -> SpelledNumber {
     let start = text.find(surface).expect("fixture surface");

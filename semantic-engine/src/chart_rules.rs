@@ -4,6 +4,8 @@
 //! decides whether their containing claim is safe to visualize. It never
 //! parses or manufactures a numeric value.
 
+use semantic_core::text::contains_word_phrase;
+
 /// Returns whether a sentence is safe to turn into a factual chart.
 ///
 /// A chart candidate must be vetoed when the claim is explicitly denied,
@@ -195,7 +197,7 @@ pub(crate) fn has_series_context(sentence: &str, point_count: usize, language: &
     if cues
         .ordered_sequence_cues
         .iter()
-        .any(|cue| contains_cue_phrase(&lower, cue))
+        .any(|cue| contains_word_phrase(&lower, cue))
     {
         return true;
     }
@@ -450,37 +452,13 @@ pub(crate) fn mixed_forecast_claims(sentence: &str, spans: &[(usize, usize)]) ->
             .map(|(index, _)| end + index)
             .unwrap_or(sentence.len());
         let clause = sentence.get(left..right).unwrap_or_default().to_lowercase();
-        if cues.iter().any(|cue| contains_cue_phrase(&clause, cue)) {
+        if cues.iter().any(|cue| contains_word_phrase(&clause, cue)) {
             saw_forecast = true;
         } else {
             saw_asserted = true;
         }
     }
     saw_forecast && saw_asserted
-}
-
-fn contains_cue_phrase(haystack: &str, needle: &str) -> bool {
-    if needle.is_empty() {
-        return false;
-    }
-    let mut from = 0;
-    while let Some(index) = haystack[from..].find(needle) {
-        let start = from + index;
-        let end = start + needle.len();
-        let before_ok = haystack[..start]
-            .chars()
-            .next_back()
-            .is_none_or(|ch| !ch.is_alphanumeric());
-        let after_ok = haystack[end..]
-            .chars()
-            .next()
-            .is_none_or(|ch| !ch.is_alphanumeric());
-        if before_ok && after_ok {
-            return true;
-        }
-        from = start + needle.chars().next().map_or(1, char::len_utf8);
-    }
-    false
 }
 
 fn normalize_words(text: &str) -> Vec<String> {

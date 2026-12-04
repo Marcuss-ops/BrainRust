@@ -2,10 +2,7 @@
 //! validation and the wire materialization of the temporal facts.
 
 use super::Era::Bce;
-use super::{
-    days_in_month, RawFact, TemporalFact, PRECISION_DAY, PRECISION_MONTH, PRECISION_UNRESOLVED,
-    PRECISION_YEAR,
-};
+use super::{days_in_month, DatePrecision, RawFact, TemporalFact};
 
 //–––––––––––––––––––––––––– Resolution pass –––––––––––––––––––––––––––––––
 
@@ -60,22 +57,25 @@ pub(super) fn resolve(source: &str, mut facts: Vec<RawFact>) -> Vec<TemporalFact
         let has_month = fact.month.is_some() && !impossible;
         let has_day = fact.day.is_some() && !impossible;
         let (precision, normalized) = if impossible {
-            (PRECISION_UNRESOLVED, None)
+            (DatePrecision::Unresolved, None)
         } else if has_day {
             (
-                PRECISION_DAY,
+                DatePrecision::Day,
                 Some(iso_fact(fact.year, fact.month, fact.day)),
             )
         } else if has_month {
-            (PRECISION_MONTH, Some(iso_fact(fact.year, fact.month, None)))
+            (
+                DatePrecision::Month,
+                Some(iso_fact(fact.year, fact.month, None)),
+            )
         } else {
-            (PRECISION_YEAR, Some(iso_fact(fact.year, None, None)))
+            (DatePrecision::Year, Some(iso_fact(fact.year, None, None)))
         };
         out.push(TemporalFact {
             surface: surface.to_string(),
             kind: "DATE".to_string(),
             normalized,
-            precision: precision.to_string(),
+            precision,
             start_byte: fact.start,
             end_byte: fact.end,
             evidence: surface.to_string(),

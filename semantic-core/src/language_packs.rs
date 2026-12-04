@@ -101,23 +101,12 @@ fn packs() -> &'static HashMap<String, LanguagePack> {
 
 /// Resolves a BCP-47 tag (`it-IT`) to its base pack (`it`).
 pub fn get(language: &str) -> Option<&'static LanguagePack> {
-    let key = language.trim().to_lowercase();
-    if key.is_empty() {
-        return None;
-    }
-    let base = key
-        .split(['-', '_'])
-        .next()
-        .filter(|part| !part.is_empty())
-        .unwrap_or(&key);
-    packs().get(&key).or_else(|| packs().get(base))
+    crate::pack_index::get_pack(packs(), language)
 }
 
 /// Languages with a committed pack, for diagnostics and coverage tests.
 pub fn supported_languages() -> Vec<&'static str> {
-    let mut languages: Vec<&'static str> = packs().keys().map(String::as_str).collect();
-    languages.sort_unstable();
-    languages
+    crate::pack_index::supported_languages(packs())
 }
 
 #[cfg(test)]

@@ -9,8 +9,11 @@
 
 Il cut del 2026-11-29 ha migliorato la diagnostica di stato: `health.resources`,
 `health.ner` (capacità coda, richieste in coda, timeout), `health.disk_cache`
-(entries, bytes, read/write errors, invalid entries, microsecondi). È un buon
-punto di partenza, ma è ancora **stato**, non **traccia**.
+(entries, bytes, read/write errors, invalid entries, microsecondi). La
+remediation del 2026-12-03 aggiunge `health.scene_cache` con `writes`,
+`read_errors`, `write_errors`, `invalid_entries` e `prunes`: anche la cache
+scene non è più indistinguibile da una cache disabilitata. È un buon punto di
+partenza, ma è ancora **stato**, non **traccia**.
 
 Manca:
 

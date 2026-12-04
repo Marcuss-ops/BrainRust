@@ -12,6 +12,7 @@
 //! path that moves fails to compile instead of silently dropping out of the
 //! fingerprint.
 
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use sha2::{Digest, Sha256};
@@ -34,6 +35,95 @@ where
         hasher.update(b"\0");
         hasher.update((bytes.len() as u64).to_le_bytes());
         hasher.update(bytes);
+    }
+    lowercase_hex(&hasher.finalize())
+}
+
+/// SHA-256 over the relative names and bytes of every file under `root`.
+///
+/// `domain` separates consumers that share the traversal but must not share an
+/// identity (the semantic lexicon override and the GLiNER model directory, for
+/// example). Names are sorted and normalized to `/`, so the digest is
+/// independent of insertion order and of the deployment path.
+///
+/// Directory, metadata and file read failures are hashed explicitly instead of
+/// being skipped: an unreadable directory must not fingerprint like an empty
+/// one, or two broken deployments could reuse each other's cached analysis.
+/// The error strings contain only the relative path, never the absolute root.
+pub fn directory_fingerprint(root: &Path, domain: &[u8]) -> String {
+    fn collect(
+        root: &Path,
+        dir: &Path,
+        files: &mut Vec<(String, PathBuf)>,
+        errors: &mut Vec<String>,
+    ) {
+        let relative_dir = dir
+            .strip_prefix(root)
+            .unwrap_or(dir)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(error) => {
+                errors.push(format!("dir:{relative_dir}:{error}"));
+                return;
+            }
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    errors.push(format!("entry:{relative_dir}:{error}"));
+                    continue;
+                }
+            };
+            let path = entry.path();
+            let relative = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let metadata = match entry.metadata() {
+                Ok(metadata) => metadata,
+                Err(error) => {
+                    errors.push(format!("metadata:{relative}:{error}"));
+                    continue;
+                }
+            };
+            if metadata.is_dir() {
+                collect(root, &path, files, errors);
+            } else if metadata.is_file() {
+                files.push((relative, path));
+            } else {
+                errors.push(format!("unsupported:{relative}"));
+            }
+        }
+    }
+
+    let mut files = Vec::new();
+    let mut errors = Vec::new();
+    collect(root, root, &mut files, &mut errors);
+    files.sort_by(|left, right| left.0.cmp(&right.0));
+    errors.sort();
+    let mut hasher = Sha256::new();
+    hasher.update(domain);
+    for (name, path) in files {
+        hasher.update(name.as_bytes());
+        hasher.update([0u8]);
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                hasher.update((bytes.len() as u64).to_le_bytes());
+                hasher.update(&bytes);
+            }
+            Err(error) => {
+                hasher.update(b"error");
+                hasher.update(error.to_string().as_bytes());
+            }
+        }
+    }
+    for error in errors {
+        hasher.update(b"error");
+        hasher.update(error.as_bytes());
     }
     lowercase_hex(&hasher.finalize())
 }
@@ -534,5 +624,49 @@ mod tests {
             }
         }
         assert!(checked >= 40, "scanned only {checked} lexicon tables");
+    }
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "brainrust-fingerprint-{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    #[test]
+    fn directory_fingerprint_is_content_and_domain_sensitive() {
+        let dir = temp_dir("content");
+        std::fs::write(dir.join("a.json"), b"alpha").expect("write a");
+        std::fs::write(dir.join("b.json"), b"beta").expect("write b");
+
+        let first = directory_fingerprint(&dir, b"domain-a");
+        assert_eq!(first, directory_fingerprint(&dir, b"domain-a"));
+        assert_ne!(first, directory_fingerprint(&dir, b"domain-b"));
+        assert_ne!(first, directory_fingerprint(&dir, b"domain-a") + "x");
+
+        std::fs::write(dir.join("b.json"), b"gamma").expect("rewrite b");
+        assert_ne!(first, directory_fingerprint(&dir, b"domain-a"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unreadable_directory_does_not_fingerprint_like_an_empty_one() {
+        let dir = temp_dir("error");
+        let empty = directory_fingerprint(&dir, b"domain");
+        let file = dir.join("not-a-directory");
+        std::fs::write(&file, b"x").expect("blocker");
+
+        let failed = directory_fingerprint(&file, b"domain");
+        assert_ne!(
+            empty, failed,
+            "a read_dir failure must contribute an error marker"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

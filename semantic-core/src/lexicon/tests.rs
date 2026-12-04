@@ -242,9 +242,12 @@ fn override_fingerprint_tracks_nested_file_content() {
     ));
     std::fs::create_dir_all(root.join("roles")).expect("override dir");
     std::fs::write(root.join("roles/it.json"), b"one").expect("table");
-    let first = directory_fingerprint(&root);
-    assert_eq!(first, directory_fingerprint(&root));
+    let fingerprint = |root: &std::path::Path| {
+        crate::content_fingerprint::directory_fingerprint(root, b"semantic-lexicon-override")
+    };
+    let first = fingerprint(&root);
+    assert_eq!(first, fingerprint(&root));
     std::fs::write(root.join("roles/it.json"), b"two").expect("table");
-    assert_ne!(first, directory_fingerprint(&root));
+    assert_ne!(first, fingerprint(&root));
     std::fs::remove_dir_all(root).expect("cleanup");
 }

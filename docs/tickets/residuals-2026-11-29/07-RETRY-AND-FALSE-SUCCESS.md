@@ -11,9 +11,13 @@ BR-NEW-02 ha chiuso il falso successo numerico in
 `pipelinegen-muscles/src/probe.rs`: durata e frame rate rifiutano `NaN`,
 infiniti, zero e valori non positivi (test dedicati). BR-NEW-04 ha allineato il
 recupero del mutex al contratto `degraded-paths.md` e la cache ripara gli
-invarianti dopo un panic. Restano non verificati end-to-end i percorsi
-degradati NER/render e la copertura di osservabilità: per questo il ticket
-resta PARTIAL.
+invarianti dopo un panic. La remediation del 2026-12-03 ha chiuso il buco di
+osservabilità della `SceneCache`: `read_errors`, `write_errors`,
+`invalid_entries` e `prunes` sono contatori espliciti, esposti in
+`health.scene_cache`, e la prune periodica ha un guard single-flight per il
+percorso `par_iter`; i test coprono entry corrotta, linguaggio mismatch,
+directory illeggibile e scrittura fallita. Restano non verificati end-to-end i
+percorsi degradati NER/render: per questo il ticket resta PARTIAL.
 
 ## Problema
 

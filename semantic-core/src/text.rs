@@ -149,6 +149,35 @@ pub fn word_count(text: &str) -> usize {
     text.split_whitespace().count()
 }
 
+/// True when `needle` occurs in `haystack` as a whole word or phrase.
+///
+/// The character immediately before and after the match must not be
+/// alphanumeric, so `"non"` does not match inside `"nonetheless"`. Empty
+/// needles never match. The scan is UTF-8 safe and does not allocate.
+pub fn contains_word_phrase(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let mut from = 0;
+    while let Some(index) = haystack[from..].find(needle) {
+        let start = from + index;
+        let end = start + needle.len();
+        let before_ok = haystack[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|ch| !ch.is_alphanumeric());
+        let after_ok = haystack[end..]
+            .chars()
+            .next()
+            .is_none_or(|ch| !ch.is_alphanumeric());
+        if before_ok && after_ok {
+            return true;
+        }
+        from = start + needle.chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
 /// Half-open interval overlap: `[left_start, left_end)` intersects
 /// `[right_start, right_end)`. Touching edges do not overlap.
 pub fn ranges_overlap(
@@ -232,6 +261,25 @@ mod tests {
     #[test]
     fn lowercase_hex_matches_the_standard_encoding() {
         assert_eq!(lowercase_hex(&[0x00, 0x0f, 0xa5, 0xff]), "000fa5ff");
+    }
+
+    #[test]
+    fn word_phrase_matches_only_on_word_boundaries() {
+        assert!(contains_word_phrase("the non story", "non"));
+        assert!(contains_word_phrase("non.", "non"));
+        assert!(contains_word_phrase("è non", "non"));
+        assert!(!contains_word_phrase("nonetheless", "non"));
+        assert!(!contains_word_phrase("nonson", "non"));
+        assert!(!contains_word_phrase("anything", ""));
+        assert!(contains_word_phrase("città non è", "non"));
+        assert!(!contains_word_phrase("cittànon", "non"));
+    }
+
+    #[test]
+    fn word_phrase_finds_a_later_occurrence_after_a_substring_hit() {
+        // "non" first appears inside "nonetheless"; the scan must continue
+        // to the standalone occurrence instead of stopping at the first hit.
+        assert!(contains_word_phrase("nonetheless non", "non"));
     }
 
     #[test]

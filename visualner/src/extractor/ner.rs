@@ -6,8 +6,7 @@
 
 use super::values::Candidate;
 use gliner25_rs::{BoundaryConfig, BoundaryEngine, BoundaryParams, ExecutionMode, SchemaTask};
-use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender, SyncSender};
 use std::sync::OnceLock;
@@ -347,7 +346,13 @@ pub fn ner_cache_identity() -> String {
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    format!("{name}:{}", directory_fingerprint(&path))
+                    format!(
+                        "{name}:{}",
+                        semantic_core::content_fingerprint::directory_fingerprint(
+                            &path,
+                            b"visualner-gliner-model"
+                        )
+                    )
                 })
                 .collect();
             variants.sort();
@@ -362,54 +367,6 @@ pub fn ner_cache_identity() -> String {
             )
         })
         .clone()
-}
-
-/// SHA-256 over the relative names and bytes of every file under `root`. The
-/// path itself is not hashed, so two deployments with the same model content
-/// share the identity. A read error is hashed as such instead of being ignored.
-fn directory_fingerprint(root: &Path) -> String {
-    fn collect(root: &Path, dir: &Path, files: &mut Vec<(String, PathBuf)>) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(metadata) = entry.metadata() else {
-                continue;
-            };
-            if metadata.is_dir() {
-                collect(root, &path, files);
-            } else if metadata.is_file() {
-                let relative = path
-                    .strip_prefix(root)
-                    .unwrap_or(&path)
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                files.push((relative, path));
-            }
-        }
-    }
-
-    let mut files = Vec::new();
-    collect(root, root, &mut files);
-    files.sort_by(|left, right| left.0.cmp(&right.0));
-    let mut hasher = Sha256::new();
-    hasher.update(b"visualner-gliner-model");
-    for (name, path) in files {
-        hasher.update(name.as_bytes());
-        hasher.update([0u8]);
-        match std::fs::read(&path) {
-            Ok(bytes) => {
-                hasher.update((bytes.len() as u64).to_le_bytes());
-                hasher.update(&bytes);
-            }
-            Err(error) => {
-                hasher.update(b"error");
-                hasher.update(error.to_string().as_bytes());
-            }
-        }
-    }
-    semantic_core::text::lowercase_hex(&hasher.finalize())
 }
 
 /// Resolves the bundled ONNX Runtime for GLiNER and exports it for the
@@ -630,11 +587,17 @@ mod tests {
         ));
         std::fs::create_dir_all(root.join("fp32_25")).expect("model dir");
         std::fs::write(root.join("fp32_25/boundary_manifest.json"), b"one").expect("manifest");
-        let first = directory_fingerprint(&root);
+        let fingerprint = |root: &std::path::Path| {
+            semantic_core::content_fingerprint::directory_fingerprint(
+                root,
+                b"visualner-gliner-model",
+            )
+        };
+        let first = fingerprint(&root);
         std::fs::write(root.join("fp32_25/boundary_manifest.json"), b"two").expect("manifest");
-        let second = directory_fingerprint(&root);
+        let second = fingerprint(&root);
         assert_ne!(first, second);
-        assert_eq!(second, directory_fingerprint(&root));
+        assert_eq!(second, fingerprint(&root));
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 

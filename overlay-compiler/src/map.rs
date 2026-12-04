@@ -293,37 +293,11 @@ pub fn trim_map_windows_before_budget(request: ResolveMapOverlapsRequest) -> Vec
         (request.fps_num, request.fps_den)
     };
     let input = request.items;
-    let mut edits: Vec<_> = input
-        .iter()
-        .enumerate()
-        .map(|(index, item)| {
-            let window = item_window(item);
-            TimingEdit {
-                index,
-                id: item.id.clone(),
-                keep: true,
-                start_us: window.start_us,
-                duration_us: window.duration_us,
-                start_ms: item.start_ms,
-                end_ms: item.end_ms,
-            }
-        })
-        .collect();
-    let mut map_indices: Vec<usize> = input
-        .iter()
-        .enumerate()
-        .filter_map(|(index, item)| (item.has_map && !is_background(item)).then_some(index))
-        .collect();
+    let mut edits = initial_timing_edits(&input);
+    let map_indices = ordered_map_indices(&input);
     if map_indices.is_empty() {
         return edits;
     }
-    map_indices.sort_by(|left, right| {
-        let left_start = item_window(&input[*left]).start_us;
-        let right_start = item_window(&input[*right]).start_us;
-        left_start
-            .cmp(&right_start)
-            .then_with(|| input[*left].id.cmp(&input[*right].id))
-    });
     let mut maps: Vec<Window> = map_indices
         .iter()
         .map(|index| item_window(&input[*index]))
@@ -340,6 +314,48 @@ pub fn trim_map_windows_before_budget(request: ResolveMapOverlapsRequest) -> Vec
         set_window(&mut edits[*item_index], maps[map_position]);
     }
     edits
+}
+
+/// The shared starting point of both map entry points: one edit per item,
+/// carrying the untouched spoken window. Keeping this in one place means a
+/// new `TimingEdit` field cannot be added to the preview but forgotten in the
+/// final resolver (or vice versa).
+fn initial_timing_edits(input: &[TimingItem]) -> Vec<TimingEdit> {
+    input
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let window = item_window(item);
+            TimingEdit {
+                index,
+                id: item.id.clone(),
+                keep: true,
+                start_us: window.start_us,
+                duration_us: window.duration_us,
+                start_ms: item.start_ms,
+                end_ms: item.end_ms,
+            }
+        })
+        .collect()
+}
+
+/// The ONE ordering of map items: start time, then id. Both the pre-budget
+/// preview and the final resolver must trim maps in this exact order, or the
+/// budget sees different windows from the ones the plan seals.
+fn ordered_map_indices(input: &[TimingItem]) -> Vec<usize> {
+    let mut indices: Vec<usize> = input
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| (item.has_map && !is_background(item)).then_some(index))
+        .collect();
+    indices.sort_by(|left, right| {
+        let left_start = item_window(&input[*left]).start_us;
+        let right_start = item_window(&input[*right]).start_us;
+        left_start
+            .cmp(&right_start)
+            .then_with(|| input[*left].id.cmp(&input[*right].id))
+    });
+    indices
 }
 
 #[derive(Debug, Clone, Copy)]

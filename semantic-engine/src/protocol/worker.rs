@@ -154,6 +154,17 @@ impl Worker {
                             "store_micros": stats.store_micros,
                         })
                     }),
+                    "scene_cache": self.scene_cache.as_ref().map(|scene| {
+                        let stats = scene.stats();
+                        json!({
+                            "max_bytes": stats.max_bytes,
+                            "writes": stats.writes,
+                            "read_errors": stats.read_errors,
+                            "write_errors": stats.write_errors,
+                            "invalid_entries": stats.invalid_entries,
+                            "prunes": stats.prunes,
+                        })
+                    }),
                     "disk_unavailable_reason": &self.disk_open_error,
                     "scene_unavailable_reason": &self.scene_open_error,
                     "scene_cache_open_errors": crate::cache::scene::open_errors(),

@@ -4,7 +4,7 @@ Canonical status for the 2026-11-15 architecture audit and its roadmap.
 Detailed acceptance evidence lives in each ticket. This file is the only status
 matrix; `ACCEPTANCE_TODO.md` remains the historical gate evidence.
 
-Last verified: 2026-11-24 (working tree). **47 DONE/CLOSED, 0 PARTIAL, 0 OPEN,
+Last verified: 2026-12-03 (working tree; analysis remediation). **47 DONE/CLOSED, 0 PARTIAL, 0 OPEN,
 3 BLOCKED (08, 10, 26).** TICKET-49 is DONE (bound/Rust): the extraction gate,
 one card per identity, cross-scene coverage, `entity_concordance` and the
 ORG/GPE policy are in the tree; only the real Augias run remains external.
@@ -171,12 +171,13 @@ Status vocabulary:
   suffisso infinitivo certificato è un predicato
   (`surface_is_infinitive_of_lemma`); `huizen`/`huis` resta un concetto. Test
   `dutch_infinitive_mislabelled_as_noun_is_a_predicate`.
-- **Parallelismo scene: decisione esplicita di non avviarlo.** Misura 2026-11-24
-  sul worker di release (20 long script, modelli attivi): 40,34–51,95 s di
-  parete, **90–97% di un core**, RSS ~1,46 GiB, replay identico. Il
-  registry condiviso rende il `par_iter` un cambio di semantica delle identità;
-  i criteri 1-vs-N byte-identico e CPU>1 core restano non soddisfatti per
-  decisione, con la baseline registrata nel ROADMAP §2.
+- **Parallelismo scene: phase 1 parallela, phase 2 seriale.** Dal commit
+  `accb6d3` (2026-11-26) `analyze_scenes` esegue la fase 1 pura (estrazione
+  scene-local) in chunk `par_iter` limitati da `BRAINRUST_SCENE_WINDOW`, mentre
+  identità, coreference e prodotti cross-scene restano nella finalizzazione in
+  ordine di sorgente. La vecchia decisione 2026-11-24 di non avviarlo è
+  superata da questo split; i criteri 1-vs-N byte-identico e CPU>1 core vanno
+  rimisurati sul worker di release prima di dichiarare uno speedup.
 - **Superficie identità: grounded, forma dizionario dal registro.** La modifica
   che rende `canonical_surface` la prima menzione grounded è ora nel commit
   `116c8d4` (una sessione concorrente l'ha committata mentre questa analisi era
@@ -862,3 +863,38 @@ These do not reopen the tickets; they are owner gates outside this checkout:
 
 No extra platform or persistence layer was introduced. PipelineGen remains the
 owner of canonical state and business policy.
+
+## Verification — 2026-12-03 (analysis remediation)
+
+The remediation was verified on this checkout after the edits. The targeted
+checks are:
+
+| Check | Command | Result |
+| --- | --- | --- |
+| semantic-core unit | `cargo test -p semantic-core --lib --locked` | 293 passed |
+| overlay-compiler unit | `cargo test -p overlay-compiler --lib --locked` | 283 passed |
+| overlay-compiler integration | `cargo test -p overlay-compiler --tests --locked` | 34 passed |
+| semantic-engine unit | `cargo test -p semantic-engine --lib --locked` | 225 passed, 5 ignored |
+| script-qa | `cargo test -p script-qa --locked` | 28 passed |
+| visualner unit | `cargo test -p visualner --lib --locked` | 159 passed; 1 pre-existing failure |
+| format | `cargo fmt --all -- --check` | clean |
+| lint | `cargo clippy ... --lib -- -D warnings` | clean |
+| diff whitespace | `git diff --check` | clean |
+
+The only visualner failure,
+`extractor::tests::tokenizer_pos::articulated_prepositions_do_not_glue_onto_visual_keywords`,
+was reproduced without these edits on the detached `776ce57` worktree. The
+`event_taxonomy_44` integration failures were likewise reproduced identically
+on `776ce57`; the integration run stopped there rather than hiding a red suite.
+No commit or push was made.
+
+The following criteria remain external or undecided, so they are not reachable
+from this repository alone:
+
+- **BR-RES-05** needs the RenderingGen editor contract before the Rust planner
+  can stop writing presentation font/colour/style.
+- **BR-RES-06** keeps the remaining `manifest.rs` `String` fields open until the
+  predicate/status/recipe domains are decided.
+- **BR-RES-07** still needs an end-to-end degraded NER/render census.
+- **BR-RES-08** still needs a per-stage `request_id`/tracing contract; the
+  SceneCache counters and `health.scene_cache` close only its local observability.

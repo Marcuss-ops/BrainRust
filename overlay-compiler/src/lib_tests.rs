@@ -241,6 +241,35 @@ fn trims_an_earlier_map_to_the_next_maps_frame_boundary() {
 }
 
 #[test]
+fn pre_budget_and_final_map_windows_agree_on_the_same_input() {
+    // The preview deliberately ignores presentation and scene windows; with
+    // both disabled it must trim the maps exactly like the final resolver.
+    let items = vec![
+        item("map-a", 0, 2_000_000, true),
+        item("map-b", 1_500_000, 1_000_000, true),
+        item("image", 1_600_000, 500_000, false),
+    ];
+    let build = |items: Vec<TimingItem>| ResolveMapOverlapsRequest {
+        fps_num: 24,
+        fps_den: 1,
+        scene_windows: BTreeMap::new(),
+        items,
+        map_presentation: None,
+    };
+    let preview = trim_map_windows_before_budget(build(items.clone()));
+    let final_edits = resolve_map_overlaps(build(items.clone()));
+    for (index, item) in items.iter().enumerate() {
+        if !item.has_map {
+            continue;
+        }
+        assert_eq!(preview[index].start_us, final_edits[index].start_us);
+        assert_eq!(preview[index].duration_us, final_edits[index].duration_us);
+        assert_eq!(preview[index].start_ms, final_edits[index].start_ms);
+        assert_eq!(preview[index].end_ms, final_edits[index].end_ms);
+    }
+}
+
+#[test]
 fn shifts_unanchored_items_after_a_colliding_map() {
     let edits = resolve_map_overlaps(request(vec![
         item("map", 1_000_000, 1_000_000, true),

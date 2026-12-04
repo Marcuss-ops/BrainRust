@@ -25,7 +25,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use semantic_core::text::lowercase_hex;
@@ -83,11 +83,32 @@ struct Payload {
     tokens: Vec<visualner::AnalyzedToken>,
 }
 
+/// Effective state of a configured scene cache. The manifest/disk cache has
+/// the same counters; without them a broken scene store is indistinguishable
+/// from a deliberately disabled one (BR-AUDIT-30's defect, repeated here).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SceneCacheStats {
+    pub max_bytes: u64,
+    pub writes: u64,
+    pub read_errors: u64,
+    pub write_errors: u64,
+    pub invalid_entries: u64,
+    pub prunes: u64,
+}
+
 /// Content-addressed scene store rooted at `<SEMANTIC_CACHE_DIR>/scenes`.
 pub struct SceneCache {
     root: PathBuf,
     max_bytes: u64,
     writes: AtomicU64,
+    read_errors: AtomicU64,
+    write_errors: AtomicU64,
+    invalid_entries: AtomicU64,
+    prunes: AtomicU64,
+    /// Single-flight guard: with `par_iter`, several workers can cross a
+    /// `PRUNE_EVERY_WRITES` boundary while an earlier scan is still running.
+    /// Only one scan at a time is allowed; the next boundary retries.
+    pruning: AtomicBool,
 }
 
 impl SceneCache {
@@ -137,9 +158,28 @@ impl SceneCache {
             root,
             max_bytes,
             writes: AtomicU64::new(0),
+            read_errors: AtomicU64::new(0),
+            write_errors: AtomicU64::new(0),
+            invalid_entries: AtomicU64::new(0),
+            prunes: AtomicU64::new(0),
+            pruning: AtomicBool::new(false),
         };
         cache.prune();
         Ok(cache)
+    }
+
+    /// Counters for the health response. A cache miss caused by a missing
+    /// entry is normal and is not counted; an unreadable file, a corrupt
+    /// payload or a failed write is.
+    pub fn stats(&self) -> SceneCacheStats {
+        SceneCacheStats {
+            max_bytes: self.max_bytes,
+            writes: self.writes.load(Ordering::Relaxed),
+            read_errors: self.read_errors.load(Ordering::Relaxed),
+            write_errors: self.write_errors.load(Ordering::Relaxed),
+            invalid_entries: self.invalid_entries.load(Ordering::Relaxed),
+            prunes: self.prunes.load(Ordering::Relaxed),
+        }
     }
 
     /// Digest of the script-wide name context. Computed once per script and
@@ -204,10 +244,20 @@ impl SceneCache {
     /// Returns the stored draft when every check holds, otherwise `None`.
     pub fn load(&self, key: &str, language: &str) -> Option<LocalSceneDraft> {
         let path = self.path(key);
-        let bytes = fs::read(&path).ok()?;
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                // A missing entry is a normal cache miss, not an incident.
+                if error.kind() != io::ErrorKind::NotFound {
+                    self.read_errors.fetch_add(1, Ordering::Relaxed);
+                }
+                return None;
+            }
+        };
         let payload: Payload = match serde_json::from_slice(&bytes) {
             Ok(payload) => payload,
             Err(_) => {
+                self.invalid_entries.fetch_add(1, Ordering::Relaxed);
                 let _ = fs::remove_file(&path);
                 return None;
             }
@@ -216,6 +266,7 @@ impl SceneCache {
             || payload.key != key
             || payload.language != language
         {
+            self.invalid_entries.fetch_add(1, Ordering::Relaxed);
             return None;
         }
         let mut draft = payload.draft;
@@ -235,14 +286,18 @@ impl SceneCache {
             tokens: &draft.analysis.tokens,
         };
         let Ok(encoded) = serde_json::to_vec(&payload) else {
+            self.write_errors.fetch_add(1, Ordering::Relaxed);
             return;
         };
         let path = self.path(key);
-        if self.write_atomic(&path, &encoded) {
-            let writes = self.writes.fetch_add(1, Ordering::Relaxed) + 1;
-            if writes.is_multiple_of(PRUNE_EVERY_WRITES) {
-                self.prune();
-            }
+        if !self.write_atomic(&path, &encoded) {
+            self.write_errors.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        let writes = self.writes.fetch_add(1, Ordering::Relaxed) + 1;
+        if writes.is_multiple_of(PRUNE_EVERY_WRITES) && !self.pruning.swap(true, Ordering::AcqRel) {
+            self.prune();
+            self.pruning.store(false, Ordering::Release);
         }
     }
 
@@ -277,6 +332,7 @@ impl SceneCache {
     /// Removes stale part files and the oldest entries until the byte budget
     /// holds. A failed scan keeps the evidence already on disk.
     fn prune(&self) {
+        self.prunes.fetch_add(1, Ordering::Relaxed);
         let Ok(entries) = fs::read_dir(&self.root) else {
             return;
         };
@@ -487,6 +543,54 @@ mod tests {
         assert!(cache
             .load(&scene_key("beta", "it", &analyzers), "it")
             .is_none());
+        fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn corrupt_and_mismatched_entries_are_counted_as_invalid() {
+        let root = temp_dir("scene-cache-invalid");
+        let cache = SceneCache::open(root.clone(), 1 << 20).expect("cache");
+        let analyzers = crate::analyzer_versions();
+        let key = scene_key("alpha", "it", &analyzers);
+
+        fs::write(cache.path(&key), b"{").expect("corrupt entry");
+        assert!(cache.load(&key, "it").is_none());
+        assert_eq!(cache.stats().invalid_entries, 1);
+
+        cache.store(&key, "it", &draft("s1"));
+        assert!(cache.load(&key, "en").is_none());
+        assert_eq!(cache.stats().invalid_entries, 2);
+        fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn read_and_write_failures_are_counted_instead_of_silent() {
+        let root = temp_dir("scene-cache-errors");
+        let cache = SceneCache::open(root.clone(), 1 << 20).expect("cache");
+        let analyzers = crate::analyzer_versions();
+        let key = scene_key("alpha", "it", &analyzers);
+
+        // Replace the cache directory with a regular file: every subsequent
+        // read and write fails with ENOTDIR.
+        fs::remove_dir_all(&root).expect("remove cache dir");
+        fs::write(&root, b"not a directory").expect("blocker");
+
+        assert!(cache.load(&key, "it").is_none());
+        assert_eq!(cache.stats().read_errors, 1);
+        cache.store(&key, "it", &draft("s1"));
+        assert_eq!(cache.stats().write_errors, 1);
+
+        fs::remove_file(&root).expect("cleanup file");
+    }
+
+    #[test]
+    fn opening_and_pruning_report_their_counters() {
+        let root = temp_dir("scene-cache-stats");
+        let cache = SceneCache::open(root.clone(), 1 << 20).expect("cache");
+        let stats = cache.stats();
+        assert_eq!(stats.max_bytes, 1 << 20);
+        assert_eq!(stats.writes, 0);
+        assert!(stats.prunes >= 1, "open performs one prune");
         fs::remove_dir_all(root).expect("cleanup");
     }
 }

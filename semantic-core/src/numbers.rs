@@ -2,7 +2,7 @@
 //!
 //! Before this module, three code paths read numbers independently:
 //! `visualner::analysis` (`numeric_facts`, `chart_points`) and
-//! `pipelinegen_muscles::phrase_impact` (`extract_chart_values`). This module
+//! `semantic_core::phrase_impact` (`extract_chart_values`). This module
 //! is the single source of truth for turning a numeric *surface* into a typed
 //! value. Every collector keeps its own span detection (which is
 //! tokenizer-specific), but the parse and the typed projection live here so a

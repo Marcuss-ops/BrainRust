@@ -7,7 +7,7 @@
 
 ## Verifica 2026-12-03
 
-`HOTSPOTS.md` è stato rigenerato sul commit `78be68d` con le tre finestre
+`HOTSPOTS.md` è stato rigenerato sul commit `776ce57` con le tre finestre
 (intero storico, 150 commit, 90 giorni). La tabella decisioni copre ogni file
 mostrato nelle tre top 20 e ogni decisione `refactor` punta a un solo ticket
 esistente. Ripetibilità verificata con due esecuzioni identiche dello script.

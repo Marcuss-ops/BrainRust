@@ -10,6 +10,8 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
+use crate::text::contains_word_phrase;
+
 pub const CHART_CUES_SCHEMA: &str = "chart_cues.v1";
 
 #[derive(Debug, Deserialize)]
@@ -264,30 +266,6 @@ fn year_range_continues(prefix: &str, year: u32) -> bool {
                 .get(cue.len()..)
                 .is_none_or(|rest| rest.chars().next().is_none_or(|ch| !ch.is_alphanumeric()))
     })
-}
-
-fn contains_word_phrase(haystack: &str, needle: &str) -> bool {
-    if needle.is_empty() {
-        return false;
-    }
-    let mut from = 0;
-    while let Some(index) = haystack[from..].find(needle) {
-        let start = from + index;
-        let end = start + needle.len();
-        let before_ok = haystack[..start]
-            .chars()
-            .next_back()
-            .is_none_or(|ch| !ch.is_alphanumeric());
-        let after_ok = haystack[end..]
-            .chars()
-            .next()
-            .is_none_or(|ch| !ch.is_alphanumeric());
-        if before_ok && after_ok {
-            return true;
-        }
-        from = start + needle.chars().next().map_or(1, char::len_utf8);
-    }
-    false
 }
 
 fn attached_year_suffix(text: &str, end: usize) -> bool {
