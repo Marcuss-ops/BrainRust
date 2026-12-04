@@ -117,6 +117,69 @@ struct ChainSpec {
 
 const STEM_FANOUT: usize = 4;
 
+/// Upper bound of inputs the single-pass lane accepts. Above this the stem
+/// fan-out keeps the process count and FD pressure bounded.
+const SINGLE_PASS_MAX_CHAINS: usize = 128;
+
+/// A plan is linear when no two resolved chains overlap on the timeline.
+///
+/// Linear plans have nothing to mix: each event is placed once with `adelay`,
+/// so the stem fan-out only adds a raw-PCM round trip (K writers streaming
+/// ~4 bytes x 48 kHz x 2 ch per stem into FIFOs that a fourth process decodes
+/// again). On 2026-12-03 that round trip cost 277 s of `mix_ms` plus 277 s of
+/// `aac_encode_ms` for a 47-minute single-voiceover timeline. One ffmpeg pass
+/// over the same inputs performs the identical placement in one decode+encode.
+///
+/// Overlapping chains keep the fan-out: that is the shape the stems were built
+/// for (parallel decode of simultaneous layers).
+fn linear_plan(chains: &[ChainSpec]) -> bool {
+    if chains.is_empty() || chains.len() > SINGLE_PASS_MAX_CHAINS {
+        return false;
+    }
+    let mut intervals: Vec<(i64, i64)> = chains
+        .iter()
+        .map(|chain| {
+            let duration_ms = ((chain.source_end_us - chain.source_in_us).max(0) + 999) / 1000;
+            (chain.delay_ms, chain.delay_ms + duration_ms)
+        })
+        .collect();
+    intervals.sort_unstable();
+    intervals.windows(2).all(|pair| pair[0].1 <= pair[1].0)
+}
+
+/// One-pass graph for a linear plan: the same per-event chains the stems use,
+/// a single silence bed, one sum pinned to the master duration and the single
+/// total-mix limiter. Level-identical to the fan-out (amix normalize=0 is plain
+/// summation) without the FIFO hop.
+fn single_pass_filter_script(chains: &[ChainSpec], master_secs: f64) -> String {
+    let mut parts: Vec<String> = chains
+        .iter()
+        .enumerate()
+        .map(|(index, chain)| {
+            event_filter(
+                index,
+                chain.source_in_us,
+                chain.source_end_us,
+                chain.delay_ms,
+                &chain.gain,
+                chain.eval_mode,
+                &chain.normalize,
+            )
+        })
+        .collect();
+    parts.push(silence_bed_filter(master_secs));
+    let labels: String = (0..chains.len())
+        .map(|index| format!("[a{index}]"))
+        .chain(std::iter::once("[asilence]".to_string()))
+        .collect();
+    parts.push(format!(
+        "{labels}amix=inputs={}:duration=longest:normalize=0[mixed];\
+         [mixed]apad=whole_dur={master_secs},atrim=duration={master_secs},alimiter=limit=0.95,aformat=sample_fmts=s16[aout]",
+        chains.len() + 1
+    ));
+    parts.join(";")
+}
+
 fn stem_count(chain_count: usize) -> usize {
     let configured = std::env::var("PIPELINE_MUSCLES_AUDIO_STEMS")
         .ok()

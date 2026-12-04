@@ -9,7 +9,6 @@ impl<'a> RenderContext<'a> {
         let loudness_ms = sources.loudness_ms();
         let chains = self.chains(&mut sources)?;
         let part = self.prepare_output()?;
-        let (jobs, stem_inputs) = self.stem_jobs(chains, &part, &mut scratch);
         // Everything before this instant is source preparation. The loudness
         // measurement is reported separately, so prepare_ms never counts it
         // twice and the two together close the pre-mix block.
@@ -17,6 +16,12 @@ impl<'a> RenderContext<'a> {
             prepare_ms: (prepare_started.elapsed().as_millis() as i64 - loudness_ms).max(0),
             loudness_ms,
         };
+        // A linear plan has nothing to mix: skip the stem FIFOs entirely and
+        // render the identical graph in one ffmpeg process.
+        if linear_plan(&chains) {
+            return self.render_single_pass(&chains, &part, prepare);
+        }
+        let (jobs, stem_inputs) = self.stem_jobs(chains, &part, &mut scratch);
         // mix_ms measures the producer wall, which overlaps the encode by
         // construction; total_ms (measured by the caller) remains the wall.
         let mix_started = std::time::Instant::now();
@@ -50,6 +55,96 @@ impl<'a> RenderContext<'a> {
             return Err(RenderError::new(None, error));
         }
         self.publish(&part, timing, prepare)
+    }
+
+    /// Render a linear plan in one ffmpeg pass: every input opens directly, the
+    /// per-event chains are placed with `adelay`, and the master is encoded
+    /// exactly once. No FIFOs, no per-stem silence beds, no raw-PCM decode of
+    /// the mix. There is no separate mix phase to report, so the whole pass wall
+    /// is `aac_encode_ms` and `mix_ms` stays 0: the consumer sums both into its
+    /// stage total, and reporting the pass twice would double-count it.
+    fn render_single_pass(
+        &self,
+        chains: &[ChainSpec],
+        part: &str,
+        prepare: PrepareTiming,
+    ) -> Result<Response, RenderError> {
+        let filter = single_pass_filter_script(chains, self.master_secs);
+        let filter_script = format!("{part}.single.filter.txt");
+        fs::write(&filter_script, &filter).map_err(|error| {
+            RenderError::new(None, format!("write audio filter script: {error}"))
+        })?;
+        let started = std::time::Instant::now();
+        let canonical_rate = crate::config::CANONICAL_SAMPLE_RATE.to_string();
+        let mut command = FFmpegRunner::from_ffmpeg_path(self.ffmpeg).ffmpeg();
+        command.args(["-hide_banner", "-loglevel", "error", "-y"]);
+        for chain in chains {
+            command.args(["-i", chain.path.as_str()]);
+        }
+        command.args([
+            "-filter_complex_script",
+            filter_script.as_str(),
+            "-map",
+            "[aout]",
+            "-c:a",
+            "aac",
+            "-profile:a",
+            "aac_low",
+            "-ar",
+            canonical_rate.as_str(),
+            "-ac",
+            "2",
+            "-b:a",
+            &self.plan.canonical_audio_profile.bitrate,
+            "-t",
+            &self.master_secs.to_string(),
+            part,
+        ]);
+        let mut command = command.into_command();
+        command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped());
+        let deadline = std::time::Instant::now()
+            + std::time::Duration::from_secs(self.master_secs.max(0.0) as u64 / 10 + 180);
+        let outcome = command.spawn().map_err(|error| {
+            let _ = fs::remove_file(&filter_script);
+            RenderError::new(
+                None,
+                format!("render_audio_plan single pass failed to start: {error}"),
+            )
+        });
+        let output = match outcome {
+            Ok(child) => wait_child_with_deadline(child, deadline, "render_audio_plan single pass"),
+            Err(error) => {
+                let _ = fs::remove_file(part);
+                return Err(error);
+            }
+        };
+        let _ = fs::remove_file(&filter_script);
+        let pass_ms = started.elapsed().as_millis() as i64;
+        let encode = match output {
+            Ok(output) if output.status.success() => Ok(()),
+            Ok(output) => Err(format!(
+                "render_audio_plan single pass failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )),
+            Err(error) => Err(error.to_string()),
+        };
+        if let Err(error) = encode {
+            let _ = fs::remove_file(part);
+            return Err(RenderError::new(None, error));
+        }
+        self.publish(
+            part,
+            EncodeTiming {
+                encode: Ok(()),
+                writer: None,
+                aac_encode_ms: pass_ms,
+                mix_ms: 0,
+            },
+            prepare,
+        )
     }
 
     /// Resolve every compiled event and legacy layer into one chain spec.

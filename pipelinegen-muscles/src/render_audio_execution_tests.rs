@@ -1,9 +1,9 @@
 use super::{
     bgm_loudness_trim_db, duck_envelope, event_filter, fade_envelope, final_mix_script,
-    linear_gain, loudness_trim_filter, parse_volumedetect_mean, partition_stems,
-    silence_bed_filter, source_normalize, stem_count_from, stem_filter_script, track_gain_expr,
-    volume_eval_mode, Automation, ChainSpec, SourceProbe, BGM_SOURCE_LOUDNESS_TARGET_DB,
-    STEM_FANOUT,
+    linear_gain, linear_plan, loudness_trim_filter, parse_volumedetect_mean, partition_stems,
+    silence_bed_filter, single_pass_filter_script, source_normalize, stem_count_from,
+    stem_filter_script, track_gain_expr, volume_eval_mode, Automation, ChainSpec, SourceProbe,
+    BGM_SOURCE_LOUDNESS_TARGET_DB, STEM_FANOUT,
 };
 
 fn chain(path: &str) -> ChainSpec {
@@ -16,6 +16,58 @@ fn chain(path: &str) -> ChainSpec {
         eval_mode: "eval=once",
         normalize: String::new(),
     }
+}
+
+/// One continuous voiceover timeline: every event starts where the previous
+/// one ended, which is the 2026-12-03 shape that paid a 277 s mix + 277 s AAC
+/// round trip through the stem FIFOs for 47 minutes of speech.
+fn linear_chains(count: usize, event_ms: i64) -> Vec<ChainSpec> {
+    (0..count)
+        .map(|index| {
+            let mut c = chain("voice.mp3");
+            c.source_end_us = event_ms * 1000;
+            c.delay_ms = index as i64 * event_ms;
+            c
+        })
+        .collect()
+}
+
+#[test]
+fn linear_plan_accepts_contiguous_events() {
+    assert!(linear_plan(&linear_chains(47, 60_000)));
+}
+
+#[test]
+fn linear_plan_rejects_overlapping_events() {
+    let mut chains = linear_chains(3, 10_000);
+    chains[2].delay_ms = 15_000; // overlaps the second event [10s, 20s)
+    assert!(!linear_plan(&chains));
+}
+
+#[test]
+fn linear_plan_rejects_an_empty_plan() {
+    assert!(!linear_plan(&[]));
+}
+
+#[test]
+fn linear_plan_rejects_more_inputs_than_the_single_pass_bound() {
+    assert!(!linear_plan(&linear_chains(129, 1_000)));
+}
+
+#[test]
+fn single_pass_graph_sums_events_without_stems() {
+    let chains = linear_chains(2, 5_000);
+    let graph = single_pass_filter_script(&chains, 10.0);
+    assert!(graph.contains("amix=inputs=3"), "graph = {graph}");
+    assert!(
+        graph.contains("[1:a]atrim"),
+        "each input keeps its own event chain: {graph}"
+    );
+    assert!(graph.contains("[aout]"), "graph = {graph}");
+    assert!(
+        graph.contains("alimiter=limit=0.95"),
+        "one limiter on the total mix: {graph}"
+    );
 }
 
 #[test]
