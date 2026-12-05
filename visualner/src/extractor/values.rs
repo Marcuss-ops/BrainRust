@@ -131,7 +131,7 @@ fn contains(list: &[String], value: &str) -> bool {
 }
 
 fn has_organization_marker(text: &str, proper_noun: bool, language: &str) -> bool {
-    let key = language.split(['-', '_']).next().unwrap_or("");
+    let key = semantic_core::text::base_language(language);
     let Some(markers) = semantic_core::lexicon::lexicon()
         .gazetteer
         .organization_markers
@@ -200,7 +200,7 @@ fn media_outlet_type(text: &str, proper_noun: bool, language: &str) -> Option<St
 /// case-insensitive and boundary-checked, and a subdomain (`www.ansa.it`) is
 /// accepted because the outlet host is still the match.
 pub(super) fn media_outlet_domain_candidates(source_text: &str, language: &str) -> Vec<Candidate> {
-    let base = language.split(['-', '_']).next().unwrap_or(language);
+    let base = semantic_core::text::base_language(language);
     let Some(domains) = semantic_core::entity_type_terms::terms()
         .media_outlet_domains
         .get(base)

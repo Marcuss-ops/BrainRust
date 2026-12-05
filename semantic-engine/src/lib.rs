@@ -106,8 +106,8 @@ pub fn analyzer_versions() -> semantic_core::AnalyzerVersions {
 /// Cache identity and request fingerprint live with the cache that owns them;
 /// re-exported here because they are part of this crate's internal API.
 pub(crate) use cache::cache_identity;
-pub(crate) use cache::request_body;
 pub use cache::request_fingerprint;
+pub(crate) use cache::{fingerprint_body, request_body};
 
 /// Analyses one scene and records its identities in the shared registry.
 /// Extractor refusals become a `rejected` scene rather than failing the script.
@@ -399,7 +399,7 @@ pub(crate) fn analyze_script_with_window(
     );
 
     let analyzers = analyzer_versions();
-    let fingerprint = request_fingerprint(request, &analyzers);
+    let fingerprint = request_fingerprint(request, &analyzers)?;
     let editorial = build_editorial(request, &scenes)?;
 
     Ok(SemanticManifest {

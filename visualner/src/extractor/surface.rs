@@ -18,7 +18,7 @@ use super::tokenizer::{tokenize, Token};
 /// Dictionary surface for one identity mention. `kind` is the closed entity
 /// type; `language` is the BCP-47 tag of the scene.
 pub fn canonical_surface(surface: &str, language: &str, kind: &str) -> String {
-    let key = language.split(['-', '_']).next().unwrap_or("");
+    let key = semantic_core::text::base_language(language);
     // Place inflections are curated aliases with exact spans, so they resolve
     // even when the tagger proposes a wrong lemma ("Krakowie" -> "Kraek").
     // `canonical_query_place` applies the language's documented policy: Polish

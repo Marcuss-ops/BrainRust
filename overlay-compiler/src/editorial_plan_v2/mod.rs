@@ -44,6 +44,11 @@ pub(crate) fn is_chain_kind(kind: &str) -> bool {
     )
 }
 
+/// Canonical template id for the timeline date card. Admission, coalescing,
+/// the numeric-lane ranking and the map pass all compare this value; a rename
+/// moves it here once instead of in every caller.
+pub(crate) const TEMPLATE_TIMELINE_DATE_CARD: &str = "TIMELINE_DATE_CARD";
+
 /// Schema version of the full-plan request/response envelope.
 pub const EDITORIAL_PLAN_V2_SCHEMA_VERSION: &str = "editorial_plan.v2";
 /// The one wire operation name for both the legacy batch and the full call.

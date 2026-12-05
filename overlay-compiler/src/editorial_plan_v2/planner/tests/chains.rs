@@ -282,6 +282,209 @@ fn general_chain_fuses_nearby_phrases_with_sequential_segments() {
 }
 
 #[test]
+fn cumulative_mixed_chain_keeps_spoken_times_and_cross_group_identity() {
+    let mut image = chain_image("totti", 110_000_000, 3_000_000, "image_focus_reveal");
+    image.kind = "entity_image".to_string();
+    image.template_id = "image_popup".to_string();
+    image.entity_id = "person:francesco-totti".to_string();
+    image.group_id = "image-group".to_string();
+    image.subgroup_id = "photo".to_string();
+    let mut date = chain_phrase("date", "1992", 113_000_000, 3_000_000, "date_slide_in");
+    date.kind = "timeline_date".to_string();
+    date.template_id = "TIMELINE_DATE_CARD".to_string();
+    date.group_id = "date-group".to_string();
+    date.subgroup_id = "year".to_string();
+    let mut phrase = chain_phrase("phrase", "Un momento decisivo", 116_000_000, 3_000_000, "motion_a");
+    phrase.group_id = "phrase-group".to_string();
+    phrase.subgroup_id = "important".to_string();
+
+    let fused = super::coalesce_chained_overlays(
+        vec![image, date, phrase],
+        &chain_request(&[
+            ("chain_mode_cumulative", 1),
+            ("chain_gap_ms", 4_000),
+            ("chain_max_segments", 5),
+        ]),
+        &chain_ends(130_000_000),
+    );
+    assert_eq!(1, fused.len());
+    let chain = &fused[0];
+    assert_eq!("mixed_chain", chain.kind);
+    assert_eq!((110_000_000, 119_000_000), chain.window_us());
+    let params = chain.params.as_ref().expect("cumulative chain params");
+    assert_eq!("cumulative", params["chain_mode"].as_str().unwrap());
+    assert_eq!("previous_settled_png_blurred", params["chain_background"].as_str().unwrap());
+    assert_eq!(12, params["chain_background_blur_px"].as_i64().unwrap());
+    assert!(params["chain_cross_group"].as_bool().unwrap());
+    assert!(params["chain_preserve_timing"].as_bool().unwrap());
+    assert!(params["chain_preserve_motion"].as_bool().unwrap());
+    assert_eq!(0, params["chain_gap_us"].as_i64().unwrap());
+    let segments = params["chain_segments"].as_array().expect("segments");
+    assert_eq!(3, segments.len());
+    assert_eq!((110_000_000, 3_000_000), (
+        segments[0]["start_us"].as_i64().unwrap(),
+        segments[0]["duration_us"].as_i64().unwrap(),
+    ));
+    assert_eq!((113_000_000, 3_000_000), (
+        segments[1]["start_us"].as_i64().unwrap(),
+        segments[1]["duration_us"].as_i64().unwrap(),
+    ));
+    assert_eq!((116_000_000, 3_000_000), (
+        segments[2]["start_us"].as_i64().unwrap(),
+        segments[2]["duration_us"].as_i64().unwrap(),
+    ));
+    assert_eq!("image-group", segments[0]["group_id"].as_str().unwrap());
+    assert_eq!("date-group", segments[1]["group_id"].as_str().unwrap());
+    assert_eq!("phrase-group", segments[2]["group_id"].as_str().unwrap());
+}
+
+#[test]
+fn cumulative_chain_keeps_a_plain_photo_and_a_date_in_one_sequence() {
+    let image = chain_image("plain", 100_000_000, 3_000_000, "image_focus_reveal");
+    let mut date = chain_phrase("date", "1992", 104_000_000, 3_000_000, "date_slide_in");
+    date.kind = "timeline_date".to_string();
+    date.template_id = "TIMELINE_DATE_CARD".to_string();
+    let phrase = chain_phrase("phrase", "Un momento decisivo", 108_000_000, 3_000_000, "motion_a");
+    let items = vec![image, date, phrase];
+    let ends = chain_ends(120_000_000);
+
+    let fused = super::coalesce_chained_overlays(
+        items.clone(),
+        &chain_request(&[
+            ("chain_mode_cumulative", 1),
+            ("chain_gap_ms", 5_000),
+            ("chain_max_segments", 5),
+        ]),
+        &ends,
+    );
+    assert_eq!(1, fused.len());
+    assert_eq!("mixed_chain", fused[0].kind);
+    assert_eq!((100_000_000, 111_000_000), fused[0].window_us());
+    let segments = fused[0].params.as_ref().expect("params")["chain_segments"]
+        .as_array()
+        .expect("segments")
+        .clone();
+    assert_eq!(3, segments.len());
+    assert_eq!("image", segments[0]["kind"].as_str().unwrap());
+    assert_eq!("timeline_date", segments[1]["kind"].as_str().unwrap());
+    assert_eq!("text_phrase", segments[2]["kind"].as_str().unwrap());
+
+    let default = super::coalesce_chained_overlays(
+        items,
+        &chain_request(&[("chain_gap_ms", 5_000), ("chain_max_segments", 5)]),
+        &ends,
+    );
+    assert_eq!(3, default.len());
+    assert!(default.iter().all(|item| item.kind != "mixed_chain"));
+}
+
+#[test]
+fn cumulative_chain_stops_before_the_scene_end_and_leaves_the_tail_alive() {
+    let image = chain_image("a", 100_000_000, 4_000_000, "image_focus_reveal");
+    let mut date = chain_phrase("date", "1992", 106_000_000, 4_000_000, "date_slide_in");
+    date.kind = "timeline_date".to_string();
+    date.template_id = "TIMELINE_DATE_CARD".to_string();
+    let phrase = chain_phrase("tail", "Un momento", 112_000_000, 3_000_000, "motion_a");
+
+    let fused = super::coalesce_chained_overlays(
+        vec![image, date, phrase],
+        &chain_request(&[("chain_mode_cumulative", 1), ("chain_gap_ms", 5_000)]),
+        &chain_ends(110_000_000),
+    );
+    assert_eq!(2, fused.len());
+    let chain = fused
+        .iter()
+        .find(|item| item.kind == "mixed_chain")
+        .expect("fitted cumulative chain");
+    assert_eq!((100_000_000, 110_000_000), chain.window_us());
+    let tail = fused
+        .iter()
+        .find(|item| item.id == "tail")
+        .expect("tail after the scene end stays standalone");
+    assert_eq!((112_000_000, 115_000_000), tail.window_us());
+}
+
+#[test]
+fn cumulative_chain_still_requires_a_declared_motion() {
+    let items = vec![
+        chain_phrase("a", "alpha", 0, 2_000_000, "undeclared_motion"),
+        chain_phrase("b", "beta", 3_000_000, 2_000_000, "undeclared_motion"),
+    ];
+    let fused = super::coalesce_chained_overlays(
+        items,
+        &chain_request(&[("chain_mode_cumulative", 1), ("chain_gap_ms", 5_000)]),
+        &chain_ends(20_000_000),
+    );
+    assert_eq!(2, fused.len());
+    assert!(fused.iter().all(|item| item.kind == "text_phrase"));
+}
+
+#[test]
+fn cumulative_admits_a_declared_motion_without_shared_canvas() {
+    let motions = serde_json::json!([
+        {
+            "motion_id": "authored_only",
+            "target": "phrase",
+            "supports_chain": false,
+            "supports_shared_canvas": false
+        },
+        {
+            "motion_id": "motion_b",
+            "target": "phrase",
+            "supports_chain": true,
+            "supports_shared_canvas": true
+        }
+    ]);
+    let items = vec![
+        chain_phrase("a", "alpha", 0, 2_000_000, "authored_only"),
+        chain_phrase("b", "beta", 3_000_000, 2_000_000, "motion_b"),
+    ];
+    let cumulative = super::coalesce_chained_overlays(
+        items.clone(),
+        &chain_request_with_capabilities(
+            &[("chain_mode_cumulative", 1), ("chain_gap_ms", 5_000)],
+            motions,
+        ),
+        &chain_ends(20_000_000),
+    );
+    assert_eq!(1, cumulative.len());
+    assert_eq!("phrase_chain", cumulative[0].kind);
+
+    let default = super::coalesce_chained_overlays(
+        items,
+        &chain_request(&[("chain_gap_ms", 5_000)]),
+        &chain_ends(20_000_000),
+    );
+    assert_eq!(2, default.len());
+    assert!(default.iter().all(|item| item.kind == "text_phrase"));
+}
+
+#[test]
+fn cumulative_image_chain_does_not_replace_segment_motions_with_camera_pan() {
+    let items = vec![
+        chain_image("a", 0, 3_000_000, "image_focus_reveal"),
+        chain_image("b", 3_000_000, 3_000_000, "image_slide_left"),
+    ];
+    let fused = super::coalesce_chained_overlays(
+        items,
+        &chain_request(&[
+            ("chain_mode_cumulative", 1),
+            ("chain_gap_ms", 4_000),
+            ("chain_camera", 1),
+        ]),
+        &chain_ends(10_000_000),
+    );
+    assert_eq!(1, fused.len());
+    assert_eq!("image_chain", fused[0].kind);
+    let params = fused[0].params.as_ref().expect("chain params");
+    assert_eq!("cumulative", params["chain_mode"].as_str().unwrap());
+    assert_eq!("fly_under_fade", params["chain_camera"].as_str().unwrap());
+    let segments = params["chain_segments"].as_array().unwrap();
+    assert_eq!("image_focus_reveal", segments[0]["motion_id"].as_str().unwrap());
+    assert_eq!("image_slide_left", segments[1]["motion_id"].as_str().unwrap());
+}
+
+#[test]
 fn general_chain_handoff_can_be_removed() {
     let items = vec![
         chain_phrase("a", "alpha", 100_000, 500_000, "motion_a"),

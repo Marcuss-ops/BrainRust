@@ -4,11 +4,8 @@
 use super::*;
 use crate::editorial_plan_v2::generated_media_constants::LIGHT_LEAK_MAX_DURATION_US;
 use crate::editorial_plan_v2::EditorialBulletStyleV2;
-
-/// The light-leak entrance comes from the request's certified
-/// `image.lightleak` pool (the animation registry projection). The planner used
-/// to keep its own copy of the twelve ids, which is exactly the second list
-/// ANIMRAND-08 removes.
+/// The light-leak entrance comes from the request's certified pool; the
+/// planner keeps no second copy of the twelve ids (ANIMRAND-08).
 fn light_leak_motion(seed: &str, target_id: &str, pool: &[String]) -> String {
     let candidates: Vec<&str> = pool.iter().map(String::as_str).collect();
     seeded_preset(seed, target_id, target_id, "light_leak", &candidates).unwrap_or_default()
@@ -22,8 +19,7 @@ fn short_hash(value: &str) -> String {
         .collect()
 }
 
-/// Ports `ClipStartLightLeakItems`: one short leak at every real video clip
-/// start. Freeze tails are not clips and receive nothing.
+/// One short leak at every real video clip start; freeze tails get none.
 pub(super) fn append_light_leak_items(
     request: &EditorialPlanV2Request,
     mut items: Vec<PlanItemV2>,
@@ -52,12 +48,8 @@ pub(super) fn append_light_leak_items(
                 continue;
             };
             let mut duration = clip.duration_us.min(LIGHT_LEAK_MAX_DURATION_US);
-            // The leak straddles the cut: half of it plays over the outgoing
-            // clip and half over the incoming one, so the join is covered on
-            // both sides. Starting AT the cut left the outgoing frames naked
-            // and made the join read as a hard cut. The item stays inside the
-            // cut, so the timeline duration is unchanged and no spoken frame
-            // moves: lip-sync is untouched.
+            // Half the leak covers the outgoing clip and half the incoming
+            // one, without moving any spoken frame (lip-sync is untouched).
             let start_us = (clip.start_us - duration / 2).max(0);
             if seal_duration > 0 {
                 duration = duration.min(seal_duration.saturating_sub(start_us));

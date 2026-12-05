@@ -179,7 +179,7 @@ pub(crate) fn organization_name_runs(
     bytes: &[u8],
     language: &str,
 ) -> Vec<(usize, usize)> {
-    let key = language.split(['-', '_']).next().unwrap_or("");
+    let key = semantic_core::text::base_language(language);
     let Some(markers) = semantic_core::lexicon::lexicon()
         .gazetteer
         .organization_markers
@@ -321,7 +321,7 @@ fn is_attached_name_particle(text: &str, language: &str) -> bool {
     };
     let lexicon = &semantic_core::lexicon::lexicon().gazetteer.name_particles;
     let particle = prefix.to_lowercase();
-    let base_language = language.split(['-', '_']).next().unwrap_or(language);
+    let base_language = semantic_core::text::base_language(language);
     let listed = lexicon
         .get("global")
         .into_iter()
@@ -337,7 +337,7 @@ fn is_attached_name_particle(text: &str, language: &str) -> bool {
 /// ("Università", "Laboratoire", "Istituto"). Such a head names an
 /// institution even when its POS tag says common noun.
 pub(crate) fn opens_organization_name(text: &str, language: &str) -> bool {
-    let key = language.split(['-', '_']).next().unwrap_or("");
+    let key = semantic_core::text::base_language(language);
     let Some(markers) = semantic_core::lexicon::lexicon()
         .gazetteer
         .organization_markers
@@ -497,7 +497,7 @@ pub(crate) fn nested_institution_places(
 
 /// True when `text` is a surname particle declared for the language.
 pub(crate) fn is_name_particle(text: &str, language: &str) -> bool {
-    let key = language.split(['-', '_']).next().unwrap_or("");
+    let key = semantic_core::text::base_language(language);
     semantic_core::lexicon::lexicon()
         .gazetteer
         .name_particles

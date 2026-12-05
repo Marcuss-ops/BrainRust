@@ -189,7 +189,7 @@ fn apply_relative_time_jump(
             return;
         }
         item.text = format!("{}\n{delta}", item.text.trim());
-        item.template_id = "TIMELINE_DATE_CARD".to_string();
+        item.template_id = crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD.to_string();
         if item.motion_id.trim().is_empty() {
             if let Some(motion) = choose_from_pool(
                 selection,
@@ -213,7 +213,7 @@ fn apply_relative_time_jump(
         format!("{}-recipe-relative-time", scene.id),
         scene,
         "number",
-        "TIMELINE_DATE_CARD",
+        crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD,
         start_us,
         duration,
         format!("{resolved}\n{delta}"),

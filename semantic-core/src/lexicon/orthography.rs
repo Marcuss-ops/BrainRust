@@ -22,7 +22,7 @@ pub struct Abbreviations {
 impl Abbreviations {
     /// Every abbreviation that suppresses a sentence boundary in `language`.
     pub fn for_language(&self, language: &str) -> impl Iterator<Item = &str> {
-        let key = language.split(['-', '_']).next().unwrap_or("");
+        let key = crate::text::base_language(language);
         let localized = self.by_language.get(key).map(Vec::as_slice).unwrap_or(&[]);
         self.common
             .iter()

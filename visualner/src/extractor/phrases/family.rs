@@ -45,7 +45,7 @@ pub(crate) fn type_relation_introduced_people(
     source: &str,
     language: &str,
 ) {
-    let base = language.split(['-', '_']).next().unwrap_or(language);
+    let base = semantic_core::text::base_language(language);
     let Some(cues) = family_cue_heads().get(base) else {
         return;
     };

@@ -46,11 +46,7 @@ pub(crate) fn get_pack<'a, T>(packs: &'a HashMap<String, T>, language: &str) -> 
     if let Some(pack) = packs.get(&key) {
         return Some(pack);
     }
-    let base = key
-        .split(['-', '_'])
-        .next()
-        .filter(|part| !part.is_empty())
-        .unwrap_or(&key);
+    let base = crate::text::base_language(&key);
     packs.get(base)
 }
 

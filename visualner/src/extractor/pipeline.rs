@@ -229,7 +229,7 @@ fn build_candidate_pool(stage: &ExtractionStage<'_>) -> Result<CandidatePool, St
                 let linked_word = word_before(tokens, candidate.start)
                     .map(str::to_lowercase)
                     .unwrap_or_default();
-                let base_language = language.split(['-', '_']).next().unwrap_or(language);
+                let base_language = semantic_core::text::base_language(language);
                 let articulated_link = semantic_core::lexicon::lexicon()
                     .gazetteer
                     .name_particles
@@ -327,16 +327,7 @@ fn validate_and_score(
         .filter(|candidate| !is_heading_surface(&candidate.text))
         .filter(|candidate| keeps_as_visual_candidate(candidate, tokens, language))
         .filter_map(|c| validate_evidence(c, source_text, tokens, language))
-        .filter(|entity| {
-            if !model_active || !is_ner_entity_type(&entity.r#type) {
-                return true;
-            }
-            model_candidates.iter().any(|model| {
-                model.start == entity.start
-                    && model.end == entity.end
-                    && model.entity_type.as_deref() == Some(entity.r#type.as_str())
-            }) || (entity.r#type == "WORK" && work_spans.contains(&(entity.start, entity.end)))
-        })
+        .filter(|entity| model_keeps(entity, model_active, model_candidates, work_spans, language))
         .filter(|entity| structurally_specific_visual_concept(entity, tokens))
         .map(score_entity)
         .collect();
@@ -350,6 +341,28 @@ fn validate_and_score(
         .filter(|entity| !appositional_location_fusions.contains(&(entity.start, entity.end)))
         .collect();
     drop_name_fragments(scored, context, source_text)
+}
+
+/// Keeps a typed candidate when the model confirms it, or when the candidate
+/// is a curated place the model may miss: gazetteer knowledge is grounding,
+/// not a heuristic guess.
+fn model_keeps(
+    entity: &VisualEntity,
+    model_active: bool,
+    model_candidates: &[Candidate],
+    work_spans: &[(usize, usize)],
+    language: &str,
+) -> bool {
+    if !model_active || !is_ner_entity_type(&entity.r#type) {
+        return true;
+    }
+    model_candidates.iter().any(|model| {
+        model.start == entity.start
+            && model.end == entity.end
+            && model.entity_type.as_deref() == Some(entity.r#type.as_str())
+    }) || (entity.r#type == "WORK" && work_spans.contains(&(entity.start, entity.end)))
+        || (entity.r#type == "LOCATION"
+            && semantic_core::lexicon::lexicon().is_place(&entity.text, language))
 }
 
 /// Deterministic ranking, identity dedupe and the top-N selection (plus every

@@ -81,7 +81,7 @@ pub fn terms() -> &'static EntityTypeTermFile {
 /// contains it. Multi-word surfaces match the longest term first so
 /// "court case" wins over "case".
 pub fn classify(text: &str, language: &str) -> Option<&'static str> {
-    let base = language.split(['-', '_']).next().unwrap_or(language);
+    let base = crate::text::base_language(language);
     let languages = &terms().languages;
     let inventory = languages.get(base).or_else(|| languages.get("en"))?;
     let lower = text
@@ -124,7 +124,7 @@ pub fn classify(text: &str, language: &str) -> Option<&'static str> {
 /// by shape, and the curated table decides whether they are sources. Prose
 /// never matches because the whole label (dot included) must be in the table.
 pub fn is_media_outlet_domain(text: &str, language: &str) -> bool {
-    let base = language.split(['-', '_']).next().unwrap_or(language);
+    let base = crate::text::base_language(language);
     let Some(domains) = terms()
         .media_outlet_domains
         .get(base)
@@ -140,7 +140,7 @@ pub fn is_media_outlet_domain(text: &str, language: &str) -> bool {
 }
 
 pub fn is_media_outlet(text: &str, language: &str) -> bool {
-    let base = language.split(['-', '_']).next().unwrap_or(language);
+    let base = crate::text::base_language(language);
     let languages = &terms().languages;
     let Some(inventory) = languages.get(base).or_else(|| languages.get("en")) else {
         return false;

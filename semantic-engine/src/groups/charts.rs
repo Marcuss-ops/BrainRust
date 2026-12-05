@@ -592,7 +592,7 @@ fn bare_conjunction_cue(
     sentence_index: usize,
     language: &str,
 ) -> Option<usize> {
-    let cue = match language.split(['-', '_']).next().unwrap_or("") {
+    let cue = match semantic_core::text::base_language(language) {
         "pl" => "a",
         "ru" => "а",
         _ => return None,

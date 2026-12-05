@@ -59,13 +59,17 @@ fn hits(engine: &mut BoundaryEngine, source: &str, want: &str, offset: usize) ->
 #[test]
 #[ignore]
 fn probe_long_context() {
+    // The ignored probe must not carry one developer's home directory: it
+    // uses the same explicit override and HOME fallback as the model tests.
     let model_dir = std::env::var_os("GLINER25_MODEL_DIR")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::path::PathBuf::from(
-                "/home/pierone/.local/share/visualner/models/gliner2.5-multi-v1-onnx",
-            )
-        });
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| {
+                std::path::PathBuf::from(home)
+                    .join(".local/share/visualner/models/gliner2.5-multi-v1-onnx")
+            })
+        })
+        .expect("set GLINER25_MODEL_DIR or HOME for the manual probe");
     for name in ["libonnxruntime.so", "libonnxruntime.so.1.23.2"] {
         let candidate = model_dir.join(name);
         if candidate.is_file() {

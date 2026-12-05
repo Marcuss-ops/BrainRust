@@ -448,10 +448,7 @@ fn plural_agreement_after(
     pronoun_end: usize,
     sentence_end: usize,
 ) -> bool {
-    if !matches!(
-        language.split(['-', '_']).next().unwrap_or(language),
-        "de" | "nl"
-    ) {
+    if !matches!(semantic_core::text::base_language(language), "de" | "nl") {
         return false;
     }
     let predicate = source

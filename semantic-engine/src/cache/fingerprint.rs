@@ -9,7 +9,10 @@ use semantic_core::{AnalyzerVersions, ScriptRequest};
 
 /// Canonical bytes of every input that can change a manifest: language, scenes,
 /// editorial options, safety cap, reference date and analyzer versions.
-pub(crate) fn request_body(request: &ScriptRequest, analyzers: &AnalyzerVersions) -> Vec<u8> {
+pub(crate) fn request_body(
+    request: &ScriptRequest,
+    analyzers: &AnalyzerVersions,
+) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&(
         request.language.trim(),
         &request.scenes,
@@ -18,7 +21,13 @@ pub(crate) fn request_body(request: &ScriptRequest, analyzers: &AnalyzerVersions
         &request.reference_date,
         analyzers,
     ))
-    .unwrap_or_default()
+    .map_err(|err| format!("encode request body: {err}"))
+}
+
+/// FNV-1a over body bytes already produced once. The worker uses this on the
+/// hot path so the request is not serialized twice (fingerprint + disk key).
+pub(crate) fn fingerprint_body(body: &[u8]) -> String {
+    fnv1a_hex(body)
 }
 
 /// FNV-1a fingerprint over every input that can change a manifest.
@@ -26,8 +35,11 @@ pub(crate) fn request_body(request: &ScriptRequest, analyzers: &AnalyzerVersions
 /// This is the wire-visible `manifest.fingerprint` and stays a 64-bit FNV value
 /// for contract compatibility; the persistent cache uses a wider SHA-256 key
 /// over the same [`request_body`] bytes (see [`super::disk`]).
-pub fn request_fingerprint(request: &ScriptRequest, analyzers: &AnalyzerVersions) -> String {
-    fnv1a_hex(&request_body(request, analyzers))
+pub fn request_fingerprint(
+    request: &ScriptRequest,
+    analyzers: &AnalyzerVersions,
+) -> Result<String, String> {
+    Ok(fingerprint_body(&request_body(request, analyzers)?))
 }
 
 /// One FNV-1a 64 implementation for every manifest fingerprint.

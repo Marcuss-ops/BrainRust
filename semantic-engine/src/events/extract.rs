@@ -6,8 +6,9 @@ use semantic_core::{Candidate, EventEvidence, EventFrame, EventParticipant, Sent
 
 use super::lexicon::{lexicon, TriggerEntry};
 use super::proximity::{
-    active_perfect_context, established_event_agent, has_possessive_cue, nearest_candidate,
-    passive_context, preceding_sentence_person, status, temporal_slot, whole_surface_spans,
+    active_perfect_context, established_event_agent, has_possessive_cue,
+    nearest_candidate_with_adverb_subject, passive_context, preceding_sentence_person, status,
+    temporal_slot, whole_surface_spans,
 };
 use super::SceneEventInput;
 #[cfg(test)]
@@ -240,7 +241,7 @@ pub(crate) fn extract_bounded_with_tokens(
                     let mut pro_drop_resolved = false;
                     let mut discourse_agent_resolved = false;
                     for (role, position) in &trigger.roles {
-                        let candidate = nearest_candidate(
+                        let candidate = nearest_candidate_with_adverb_subject(
                             candidates,
                             tokens,
                             trigger_start,

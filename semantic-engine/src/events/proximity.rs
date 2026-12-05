@@ -197,6 +197,79 @@ fn syntactic_candidates<'a>(
         .collect()
 }
 
+/// A subject separated from its trigger only by adverbs or particles ("Maya
+/// Chen nicht überfiel") is still the subject. The dependency parser can
+/// attach the finite verb to the adverb and lose the subject edge; adverbs
+/// are transparent for subjecthood, so bind the unique preceding
+/// participant instead of dropping the frame's agent.
+pub(super) fn nearest_candidate_with_adverb_subject<'a>(
+    candidates: &'a [Candidate],
+    tokens: &[visualner::AnalyzedToken],
+    start: usize,
+    end: usize,
+    sentence: &SentenceSpan,
+    position: &str,
+    allow_work_subject: bool,
+) -> Option<&'a Candidate> {
+    let candidate = nearest_candidate(
+        candidates,
+        tokens,
+        start,
+        end,
+        sentence,
+        position,
+        allow_work_subject,
+    );
+    if candidate.is_some() || position != "subject" {
+        return candidate;
+    }
+    let trigger = tokens
+        .iter()
+        .find(|token| token.start == start && token.end == end)?;
+    adverb_separated_subject(
+        candidates,
+        tokens,
+        sentence,
+        start,
+        trigger,
+        allow_work_subject,
+    )
+}
+
+fn adverb_separated_subject<'a>(
+    candidates: &'a [Candidate],
+    tokens: &[visualner::AnalyzedToken],
+    sentence: &SentenceSpan,
+    start: usize,
+    trigger: &visualner::AnalyzedToken,
+    allow_work_subject: bool,
+) -> Option<&'a Candidate> {
+    let mut matches = candidates.iter().filter(|candidate| {
+        candidate.end_byte <= start
+            && candidate.start_byte >= sentence.start_byte
+            && candidate.end_byte <= sentence.end_byte
+            && eligible_participant(candidate, "subject", allow_work_subject)
+            && transparent_adverbs_before(tokens, candidate, start, trigger)
+    });
+    let first = matches.next()?;
+    // Two people before the trigger stay ambiguous.
+    matches.next().is_none().then_some(first)
+}
+
+fn transparent_adverbs_before(
+    tokens: &[visualner::AnalyzedToken],
+    candidate: &Candidate,
+    start: usize,
+    trigger: &visualner::AnalyzedToken,
+) -> bool {
+    !tokens.iter().any(|token| {
+        token.start >= candidate.end_byte
+            && token.end <= start
+            && token.sentence_id == trigger.sentence_id
+            && !matches!(token.upos.as_deref(), Some("ADV" | "PART"))
+    })
+}
+
 /// A single WORK after the trigger is the object when no syntactic object won.
 fn unique_work_object<'a>(
     candidates: &'a [Candidate],

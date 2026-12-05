@@ -13,7 +13,7 @@ pub(crate) fn ordered_sequence_groups(
     sentences: &[semantic_core::SentenceSpan],
     language: &str,
 ) -> Vec<SemanticGroup> {
-    let key = language.split(['-', '_']).next().unwrap_or("");
+    let key = semantic_core::text::base_language(language);
     let Some(markers) = lexicon::lexicon().ordered_steps.languages.get(key) else {
         return Vec::new();
     };

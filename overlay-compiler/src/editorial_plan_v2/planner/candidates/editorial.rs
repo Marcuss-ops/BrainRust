@@ -197,7 +197,7 @@ impl NumericLane {
 
     fn template_id(self) -> &'static str {
         match self {
-            Self::Date => "TIMELINE_DATE_CARD",
+            Self::Date => crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD,
             Self::Metric => "METRIC_STAT_CARD",
             Self::Plain => "NUMBER",
         }

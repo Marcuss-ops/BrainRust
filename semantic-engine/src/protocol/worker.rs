@@ -78,6 +78,22 @@ impl Worker {
         }
     }
 
+    /// Takes the in-flight map under the same poison policy as every other
+    /// lock in this worker: recover the guard and clear the poison. A poisoned
+    /// lock must never make the guard silently skip `map.remove`, which would
+    /// leave a completed flight keyed forever and turn every later request for
+    /// that script into a cached `analysis aborted` error.
+    pub(super) fn lock_in_flight(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Flight>>> {
+        match self.in_flight.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => {
+                let guard = poisoned.into_inner();
+                self.in_flight.clear_poison();
+                guard
+            }
+        }
+    }
+
     /// Handles one request line and returns exactly one response line.
     pub fn handle_line(&self, line: &str) -> String {
         let envelope: Envelope = match serde_json::from_str(line) {
@@ -141,30 +157,8 @@ impl Worker {
                         "disk_enabled": self.disk.is_some(),
                         "scene_cache_enabled": self.scene_cache.is_some(),
                     },
-                    "disk_cache": self.disk.as_ref().map(|disk| {
-                        let stats = disk.stats();
-                        json!({
-                            "bytes": stats.bytes,
-                            "max_bytes": stats.max_bytes,
-                            "entries": stats.entries,
-                            "read_errors": stats.read_errors,
-                            "write_errors": stats.write_errors,
-                            "invalid_entries": stats.invalid_entries,
-                            "load_micros": stats.load_micros,
-                            "store_micros": stats.store_micros,
-                        })
-                    }),
-                    "scene_cache": self.scene_cache.as_ref().map(|scene| {
-                        let stats = scene.stats();
-                        json!({
-                            "max_bytes": stats.max_bytes,
-                            "writes": stats.writes,
-                            "read_errors": stats.read_errors,
-                            "write_errors": stats.write_errors,
-                            "invalid_entries": stats.invalid_entries,
-                            "prunes": stats.prunes,
-                        })
-                    }),
+                    "disk_cache": self.disk_cache_status(),
+                    "scene_cache": self.scene_cache_status(),
                     "disk_unavailable_reason": &self.disk_open_error,
                     "scene_unavailable_reason": &self.scene_open_error,
                     "scene_cache_open_errors": crate::cache::scene::open_errors(),
@@ -195,6 +189,36 @@ impl Worker {
         }
     }
 
+    fn disk_cache_status(&self) -> Option<serde_json::Value> {
+        self.disk.as_ref().map(|disk| {
+            let stats = disk.stats();
+            json!({
+                "bytes": stats.bytes,
+                "max_bytes": stats.max_bytes,
+                "entries": stats.entries,
+                "read_errors": stats.read_errors,
+                "write_errors": stats.write_errors,
+                "invalid_entries": stats.invalid_entries,
+                "load_micros": stats.load_micros,
+                "store_micros": stats.store_micros,
+            })
+        })
+    }
+
+    fn scene_cache_status(&self) -> Option<serde_json::Value> {
+        self.scene_cache.as_ref().map(|scene| {
+            let stats = scene.stats();
+            json!({
+                "max_bytes": stats.max_bytes,
+                "writes": stats.writes,
+                "read_errors": stats.read_errors,
+                "write_errors": stats.write_errors,
+                "invalid_entries": stats.invalid_entries,
+                "prunes": stats.prunes,
+            })
+        })
+    }
+
     fn analyze(&self, line: &str) -> String {
         let envelope: AnalyzeScriptRequest = match serde_json::from_str(line) {
             Ok(request) => request,
@@ -214,10 +238,18 @@ impl Worker {
             };
         let request = envelope.request;
         let analyzers = analyzer_versions();
+        // One encoding serves both identities: the FNV fingerprint for the
+        // wire and flight key, and the SHA-256 key for the persistent store.
+        // A serialization failure is an encode error, never an empty body that
+        // would make every request share one cache entry.
+        let body = match request_body(&request, &analyzers) {
+            Ok(body) => body,
+            Err(err) => return error_response(ErrorCode::Encode, &err),
+        };
         // The fingerprint identifies the analysis; the version suffix keeps the
         // in-memory cache from serving v3 bytes to a v4 caller. v3 keeps the
         // historical key (empty suffix), so existing entries stay valid.
-        let fingerprint = request_fingerprint(&request, &analyzers);
+        let fingerprint = fingerprint_body(&body);
         let key = format!("{fingerprint}{}", version.cache_suffix());
         if let Some((manifest, encoded)) = self.lock_cache().get_encoded(&key) {
             return manifest_response_bytes(&encoded, manifest.as_ref(), true);
@@ -226,18 +258,8 @@ impl Worker {
         // is version-independent. A v4 caller that missed its own representation
         // re-projects those bytes instead of running the analysis again.
         if version != semantic_core::ManifestVersion::V3 {
-            // Bind the lookup before the `if let`: the guard must be released
-            // before the insert below takes the same lock (self-deadlock).
-            let canonical_entry = self.lock_cache().peek_encoded(&fingerprint);
-            if let Some((manifest, canonical)) = canonical_entry {
-                let encoded =
-                    match Self::encode_manifest(manifest.as_ref(), version, Some(&canonical)) {
-                        Ok(encoded) => encoded,
-                        Err(err) => return error_response(ErrorCode::Encode, &err),
-                    };
-                self.lock_cache()
-                    .insert_encoded(key, Arc::clone(&manifest), Arc::clone(&encoded));
-                return manifest_response_bytes(&encoded, manifest.as_ref(), true);
+            if let Some(response) = self.serve_canonical_projection(&fingerprint, &key, version) {
+                return response;
             }
         }
 
@@ -247,7 +269,7 @@ impl Worker {
         let disk_key = self
             .disk
             .as_ref()
-            .map(|_| DiskCache::key(&request, &analyzers));
+            .map(|_| DiskCache::key_from_body(&body, request.language.trim()));
         if let (Some(disk), Some(disk_key)) = (self.disk.as_ref(), disk_key.as_deref()) {
             if let Some(manifest) = disk.load(disk_key, &fingerprint) {
                 let encoded = match Self::encode_manifest(manifest.as_ref(), version, None) {
@@ -291,6 +313,29 @@ impl Worker {
             .insert_encoded(key, Arc::clone(&manifest), Arc::clone(&encoded));
         let cached = !leader || reused.get();
         manifest_response_bytes(&encoded, manifest.as_ref(), cached)
+    }
+
+    /// Serves a v4 request from the canonical v3 entry without re-analysing.
+    /// `None` means no canonical entry exists yet; `key` stays owned by the
+    /// caller for the miss path. The lookup guard is released before the
+    /// insert takes the same lock (no self-deadlock).
+    fn serve_canonical_projection(
+        &self,
+        fingerprint: &str,
+        key: &str,
+        version: semantic_core::ManifestVersion,
+    ) -> Option<String> {
+        let (manifest, canonical) = self.lock_cache().peek_encoded(fingerprint)?;
+        let encoded = match Self::encode_manifest(manifest.as_ref(), version, Some(&canonical)) {
+            Ok(encoded) => encoded,
+            Err(err) => return Some(error_response(ErrorCode::Encode, &err)),
+        };
+        self.lock_cache().insert_encoded(
+            key.to_string(),
+            Arc::clone(&manifest),
+            Arc::clone(&encoded),
+        );
+        Some(manifest_response_bytes(&encoded, manifest.as_ref(), true))
     }
 
     /// The leader half of the single flight: reuse a canonical entry if a
@@ -379,10 +424,7 @@ impl Worker {
         F: FnOnce() -> FlightResult,
     {
         let (flight, leader) = {
-            let mut map = self
-                .in_flight
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut map = self.lock_in_flight();
             match map.get(key) {
                 Some(flight) => (Arc::clone(flight), false),
                 None => {
@@ -403,10 +445,7 @@ impl Worker {
         };
         let result = analyze();
         flight.complete(result.clone());
-        let mut map = self
-            .in_flight
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut map = self.lock_in_flight();
         map.remove(key);
         guard.completed = true;
         (result, true)
@@ -610,5 +649,36 @@ mod tests {
             }
         });
         assert_eq!(CALLS.load(Ordering::SeqCst), 1);
+    }
+
+    /// The in-flight map follows the same poison policy as the manifest cache:
+    /// recover the guard, clear the poison, and let the next request use the
+    /// map instead of silently skipping its removal (BR-NEW-04).
+    #[test]
+    fn a_poisoned_in_flight_lock_is_recovered_and_cleared() {
+        let worker = Worker::new(8);
+        worker.lock_in_flight().insert(
+            "same-key".to_string(),
+            Arc::new(crate::protocol::Flight::new()),
+        );
+
+        std::thread::scope(|scope| {
+            let handle = scope.spawn(|| {
+                let _guard = worker.in_flight.lock().expect("in-flight lock");
+                panic!("poison the in-flight mutex");
+            });
+            let _ = handle.join();
+        });
+
+        let mut map = worker.lock_in_flight();
+        assert!(
+            map.remove("same-key").is_some(),
+            "the recovered guard must still remove the flight key"
+        );
+        drop(map);
+        assert!(
+            worker.in_flight.lock().is_ok(),
+            "recovery clears the poison so later requests take the normal path"
+        );
     }
 }

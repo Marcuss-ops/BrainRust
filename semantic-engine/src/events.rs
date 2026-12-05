@@ -31,7 +31,7 @@ use extract::{extract, extract_bounded, trigger_spans};
 #[cfg(test)]
 use lexicon::{lexicon, TriggerEntry};
 #[cfg(test)]
-use proximity::nearest_candidate;
+use proximity::{nearest_candidate, nearest_candidate_with_adverb_subject};
 #[cfg(test)]
 use semantic_core::{EventEvidence, EventFrame, EventParticipant, EventTime};
 

@@ -337,7 +337,7 @@ fn cached_partial_wire_response_lists_every_rejected_scene() {
     })
     .to_string();
     let request: ScriptRequest = serde_json::from_str(&line).unwrap();
-    let key = ManifestCache::request_key(&request, &analyzer_versions());
+    let key = ManifestCache::request_key(&request, &analyzer_versions()).expect("cache key");
     let mut manifest = analyze_script(&request).expect("manifest");
     manifest.scenes[1].status = "rejected".to_string();
     manifest.scenes[1].reason = Some("extractor refused scene two".to_string());

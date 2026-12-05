@@ -167,33 +167,33 @@ impl DiskCache {
         Ok(cache)
     }
 
-    /// Content address for a request. SHA-256 makes an accidental collision
-    /// between two scripts impractical, which matters for a cache that a later
-    /// process trusts without re-analysing.
-    pub fn key(request: &ScriptRequest, analyzers: &AnalyzerVersions) -> String {
-        Self::key_with_identity(
-            request,
-            analyzers,
-            &crate::cache_identity(request.language.trim()),
-        )
+    /// Content address for a request; SHA-256 keeps a cross-script collision impractical.
+    pub fn key(request: &ScriptRequest, analyzers: &AnalyzerVersions) -> Result<String, String> {
+        let body = request_body(request, analyzers)?;
+        Ok(Self::key_from_body(&body, request.language.trim()))
     }
 
-    /// The key for an explicit identity. Production always goes through
-    /// [`DiskCache::key`]; this entry point exists so a test can prove that a
-    /// changed identity (a lexicon digest, a build, a runtime profile) moves
-    /// the key without having to edit an embedded asset.
+    /// Key for a body the caller already encoded once (the worker's hot path).
+    pub fn key_from_body(body: &[u8], language: &str) -> String {
+        Self::key_from_body_with_identity(body, &crate::cache_identity(language))
+    }
+    fn key_from_body_with_identity(body: &[u8], identity: &str) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(CACHE_FORMAT.to_le_bytes());
+        hasher.update(identity.as_bytes());
+        hasher.update(body);
+        format!("{KEY_PREFIX}{}", lowercase_hex(&hasher.finalize()))
+    }
+
+    /// Key for an explicit identity, so a test can prove that a lexicon,
+    /// build or runtime-profile change moves the key.
     pub fn key_with_identity(
         request: &ScriptRequest,
         analyzers: &AnalyzerVersions,
         identity: &str,
-    ) -> String {
-        let mut hasher = Sha256::new();
-        hasher.update(CACHE_FORMAT.to_le_bytes());
-        // Build, embedded-content, ICU and model identity: the wire labels stay
-        // untouched, but a behaviour change without a label bump still misses.
-        hasher.update(identity.as_bytes());
-        hasher.update(request_body(request, analyzers));
-        format!("{KEY_PREFIX}{}", lowercase_hex(&hasher.finalize()))
+    ) -> Result<String, String> {
+        let body = request_body(request, analyzers)?;
+        Ok(Self::key_from_body_with_identity(&body, identity))
     }
 
     /// Returns the stored manifest when every check holds, otherwise `None`.
@@ -481,7 +481,7 @@ mod tests {
     }
 
     fn key_for(text: &str) -> String {
-        DiskCache::key(&request(text), &crate::analyzer_versions())
+        DiskCache::key(&request(text), &crate::analyzer_versions()).expect("cache key")
     }
 
     #[test]
@@ -631,18 +631,15 @@ mod tests {
     fn the_key_changes_when_the_injected_identity_changes() {
         let request = request("Testo.");
         let analyzers = crate::analyzer_versions();
-        let first = DiskCache::key_with_identity(&request, &analyzers, "content=aaa");
-        let second = DiskCache::key_with_identity(&request, &analyzers, "content=bbb");
-        let repeated = DiskCache::key_with_identity(&request, &analyzers, "content=aaa");
-        assert_ne!(first, second, "an identity change must move the key");
-        assert_eq!(first, repeated, "the same identity is stable");
-        assert_eq!(DiskCache::key(&request, &analyzers), {
-            DiskCache::key_with_identity(
-                &request,
-                &analyzers,
-                &crate::cache_identity(request.language.trim()),
-            )
-        });
+        let key = |identity: &str| {
+            DiskCache::key_with_identity(&request, &analyzers, identity).expect("cache key")
+        };
+        assert_ne!(key("content=aaa"), key("content=bbb"));
+        assert_eq!(key("content=aaa"), key("content=aaa"));
+        assert_eq!(
+            DiskCache::key(&request, &analyzers).expect("cache key"),
+            key(&crate::cache_identity(request.language.trim()))
+        );
     }
 
     #[test]

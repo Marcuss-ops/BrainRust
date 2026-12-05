@@ -291,6 +291,34 @@ fn product_and_model_numbers_are_not_bare_years() {
 }
 
 #[test]
+fn sentence_final_bare_years_are_dates_in_every_supported_language() {
+    for language in [
+        "de", "en", "es", "fr", "id", "it", "nl", "pl", "pt", "ru", "tr",
+    ] {
+        let text = "Maya Chen protestierte 2023.";
+        let all = facts(text, language);
+        assert_grounded(text, &all);
+        let fact = all
+            .iter()
+            .find(|fact| fact.normalized.as_deref() == Some("2023"))
+            .unwrap_or_else(|| panic!("{language}: sentence-final year is not a date: {all:?}"));
+        assert_eq!(fact.precision, "year");
+    }
+}
+
+#[test]
+fn german_year_noun_marks_a_contextual_year() {
+    let text = "Im Jahr 2023 protestierte Maya Chen.";
+    let all = facts(text, "de");
+    assert_grounded(text, &all);
+    let fact = all
+        .iter()
+        .find(|fact| fact.normalized.as_deref() == Some("2023"))
+        .unwrap_or_else(|| panic!("im Jahr 2023 must be a date: {all:?}"));
+    assert_eq!(fact.precision, "year");
+}
+
+#[test]
 fn unlisted_language_uses_the_default_date_order() {
     // The day/month order is read from the profile's `default` entry for
     // a language without its own: day-first, never English month-first.

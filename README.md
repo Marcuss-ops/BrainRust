@@ -28,6 +28,8 @@ The workspace has deliberately separate execution boundaries:
   `overlay-compiler`. Planning moved here on purpose — one request, one
   response, no second Go implementation — so the separation to preserve is
   "planner decides, Go materializes bytes", not "engine never plans".
+  Sequential chains and the cumulative opt-in are documented in
+  [`docs/operations/editorial-chains.md`](docs/operations/editorial-chains.md).
 - `imagecatalog` was **retired on 2026-11-18** (TICKET-28) and its crate
   directory was deleted. It was an offline experiment with no Go consumer and
   a second copy of the catalog policy; the live flow is documented in
@@ -150,6 +152,16 @@ automatically):
 
 ```sh
 ./visualner/tools/install_udpipe_models.sh
+```
+
+The entity-anchored query tests also need the GLiNER2.5 model; install it with
+`./visualner/tools/install_gliner25_model.sh` (it lands under
+`$VISUALNER_MODEL_DIR/gliner2.5-multi-v1-onnx` unless `GLINER25_MODEL_DIR` is
+set). Test binaries do not run the production startup hook, so point the ONNX
+Runtime loader at the bundled library explicitly:
+
+```sh
+export ORT_DYLIB_PATH="$VISUALNER_MODEL_DIR/gliner2.5-multi-v1-onnx/libonnxruntime.so.1.23.2"
 ```
 
 ### Health and model degradation

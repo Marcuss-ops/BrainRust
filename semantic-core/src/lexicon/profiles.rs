@@ -136,11 +136,7 @@ pub struct LanguageProfiles {
 
 impl LanguageProfiles {
     fn entry(&self, language: &str) -> Option<&LanguageProfile> {
-        let key = language
-            .trim()
-            .split(['-', '_'])
-            .next()?
-            .to_ascii_lowercase();
+        let key = crate::text::base_language(language.trim()).to_ascii_lowercase();
         if key.is_empty() {
             return None;
         }

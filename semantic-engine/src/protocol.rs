@@ -24,7 +24,7 @@ use serde_json::json;
 use crate::cache::disk::DiskCache;
 use crate::cache::scene::SceneCache;
 use crate::cache::ManifestCache;
-use crate::{analyzer_versions, request_fingerprint, ScriptRequest, SCHEMA_VERSION};
+use crate::{analyzer_versions, fingerprint_body, request_body, ScriptRequest, SCHEMA_VERSION};
 use ndjson_stdio::ErrorCode;
 use overlay_compiler::{
     compile_editorial_plan, compile_overlay_plan_v2_owned, CompileEditorialPlanRequest,
@@ -247,9 +247,10 @@ impl Drop for FlightGuard<'_> {
             return;
         }
         self.flight.complete(Err("analysis aborted".to_string()));
-        if let Ok(mut map) = self.worker.in_flight.lock() {
-            map.remove(&self.key);
-        }
+        // One poison policy for the whole worker: the recovered guard still
+        // removes the key. `if let Ok` used to skip the removal and leave a
+        // completed flight keyed forever.
+        self.worker.lock_in_flight().remove(&self.key);
     }
 }
 
@@ -628,7 +629,10 @@ pub fn run_stdio() -> io::Result<()> {
 /// from the `cached` flag; the protocol test enforces that.
 fn manifest_response_bytes(encoded: &[u8], manifest: &SemanticManifest, cached: bool) -> String {
     let completeness = manifest_completeness(manifest);
-    let manifest = std::str::from_utf8(encoded).unwrap_or("null");
+    // serde_json always emits UTF-8; if that invariant ever breaks, the
+    // response must fail rather than serialize `"manifest":null` with
+    // `ok:true`. ndjson-stdio turns the panic into one error line.
+    let manifest = std::str::from_utf8(encoded).expect("serde_json emits UTF-8");
     let mut response = String::with_capacity(encoded.len() + 128);
     response.push_str("{\"cached\":");
     response.push_str(if cached { "true" } else { "false" });

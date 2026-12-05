@@ -89,6 +89,33 @@ pub(crate) fn keeps_as_visual_candidate(
         _ => false,
     })
 }
+
+/// A plural common noun names a collectivity a viewer can picture; the
+/// singular common noun remains too broad. Number comes from the POS model,
+/// so this stays language-neutral instead of maintaining a filler list.
+pub(crate) fn is_plural_common_noun(token: &Token) -> bool {
+    token.upos.as_deref() == Some("NOUN")
+        && token
+            .features
+            .as_deref()
+            .is_some_and(|features| features.split('|').any(|feature| feature == "Number=Plur"))
+}
+
+/// A determiner-led common noun with an adpositional modifier is a complete
+/// noun phrase ("la progettazione dello Stadio"), not a bare common noun.
+pub(crate) fn is_modified_common_noun(token: &Token, tokens: &[Token]) -> bool {
+    let Some(index) = tokens
+        .iter()
+        .position(|candidate| candidate.start == token.start)
+    else {
+        return false;
+    };
+    let after_determiner = index > 0 && tokens[index - 1].upos.as_deref() == Some("DET");
+    let adposition_follows = tokens
+        .get(index + 1)
+        .is_some_and(|next| next.upos.as_deref() == Some("ADP"));
+    after_determiner && adposition_follows
+}
 /// Adds typed candidates for a small, high-precision visual-object vocabulary.
 /// This lexical backstop catches common objects even when a POS model tags the
 /// noun unreliably; it still uses exact tokenizer spans and never rewrites the

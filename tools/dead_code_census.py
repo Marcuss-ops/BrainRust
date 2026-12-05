@@ -34,6 +34,9 @@ import sys
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = os.path.join(REPO_ROOT, "tools", "dead_code_baseline.json")
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rust_metrics  # noqa: E402
+
 SYMBOL_RE = re.compile(
     r"(?:function|struct|enum|field|method|variant|constant|type alias|"
     r"associated function|union|static|trait|associated type)\s+`([^`]+)`\s+is never"
@@ -58,12 +61,6 @@ def run(cmd: list[str], cwd: str = REPO_ROOT) -> subprocess.CompletedProcess:
 def rust_files() -> list[str]:
     out = run(["git", "ls-files", "--", "*.rs"]).stdout
     return [p for p in out.splitlines() if p]
-
-
-def is_test_path(path: str) -> bool:
-    parts = path.split("/")
-    base = parts[-1]
-    return "tests" in parts[:-1] or base.endswith("_tests.rs") or base.endswith("_test.rs")
 
 
 def dead_code_items() -> list[dict]:
@@ -105,7 +102,7 @@ def dead_code_items() -> list[dict]:
                 "line": line_no,
                 "symbol": name,
                 "message": text,
-                "class": "oracle" if is_test_path(file) else "compat",
+                "class": "oracle" if rust_metrics.is_test_path(file) else "compat",
             },
         )
     return sorted(items.values(), key=lambda i: (i["file"], i["line"], i["symbol"]))
@@ -256,10 +253,11 @@ def main(argv: list[str]) -> int:
         print(f"wrote {args.baseline} ({len(updated['items'])} items)")
         return 0
 
-    deps_available, deps = unused_deps()
-    public = unreferenced_public()
-
     if args.report:
+        # The reference scan is O(pub items x files) and the udeps probe spawns
+        # cargo; both exist for the human report, not for the gate.
+        deps_available, deps = unused_deps()
+        public = unreferenced_public()
         print(f"unreachable private items: {len(items)}")
         for item in items:
             print(f"  {item['file']}:{item['line']} {item['symbol']} -- {item['message']}")

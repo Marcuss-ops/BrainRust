@@ -3,12 +3,13 @@
 **Origine:** audit architetturale esterno del 2026-12-03 su
 `Marcuss-ops/BrainRust@78be68d` (`main`), metodo dell'audit 2026-11-29.
 **Verifica locale:** 2026-12-03, worktree `BrainRust` sul commit `78be68d`.
-**Stato:** 5 finding corretti e coperti da test · 0 aperti.
+**Stato:** 8 finding corretti e coperti da test · follow-up aperti (07, 08, 09, 12).
 
 La verifica dei gate ha inoltre fatto emergere sei problemi che l'audit non
 copriva: **BR-NEW-06** è stato chiuso in giornata, gli altri cinque hanno un
 ticket dedicato qui sotto. Il workspace test non è quindi ancora verde: due
-fallimenti pre-esistenti in `event_taxonomy_44` (BR-NEW-10/11) restano aperti.
+fallimenti pre-esistenti in `event_taxonomy_44` (BR-NEW-10/11) sono stati
+chiusi il 2026-12-05: il workspace test non ha più quei due rossi.
 
 Questa wave **non riapre** i ticket `residuals-2026-11-29` chiusi o parziali:
 li aggiorna con l'evidenza nuova. BR-NEW-03 è integrato in
@@ -30,11 +31,23 @@ ticket duplicato.
 | ID | Priorità | Titolo | Stato | Blocca |
 | --- | --- | --- | --- | --- |
 | [BR-NEW-06](01-POLISH-IDENTITY-FIXTURE.md) | P0 | Fixture polacco senza identità | CLOSED 2026-12-03 | — |
+| [BR-NEW-10](05-EVENT-FRAME-TIME-WIRING.md) | P1 | Le event frame non ricevono `time` | CLOSED 2026-12-05 | — |
+| [BR-NEW-11](06-GERMAN-ACTIVE-NEGATION.md) | P1 | Negazione tedesca attiva sopprime la frame | CLOSED 2026-12-05 | — |
 | [BR-NEW-07](02-CI-PUBLICATION-AND-GOLDEN-PARITY.md) | P1 | Conferma CI pubblica e parità golden | OPEN | push + parità |
 | [BR-NEW-08](03-STRUCTURAL-DEBT-RATCHET.md) | P1 | Ridurre le 142 eccezioni strutturali | OPEN | — |
 | [BR-NEW-09](04-PERFORMANCE-EVIDENCE.md) | P2 | Benchmark e profiling mancanti | OPEN | — |
-| [BR-NEW-10](05-EVENT-FRAME-TIME-WIRING.md) | P1 | Le event frame non ricevono `time` | OPEN | `event_taxonomy_44` |
-| [BR-NEW-11](06-GERMAN-ACTIVE-NEGATION.md) | P1 | Negazione tedesca attiva sopprime la frame | OPEN | `event_taxonomy_44` |
+| [BR-NEW-12](07-AUDIT-REMEDIATION-2026-12-05.md) | P1 | Bonifica dei finding dell'audit 2026-12-05 | IN VERIFICA | — |
+
+## Bonifica dell'audit 2026-12-05
+
+Il nuovo ticket [BR-NEW-12](07-AUDIT-REMEDIATION-2026-12-05.md) raccoglie i
+finding dell'audit read-only e le correzioni applicate: policy unica del lock
+avvelenato (`in_flight`), costanti del contratto chain con test di parità
+doc/codice, costante `TEMPLATE_TIMELINE_DATE_CARD`, `text::base_language`,
+rimozione dei probe di debug, propagazione di `allow_work_subject`,
+codifica della richiesta una sola volta e chiavi cache fail-closed. I criteri
+non raggiungibili (push, parità cross-repo, benchmark) restano elencati nel
+ticket; `search_queries` passa 20/20 e non è più tra i blocchi.
 
 ## Dettaglio delle correzioni
 
@@ -81,15 +94,16 @@ corpus Unicode (latino, cirillico, greco, CJK, punteggiatura, cifre).
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | ❌ non eseguito (fmt) | ✅ dopo 4 correzioni pre-esistenti (`render_context.rs`, `relative.rs`, `analysis.rs`, `identity_lookup.rs`) |
 | `python3 tools/structural_budget.py --check` | ❌ baseline ferma al 2026-11-29 | ✅ baseline riconciliata al 2026-12-03 (vedi limite) |
 | `python3 tools/dead_code_census.py --check` | ✅ | ✅ (3 allow documentati) |
-| `cargo test --workspace --locked` | ❌ non eseguito | ❌ 2 test `event_taxonomy_44` (BR-NEW-10/11); `entities_identity` corretto (BR-NEW-06) |
+| `cargo test --workspace --locked` | ❌ non eseguito | ⚠️ suite completa non rieseguita; `search_queries` ✅ 20/20 (2026-12-05), `event_taxonomy_44` ✅ (BR-NEW-10/11) |
 | `cargo build --release -p semantic-engine --locked` | ❌ non eseguito | ✅ |
 
 ## Limiti verificati
 
-- **Il workspace test non è verde**: `event_taxonomy_44` fallisce su due casi
-  pre-esistenti, riprodotti su `78be68d` pulito. Servono BR-NEW-10 (tempo
-  evento) e BR-NEW-11 (negazione attiva tedesca) prima di poter dichiarare il
-gate test chiuso.
+- **Il workspace test non è stato rieseguito per intero**: `event_taxonomy_44`
+  è verde dopo BR-NEW-10/11 e il 2026-12-05 `search_queries` passa 20/20,
+  quindi il debito TICKET-50/51 non si riproduce più su questo albero. Resta
+  la suite completa (tutti i pacchetti e gli integration test) come passo
+  manuale, insieme alle cinque run CI.
 - **Cinque run CI verdi sul nuovo SHA** non sono ottenibili da questa sessione:
   richiedono push su `main`, non autorizzato. Il gate locale è verde; la
   conferma pubblica resta un passo manuale.
@@ -101,5 +115,7 @@ gate test chiuso.
 - **Structural budget**: la baseline era ferma al 2026-11-29 e il gate non era
   mai stato eseguito perché `fmt` falliva prima. I 30 scostamenti pre-esistenti
   sono stati ri-congelati al valore misurato su `78be68d` con owner e
-  motivazione; le soglie non sono cambiate e il ratchet riparte da qui. Non è
-  una riduzione di complessità: è la registrazione del debito reale.
+  motivazione; le soglie non sono cambiate e il ratchet riparte da qui. Dopo i
+  refactor di questo lavoro il gate è verde: `--check` riporta ok (286 file di
+  produzione, 142 eccezioni documentate). Non è una riduzione di complessità:
+  è la registrazione del debito reale.

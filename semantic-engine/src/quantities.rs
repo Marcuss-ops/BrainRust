@@ -174,7 +174,7 @@ pub(crate) fn comparisons(
             continue;
         }
         let sentence_text = sentence.text(source);
-        let language_key = language.split(['-', '_']).next().unwrap_or(language);
+        let language_key = semantic_core::text::base_language(language);
         let change_span = semantic_core::lexicon::lexicon()
             .discourse
             .change_signals
@@ -272,7 +272,7 @@ fn find_cue_span(text: &str, cues: &[String]) -> Option<(usize, usize)> {
 }
 
 fn has_ratio_signal(text: &str, language: &str) -> bool {
-    let key = language.split(['-', '_']).next().unwrap_or(language);
+    let key = semantic_core::text::base_language(language);
     semantic_core::lexicon::lexicon()
         .discourse
         .ratio_signals

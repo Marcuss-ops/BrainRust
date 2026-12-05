@@ -1,7 +1,7 @@
 # BR-NEW-11 — La negazione tedesca attiva sopprime la event frame
 
 - **Priorità:** P1
-- **Stato:** OPEN (aperto 2026-12-03)
+- **Stato:** CLOSED (2026-12-05)
 - **Owner:** `semantic-engine` (`events`, `events/proximity.rs`)
 - **Blocca:** `cargo test --workspace --locked` (`event_taxonomy_44`)
 - **Origine:** verifica gate 2026-12-03; riprodotto su worktree pulito `78be68d`.
@@ -51,11 +51,38 @@ fondo alla frase; la forma attiva `nicht + verbo` non è coperta.
 
 ## Acceptance
 
-- [ ] `Maya Chen nicht überfiel 2023.` produce `crime_incident` con `status: negated`
-- [ ] `Maya Chen überfiel 2023.` resta `asserted` (nessuna regressione)
-- [ ] la forma passiva `wurde nicht festgenommen` resta `negated`
-- [ ] il trigger è ancora una slice esatta del testo
-- [ ] `cargo test -p semantic-engine --test event_taxonomy_44 --locked` RC 0
+- [x] `Maya Chen nicht überfiel 2023.` produce `crime_incident` con `status: negated`
+- [x] `Maya Chen überfiel 2023.` resta `asserted` (nessuna regressione)
+- [x] la forma passiva `wurde nicht festgenommen` resta `negated`
+- [x] il trigger è ancora una slice esatta del testo
+- [x] `cargo test -p semantic-engine --test event_taxonomy_44 --locked` RC 0
+
+## Chiusura 2026-12-05
+
+Il trigger veniva estratto; era il **partecipante** a cadere. Con `nicht`
+tra soggetto e verbo il parser delle dipendenze non collega più la persona
+al verbo; poiché la frase ha dipendenze, il gate esistente sopprimeva il
+fallback di prossimità e la frame restava senza agente. Il 2026-12-05 la
+frame spariva del tutto perché mancava anche la data (BR-NEW-10); chiuso
+quello, la frame esisteva ma con `participants: []`.
+
+`nearest_candidate_with_adverb_subject` lega ora il partecipante unico
+precedente separato dal trigger solo da token `ADV`/`PART`, senza allargare
+la span del trigger né inventare un soggetto: due persone prima del trigger
+restano ambigue. Lo `status` continua a venire dalla tabella di negazione
+della lingua, quindi la forma passiva e quella attiva senza `nicht` non
+cambiano. Regressione unitaria:
+`events::tests::interposed_adverb_keeps_the_active_subject_as_the_agent`.
+
+Verifica:
+
+```sh
+cargo test -p semantic-engine --lib events::tests
+# 29 passed, 0 failed (2026-12-05)
+
+cargo test -p semantic-engine --test event_taxonomy_44
+# 3 passed, 0 failed
+```
 
 ## Non duplica
 

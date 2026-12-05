@@ -44,18 +44,11 @@ LIMITS = {
 }
 
 
-def is_test_module(path: str) -> bool:
-    """Unit-test modules live under `src/` but are not production surface."""
-    parts = path.split("/")
-    base = parts[-1]
-    return "tests" in parts[:-1] or base.endswith("_tests.rs") or base.endswith("_test.rs")
-
-
 def measure() -> dict[str, dict]:
     """Return {path: {"loc": int, "functions": {name: metrics}}}."""
     measured: dict[str, dict] = {}
     for path in rust_metrics.production_files(REPO_ROOT):
-        if is_test_module(path):
+        if rust_metrics.is_test_path(path):
             continue
         absolute = rust_metrics.abs_path(REPO_ROOT, path)
         measured[path] = {

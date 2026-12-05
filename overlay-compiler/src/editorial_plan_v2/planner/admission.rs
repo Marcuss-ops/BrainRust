@@ -505,7 +505,7 @@ pub(super) fn reanchor_metrics_after_dates(
             .filter(|other| {
                 other.scene_id == items[index].scene_id
                     && other.kind == "number"
-                    && other.template_id == "TIMELINE_DATE_CARD"
+                    && other.template_id == crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD
             })
             .filter_map(|date| {
                 let (date_start, date_end) = date.window_us();

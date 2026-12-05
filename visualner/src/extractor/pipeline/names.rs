@@ -147,7 +147,7 @@ pub(super) fn split_organization_person_appositions(
                 span_tokens[split..span_tokens.len() - 1]
                     .iter()
                     .any(|token| {
-                        let base_language = language.split(['-', '_']).next().unwrap_or(language);
+                        let base_language = semantic_core::text::base_language(language);
                         semantic_core::lexicon::lexicon()
                             .gazetteer
                             .name_particles
@@ -214,7 +214,7 @@ pub(super) fn mark_contextual_organizations(
     tokens: &[Token],
     language: &str,
 ) {
-    let base = language.split(['-', '_']).next().unwrap_or(language);
+    let base = semantic_core::text::base_language(language);
     let lexicon = &semantic_core::lexicon::lexicon().gazetteer;
     let Some(verbs) = lexicon.organization_context_verbs.get(base) else {
         return;
@@ -282,7 +282,7 @@ pub(super) fn mark_subject_organizations(
     source_text: &str,
     language: &str,
 ) {
-    let base = language.split(['-', '_']).next().unwrap_or(language);
+    let base = semantic_core::text::base_language(language);
     let lexicon = &semantic_core::lexicon::lexicon().gazetteer;
     let Some(verbs) = lexicon.organization_subject_verbs.get(base) else {
         return;
@@ -404,13 +404,8 @@ pub(super) fn mark_subject_organizations(
     }
 }
 
-/// Generic visual concepts are useful phrase inventory only when they form a
-/// complete noun phrase. A bare common noun is usually too broad to identify
-/// an image subject; model-backed nominal heads (for example "tifosi") are
-/// useful search terms, while named entities, typed values and
-/// lexicon-backed objects are handled by their own type and bypass this gate.
-/// The POS check also removes adverb-led fragments such as "ancora oggi parte"
-/// without maintaining a language-specific list of filler expressions.
+/// Generic visual concepts need a complete noun phrase: a compound, a proper
+/// name or a plural collectivity. A bare singular common noun is too broad.
 pub(super) fn structurally_specific_visual_concept(
     entity: &VisualEntity,
     tokens: &[Token],
@@ -428,12 +423,12 @@ pub(super) fn structurally_specific_visual_concept(
     let has_nominal_head = span
         .iter()
         .any(|token| matches!(token.upos.as_deref(), Some("NOUN" | "PROPN")));
-    // Single common nouns are where transcript filler and generic discourse
-    // words flood VISUAL_CONCEPT. Concrete visual objects have their own
-    // typed lexicon; a generic concept needs a proper-name head or a compound
-    // phrase to be a useful image subject.
+    // A proper-name head, a compound phrase, a plural collectivity ("tifosi")
+    // or a determiner-led noun with an adpositional modifier ("progettazione
+    // dello Stadio") is specific; a bare singular common noun is too broad.
     if span.len() == 1 && span[0].upos.as_deref() != Some("PROPN") {
-        return false;
+        return crate::extractor::phrases::is_plural_common_noun(span[0])
+            || crate::extractor::phrases::is_modified_common_noun(span[0], tokens);
     }
     if span.first().is_some_and(|token| {
         matches!(token.upos.as_deref(), Some("DET" | "PRON"))

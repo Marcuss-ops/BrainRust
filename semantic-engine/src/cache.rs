@@ -13,8 +13,8 @@ mod fingerprint;
 mod identity;
 pub mod scene;
 
-pub(crate) use fingerprint::request_body;
 pub use fingerprint::request_fingerprint;
+pub(crate) use fingerprint::{fingerprint_body, request_body};
 pub(crate) use identity::cache_identity;
 
 use std::collections::{HashMap, VecDeque};
@@ -79,7 +79,10 @@ impl ManifestCache {
     /// Request-complete key used by the worker, including editorial options,
     /// scene context and caller-supplied embedding vectors. This is the same
     /// fingerprint recorded on the manifest; there is no second, weaker key.
-    pub fn request_key(request: &ScriptRequest, analyzers: &AnalyzerVersions) -> String {
+    pub fn request_key(
+        request: &ScriptRequest,
+        analyzers: &AnalyzerVersions,
+    ) -> Result<String, String> {
         crate::request_fingerprint(request, analyzers)
     }
 
@@ -263,7 +266,7 @@ mod tests {
     }
 
     fn cache_key(language: &str, scenes: &[SceneInput]) -> String {
-        ManifestCache::request_key(&request(language, scenes), &analyzers())
+        ManifestCache::request_key(&request(language, scenes), &analyzers()).expect("cache key")
     }
 
     /// The production labels are the only source of truth: a hand-copied
@@ -301,8 +304,8 @@ mod tests {
             ..v1.clone()
         };
         let request = request("it", &scenes);
-        let k1 = ManifestCache::request_key(&request, &v1);
-        let k2 = ManifestCache::request_key(&request, &v2);
+        let k1 = ManifestCache::request_key(&request, &v1).expect("cache key");
+        let k2 = ManifestCache::request_key(&request, &v2).expect("cache key");
         assert_ne!(k1, k2, "a version bump must not serve stale results");
     }
 
@@ -377,7 +380,7 @@ mod tests {
 
             reference_date: None,
         };
-        let baseline = ManifestCache::request_key(&lexical, &analyzers());
+        let baseline = ManifestCache::request_key(&lexical, &analyzers()).expect("cache key");
         lexical.editorial = Some(
             serde_json::from_value(serde_json::json!({
                 "request": {
@@ -390,7 +393,7 @@ mod tests {
             }))
             .expect("valid editorial request"),
         );
-        let editorial = ManifestCache::request_key(&lexical, &analyzers());
+        let editorial = ManifestCache::request_key(&lexical, &analyzers()).expect("cache key");
         assert_ne!(
             baseline, editorial,
             "editorial output must never reuse a semantic-only cache entry"

@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 
 use super::*;
 
+mod cumulative;
+
 use crate::editorial_composition::Catalog;
 use crate::editorial_plan_v2::is_chain_kind;
 use crate::EditorialBulletStyleV2;
@@ -51,12 +53,15 @@ pub(super) fn coalesce_chained_overlays(
     let capabilities = request.motion_capabilities.as_ref();
     // `chain_camera` is the run-level choreography knob: 0 (default) keeps the
     // legacy per-segment fly-under handoff; 1..4 select the four certified
-    // camera-pan directions. Only image chains consume it.
+    // camera-pan directions. Only sequential image chains consume it.
     // Owner: `overlay-compiler` planner. Removal: 2027-03-31. Ticket:
     // `docs/tickets/code-hygiene-2026-11-24/07-LEGACY-BRANCHES-AND-ARGS.md`.
     // Covered by
     // `planner/tests/chains.rs::chain_camera_knob_selects_a_camera_pan_for_image_chains_only`.
     let chain_camera = chain_camera_direction(&request.canvas.animation_counts);
+    // Cumulative is an explicit opt-in. It keeps the source windows intact and
+    // allows plain photos and timeline dates to participate in a mixed chain.
+    let cumulative = cumulative::cumulative_enabled(&request.canvas.animation_counts);
     if items.len() < 2 {
         return items;
     }
@@ -65,7 +70,10 @@ pub(super) fn coalesce_chained_overlays(
         let mut standalone_images = Vec::new();
         let mut others = Vec::new();
         for item in items {
-            if chain_family(&item.kind) == "image" && !is_captioned_entity_image(&item) {
+            if !cumulative
+                && chain_family(&item.kind) == "image"
+                && !is_captioned_entity_image(&item)
+            {
                 // Plain photos are never fused into a chain container. The
                 // renderer lowers a chain's image segments as a simultaneous
                 // deck on the right when the segments carry no per-card
@@ -90,11 +98,11 @@ pub(super) fn coalesce_chained_overlays(
             max_segments,
             handoff_us,
             scene_ends,
-            0,
             &request.canvas.image_motions,
             &creative_seed(request),
             capabilities,
             &request.canvas.editorial_bullet_styles,
+            cumulative,
         ));
         out.sort_by(|left, right| {
             left.window_us()
@@ -102,7 +110,7 @@ pub(super) fn coalesce_chained_overlays(
                 .cmp(&right.window_us().0)
                 .then_with(|| left.id.cmp(&right.id))
         });
-        return apply_chain_camera(out, chain_camera);
+        return apply_chain_camera(out, chain_camera, cumulative);
     }
     apply_chain_camera(
         coalesce_chain_subset(
@@ -111,13 +119,14 @@ pub(super) fn coalesce_chained_overlays(
             max_segments,
             handoff_us,
             scene_ends,
-            0,
             &request.canvas.image_motions,
             &creative_seed(request),
             capabilities,
             &request.canvas.editorial_bullet_styles,
+            cumulative,
         ),
         chain_camera,
+        cumulative,
     )
 }
 
@@ -453,7 +462,8 @@ const DATE_CARD_READABLE_FLOOR_US: i64 = 2_000_000;
 const DATE_CARD_CHAIN_SHIFT_LIMIT_US: i64 = 250_000;
 
 pub(super) fn is_timeline_date_card(item: &PlanItemV2) -> bool {
-    item.kind == "number" && item.template_id.trim() == "TIMELINE_DATE_CARD"
+    item.kind == "number"
+        && item.template_id.trim() == crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD
 }
 
 fn visible_chain_windows(item: &PlanItemV2) -> Vec<(i64, i64)> {
@@ -543,15 +553,27 @@ fn chain_camera_direction(counts: &BTreeMap<String, i64>) -> Option<&'static str
     }
 }
 
-/// Stamps the chosen camera on every image chain. Text and mixed chains keep
-/// their `fly_under_fade` handoff; the camera-pan group is an image-only
-/// choreography.
-fn apply_chain_camera(mut items: Vec<PlanItemV2>, camera: Option<&str>) -> Vec<PlanItemV2> {
+/// Stamps the chosen camera on sequential image chains. Text and mixed chains
+/// keep their `fly_under_fade` handoff; cumulative chains keep each segment's
+/// own motion because the settled-PNG composition has no group camera move.
+fn apply_chain_camera(
+    mut items: Vec<PlanItemV2>,
+    camera: Option<&str>,
+    cumulative: bool,
+) -> Vec<PlanItemV2> {
     let Some(camera) = camera else {
         return items;
     };
     for item in &mut items {
         if item.kind != "image_chain" {
+            continue;
+        }
+        if cumulative {
+            // Cumulative chains preserve each image's own entrance motion and
+            // use settled PNG backdrops; a run-level camera pan would replace
+            // that motion and bypass the cumulative snapshot lowering. The
+            // flag comes from the request, not from re-reading the serialized
+            // params, so the two cannot disagree.
             continue;
         }
         if let Some(params) = item.params.as_mut().and_then(Value::as_object_mut) {
@@ -609,11 +631,11 @@ fn coalesce_chain_subset(
     max_segments: usize,
     handoff_us: i64,
     scene_ends: &BTreeMap<String, i64>,
-    chain_index_start: u64,
     image_motions: &[String],
     seed: &str,
     capabilities: Option<&Catalog>,
     bullet_pins: &[EditorialBulletStyleV2],
+    cumulative: bool,
 ) -> Vec<PlanItemV2> {
     let mut sorted = items;
     sorted.sort_by(|left, right| {
@@ -624,9 +646,9 @@ fn coalesce_chain_subset(
     });
     let mut out = Vec::with_capacity(sorted.len());
     let mut index = 0;
-    let mut chain_index = chain_index_start;
+    let mut chain_index = 0;
     while index < sorted.len() {
-        if !chainable(&sorted[index], capabilities, bullet_pins) {
+        if !chainable(&sorted[index], capabilities, bullet_pins, cumulative) {
             out.push(sorted[index].clone());
             index += 1;
             continue;
@@ -637,7 +659,9 @@ fn coalesce_chain_subset(
         let mut next = index + 1;
         while next < sorted.len() && (max_segments == 0 || group.len() < max_segments) {
             let candidate = &sorted[next];
-            if !chainable(candidate, capabilities, bullet_pins) || candidate.scene_id != scene_id {
+            if !chainable(candidate, capabilities, bullet_pins, cumulative)
+                || candidate.scene_id != scene_id
+            {
                 break;
             }
             let gap = candidate.window_us().0.saturating_sub(group_end);
@@ -660,7 +684,12 @@ fn coalesce_chain_subset(
         // old all-or-nothing guard discarded the whole chain when the last
         // segment overflowed by a few milliseconds, which is exactly how a
         // scene with three nearby entity images ended up with no chain.
-        let fitted = fit_group_to_scene_end(&group, scene_ends.get(&scene_id).copied(), handoff_us);
+        let fitted = cumulative::fit_group_to_scene_end(
+            &group,
+            scene_ends.get(&scene_id).copied(),
+            handoff_us,
+            cumulative,
+        );
         if fitted < 2 {
             out.extend(group);
             index = next;
@@ -672,6 +701,7 @@ fn coalesce_chain_subset(
             handoff_us,
             image_motions,
             seed,
+            cumulative,
         ));
         out.extend(group[fitted..].iter().cloned());
         chain_index += 1;
@@ -689,6 +719,7 @@ fn chainable(
     item: &PlanItemV2,
     capabilities: Option<&Catalog>,
     bullet_pins: &[EditorialBulletStyleV2],
+    cumulative: bool,
 ) -> bool {
     if item.params.as_ref().is_some_and(|params| {
         params.get("chart_card") == Some(&Value::Bool(true))
@@ -696,7 +727,9 @@ fn chainable(
     }) {
         return false;
     }
-    if item.template_id.trim() == "TIMELINE_DATE_CARD" {
+    if !cumulative
+        && item.template_id.trim() == crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD
+    {
         return false;
     }
     if item
@@ -718,29 +751,35 @@ fn chainable(
         return false;
     }
     if family == "text" {
-        // The catalog is the only authority. A motion it does not declare is
-        // not admitted, whatever its id looks like: the old `short_phrase_`
-        // prefix fallback is gone (ED-08). `short_phrase_burst` stays
-        // standalone while `short_phrase_editorial_focus_resolve` chains, and
-        // both verdicts now come from the same generated catalog.
-        //
-        // The presentation pass runs after coalescing and applies bullet pins,
-        // so an item whose id is still empty is judged against the pin it will
-        // receive. No pin and no id is still a refusal.
-        let motion_id = if item.motion_id.trim().is_empty() {
-            super::presentation::bullet_pin_motion(
-                item.params.as_ref(),
-                &item.scene_id,
-                bullet_pins,
-            )
-        } else {
-            Some(item.motion_id.trim())
-        };
-        return capabilities
-            .and_then(|catalog| motion_id.and_then(|id| catalog.lookup(id)))
-            .is_some_and(|motion| motion.supports_chain && motion.supports_shared_canvas);
+        return text_motion_chainable(item, capabilities, bullet_pins, cumulative);
     }
     true
+}
+
+/// The catalog is the only authority. A motion it does not declare is not
+/// admitted, whatever its id looks like: the old `short_phrase_` prefix
+/// fallback is gone (ED-08). The presentation pass runs after coalescing and
+/// applies bullet pins, so an empty id is judged against the pin it will
+/// receive; no pin and no id is still a refusal.
+fn text_motion_chainable(
+    item: &PlanItemV2,
+    capabilities: Option<&Catalog>,
+    bullet_pins: &[EditorialBulletStyleV2],
+    cumulative: bool,
+) -> bool {
+    let motion_id = if item.motion_id.trim().is_empty() {
+        super::presentation::bullet_pin_motion(item.params.as_ref(), &item.scene_id, bullet_pins)
+    } else {
+        Some(item.motion_id.trim())
+    };
+    let motion = capabilities.and_then(|catalog| motion_id.and_then(|id| catalog.lookup(id)));
+    if cumulative {
+        // Cumulative segments keep independent canvases and authored
+        // timings; they do not share the legacy chain choreography, but the
+        // declared motion must still exist.
+        return motion.is_some();
+    }
+    motion.is_some_and(|motion| motion.supports_chain && motion.supports_shared_canvas)
 }
 
 /// Automatic chain families. `map` is intentionally not a family: maps stay
@@ -759,6 +798,7 @@ pub(super) fn chain_family(kind: &str) -> &'static str {
     match kind.trim().to_ascii_lowercase().as_str() {
         "text_phrase" | "important_word" | "keyword" | "quote" | "brand_text" | "brand-text"
         | "number" => "text",
+        "timeline_date" => "card",
         "image" | "entity_image" | "product" | "logo" => "image",
         "entity_card" | "organization" | "location" | "concept" | "lower_third" => "card",
         _ => "",
@@ -791,49 +831,6 @@ pub(super) fn projected_chain_end_us(group: &[PlanItemV2], handoff_us: i64) -> i
         cursor = cursor.saturating_add(duration);
     }
     cursor
-}
-
-/// Number of leading segments of `group` whose projected chain window starts
-/// before the scene end. The chain keeps the first segment's start and the
-/// configured handoff, so a later item's own start is not a bound. The last included
-/// segment may overrun the end: `clip_items_to_scene_bounds` shortens it (item
-/// and segment) to the scene window afterwards.
-fn fit_group_to_scene_end(group: &[PlanItemV2], scene_end: Option<i64>, handoff_us: i64) -> usize {
-    let Some(end) = scene_end.filter(|end| *end > 0) else {
-        return group.len();
-    };
-    let mut cursor = group
-        .first()
-        .map(|item| {
-            group
-                .iter()
-                .map(|item| item.window_us().0)
-                .min()
-                .unwrap_or_else(|| item.window_us().0)
-        })
-        .unwrap_or(0);
-    let mut fitted = 0;
-    for (index, item) in group.iter().enumerate() {
-        let (item_start, item_end) = item.window_us();
-        let mut duration = item_end.saturating_sub(item_start);
-        if chain_family(&item.kind) != "text" && duration < PREFERRED_CHAIN_HOLD_US {
-            duration = PREFERRED_CHAIN_HOLD_US;
-        }
-        let segment_start = if index == 0 {
-            item_start
-        } else {
-            cursor.saturating_add(handoff_us)
-        };
-        // Include a segment only when its own readable window fits before the
-        // scene end. A later clamp cannot invent the missing time: it used to
-        // leave a 300-900ms caption flash at the tail of every tight scene.
-        if segment_start.saturating_add(MIN_CHAIN_SEGMENT_US) > end {
-            break;
-        }
-        fitted = index + 1;
-        cursor = segment_start.saturating_add(duration);
-    }
-    fitted
 }
 
 /// One segment of a chain container: the typed producer side of the
@@ -915,6 +912,7 @@ fn fuse_chain(
     handoff_us: i64,
     image_motions: &[String],
     seed: &str,
+    cumulative: bool,
 ) -> PlanItemV2 {
     let first = &group[0];
     let start_us = group
@@ -937,6 +935,7 @@ fn fuse_chain(
         _ => ("mixed_chain", "MIXED_CHAIN"),
     };
     let mut cursor_us = start_us;
+    let mut chain_end_us = start_us;
     let mut segments: Vec<Value> = Vec::with_capacity(group.len());
     let mut motions: Vec<Value> = Vec::with_capacity(group.len());
     let mut assets: Vec<AssetRefV2> = Vec::new();
@@ -948,23 +947,18 @@ fn fuse_chain(
         if chain_family(&item.kind) != "text" && duration_us < PREFERRED_CHAIN_HOLD_US {
             duration_us = PREFERRED_CHAIN_HOLD_US;
         }
-        let segment_start_us = if index == 0 {
-            item_start
-        } else {
-            cursor_us.saturating_add(handoff_us)
-        };
-        // Every image segment must animate on entry: a segment with no motion
-        // is a still image swapped in place, which is exactly what makes a
-        // chain read as "one image behind the other" instead of a sequence.
-        // The entrance is drawn from the run's certified image pool, never a
-        // hardcoded id (ANIMRAND-04). An empty pool leaves it empty: the seal
-        // rejects the segment instead of hiding a broken catalog.
+        let segment_start_us =
+            cumulative::segment_start(cumulative, index, item_start, cursor_us, handoff_us);
+        // Every image segment needs an entrance from the run's certified image
+        // pool, never a hardcoded id (ANIMRAND-04); an empty pool stays empty
+        // and the seal rejects the segment rather than hide a broken catalog.
         let motion_id = if item.motion_id.trim().is_empty() && chain_family(&item.kind) == "image" {
             let pool: Vec<&str> = image_motions.iter().map(String::as_str).collect();
             seeded_preset(seed, &item.scene_id, &item.id, "chain_image", &pool).unwrap_or_default()
         } else {
             item.motion_id.clone()
         };
+        duration_us = cumulative::segment_duration(cumulative, item_start, item_end, duration_us);
         let segment = ChainSegment {
             text: item.text.clone(),
             group_id: item.group_id.clone(),
@@ -1005,6 +999,7 @@ fn fuse_chain(
         segments.push(serde_json::to_value(&segment).expect("chain segment serializes"));
         motions.push(json!(motion_id));
         cursor_us = segment_start_us.saturating_add(duration_us);
+        chain_end_us = chain_end_us.max(cumulative::projected_end(cumulative, item_end, cursor_us));
         for asset in &item.asset_refs {
             if asset.asset_id.trim().is_empty() || !seen_assets.insert(asset.asset_id.clone()) {
                 continue;
@@ -1020,7 +1015,7 @@ fn fuse_chain(
     params.insert("chain_motions".to_string(), Value::Array(motions));
     params.insert("chain_count".to_string(), json!(group.len()));
     params.insert("chain_camera".to_string(), json!("fly_under_fade"));
-    params.insert("chain_gap_us".to_string(), json!(handoff_us));
+    cumulative::insert_params(&mut params, handoff_us, cumulative);
     let legacy_text = if first.text.trim().is_empty() {
         group
             .iter()
@@ -1042,9 +1037,10 @@ fn fuse_chain(
         template_id: template.to_string(),
         text: legacy_text,
         start_ms: start_us / 1000,
-        end_ms: (cursor_us + 999) / 1000,
+        end_ms: (cumulative::projected_end(cumulative, chain_end_us, cursor_us) + 999) / 1000,
         start_us,
-        duration_us: cursor_us.saturating_sub(start_us),
+        duration_us: cumulative::projected_end(cumulative, chain_end_us, cursor_us)
+            .saturating_sub(start_us),
         asset_refs: assets,
         params: Some(Value::Object(params)),
         ..PlanItemV2::default()

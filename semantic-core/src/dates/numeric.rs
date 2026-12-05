@@ -99,6 +99,31 @@ fn try_iso_or_yyyy(
     Some(cursor)
 }
 
+/// A four-digit year is explicit without a preceding preposition when a
+/// month name follows it ("1998 marzo"), a CJK year unit follows it
+/// ("2023年"), Turkish attaches a case suffix ("2020'de"), or the year
+/// closes its sentence ("... protestierte 2023."). Model years and product
+/// identifiers keep an open tail ("a 2016 Dodge Charger").
+fn explicit_year_context(following: &str, after: &str) -> bool {
+    if month_names()
+        .iter()
+        .any(|(month, _)| month.eq_ignore_ascii_case(following))
+    {
+        return true;
+    }
+    let trimmed = after.trim_start();
+    if ["年", "年度", "年间"]
+        .iter()
+        .any(|suffix| trimmed.starts_with(suffix))
+    {
+        return true;
+    }
+    matches!(following, "'de" | "'da" | "'te" | "'ta" | "yılında" | "yıl")
+        || after.starts_with('\n')
+        || trimmed.is_empty()
+        || matches!(trimmed.chars().next(), Some('.' | '!' | '?'))
+}
+
 /// A four-digit number is a year only when nearby language marks it as time.
 /// This avoids turning model years ("a 2016 Dodge") and product numbers
 /// ("bottles of 1942") into dates while retaining common narrated forms such
@@ -124,26 +149,9 @@ fn has_temporal_year_context(source: &str, start: usize, end: usize, _language: 
     let previous = before_words.last().map(String::as_str).unwrap_or_default();
     let following = after_words.first().map(String::as_str).unwrap_or_default();
 
-    // A year directly before a month is an unambiguous year-month surface,
-    // even when the preceding prose has no date preposition ("1998 marzo").
-    if month_names()
-        .iter()
-        .any(|(month, _)| month.eq_ignore_ascii_case(following))
-    {
-        return true;
-    }
-
-    // Chinese and Japanese write the year unit immediately after the digits.
-    let trimmed_after = after.trim_start();
-    if ["年", "年度", "年间"]
-        .iter()
-        .any(|suffix| trimmed_after.starts_with(suffix))
-    {
-        return true;
-    }
-    // Turkish often attaches a temporal case suffix with an apostrophe:
-    // "2020'de" / "2020'da".
-    if matches!(following, "'de" | "'da" | "'te" | "'ta" | "yılında" | "yıl") {
+    // A year before a month, a CJK year unit, a Turkish case suffix or a
+    // sentence-final year is explicit without a preceding preposition.
+    if explicit_year_context(following, after) {
         return true;
     }
 
@@ -190,6 +198,9 @@ fn has_temporal_year_context(source: &str, start: usize, end: usize, _language: 
         "durant",
         "im",
         "am",
+        "jahr",
+        "jahre",
+        "jahres",
         "seit",
         "von",
         "em",

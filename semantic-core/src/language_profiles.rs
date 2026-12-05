@@ -65,11 +65,7 @@ pub fn get(language: &str) -> Option<&'static LanguageProfile> {
     if key.is_empty() {
         return None;
     }
-    let base = key
-        .split(['-', '_'])
-        .next()
-        .filter(|part| !part.is_empty())
-        .unwrap_or(&key);
+    let base = crate::text::base_language(&key);
     profiles().get(&key).or_else(|| profiles().get(base))
 }
 

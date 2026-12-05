@@ -88,6 +88,137 @@ fn event_participant_uses_udpipe_subject_dependency() {
 }
 
 #[test]
+fn interposed_adverb_keeps_the_active_subject_as_the_agent() {
+    let source = "Maya Chen nicht überfiel 2023.";
+    let trigger_start = source.find("überfiel").unwrap();
+    let person = candidate(source, "Maya Chen", "person_1", "PERSON");
+    let tokens = vec![
+        visualner::AnalyzedToken {
+            text: "Maya".into(),
+            lemma: Some("Maya".into()),
+            upos: Some("PROPN".into()),
+            features: None,
+            dependency: Some("flat:name".into()),
+            id: Some(1),
+            head: Some(0),
+            sentence_id: Some(0),
+            start: 0,
+            end: 4,
+        },
+        visualner::AnalyzedToken {
+            text: "Chen".into(),
+            lemma: Some("Chen".into()),
+            upos: Some("PROPN".into()),
+            features: None,
+            dependency: Some("flat:name".into()),
+            id: Some(2),
+            head: Some(1),
+            sentence_id: Some(0),
+            start: 5,
+            end: 9,
+        },
+        visualner::AnalyzedToken {
+            text: "nicht".into(),
+            lemma: Some("nicht".into()),
+            upos: Some("PART".into()),
+            features: None,
+            dependency: Some("advmod".into()),
+            id: Some(3),
+            head: Some(4),
+            sentence_id: Some(0),
+            start: 10,
+            end: 15,
+        },
+        visualner::AnalyzedToken {
+            text: "überfiel".into(),
+            lemma: Some("überfallen".into()),
+            upos: Some("VERB".into()),
+            features: Some("VerbForm=Fin".into()),
+            dependency: Some("root".into()),
+            id: Some(4),
+            head: Some(0),
+            sentence_id: Some(0),
+            start: trigger_start,
+            end: trigger_start + "überfiel".len(),
+        },
+    ];
+    let sentences = semantic_core::split_sentences(source, "de", None);
+    let candidates = [person];
+    let found = nearest_candidate_with_adverb_subject(
+        &candidates,
+        &tokens,
+        trigger_start,
+        trigger_start + "überfiel".len(),
+        &sentences[0],
+        "subject",
+        false,
+    );
+    assert_eq!(found.map(|value| value.id.as_str()), Some("person_1"));
+}
+
+/// The adverb fallback must honour the caller's `allow_work_subject` flag,
+/// exactly like `nearest_candidate` does on the syntactic path. A WORK span is
+/// otherwise eligible only for an object.
+#[test]
+fn the_adverb_fallback_honours_allow_work_subject() {
+    let source = "Maya Chen nicht überfiel 2023.";
+    let trigger_start = source.find("überfiel").unwrap();
+    let trigger_end = trigger_start + "überfiel".len();
+    let work = candidate(source, "Maya Chen", "work_1", "WORK");
+    let tokens = vec![
+        visualner::AnalyzedToken {
+            text: "nicht".into(),
+            lemma: Some("nicht".into()),
+            upos: Some("PART".into()),
+            features: None,
+            dependency: Some("advmod".into()),
+            id: Some(3),
+            head: Some(4),
+            sentence_id: Some(0),
+            start: 10,
+            end: 15,
+        },
+        visualner::AnalyzedToken {
+            text: "überfiel".into(),
+            lemma: Some("überfallen".into()),
+            upos: Some("VERB".into()),
+            features: Some("VerbForm=Fin".into()),
+            dependency: Some("root".into()),
+            id: Some(4),
+            head: Some(0),
+            sentence_id: Some(0),
+            start: trigger_start,
+            end: trigger_end,
+        },
+    ];
+    let sentences = semantic_core::split_sentences(source, "de", None);
+    let candidates = [work];
+    let allowed = nearest_candidate_with_adverb_subject(
+        &candidates,
+        &tokens,
+        trigger_start,
+        trigger_end,
+        &sentences[0],
+        "subject",
+        true,
+    );
+    assert_eq!(allowed.map(|value| value.id.as_str()), Some("work_1"));
+    let refused = nearest_candidate_with_adverb_subject(
+        &candidates,
+        &tokens,
+        trigger_start,
+        trigger_end,
+        &sentences[0],
+        "subject",
+        false,
+    );
+    assert!(
+        refused.is_none(),
+        "a WORK subject must stay refused when the caller disallows it"
+    );
+}
+
+#[test]
 fn passive_event_links_the_agent_from_udpipe_oblique_agent() {
     let source = "La Repubblica fu fondata da Eugenio Scalfari.";
     let trigger_start = source.find("fondata").unwrap();

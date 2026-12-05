@@ -47,7 +47,7 @@ fn given_name_inventory() -> &'static GivenNameInventory {
 /// Gender evidence for the first token in a grounded full name. Names absent
 /// from the curated language inventory stay `unknown` and remain compatible.
 pub fn given_name_gender(language: &str, full_name: &str) -> &'static str {
-    let language = language.split(['-', '_']).next().unwrap_or(language);
+    let language = crate::text::base_language(language);
     let given_name = full_name.split_whitespace().next().unwrap_or("");
     let Some(lists) = given_name_inventory().languages.get(language) else {
         return "unknown";
@@ -73,7 +73,7 @@ pub fn given_name_gender(language: &str, full_name: &str) -> &'static str {
 
 /// Whether a name opener has curated given-name evidence in its language.
 pub fn is_curated_given_name(language: &str, surface: &str) -> bool {
-    let language = language.split(['-', '_']).next().unwrap_or(language);
+    let language = crate::text::base_language(language);
     let given_name = surface.split_whitespace().next().unwrap_or("");
     given_name_inventory()
         .languages
@@ -328,7 +328,7 @@ fn build_inflected_place_index(
     let mut index: BTreeMap<String, std::collections::HashSet<String>> = BTreeMap::new();
     let mut canonicals: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
     for (language, table) in &place_inflections.languages {
-        let key = language.split(['-', '_']).next().unwrap_or("").to_string();
+        let key = crate::text::base_language(language).to_string();
         for (canonical, forms) in &table.places {
             for form in forms {
                 let lower = form.to_lowercase();
@@ -513,7 +513,7 @@ impl Lexicon {
         {
             return true;
         }
-        let key = language.split(['-', '_']).next().unwrap_or("");
+        let key = crate::text::base_language(language);
         // A function word of the text's own language is not a place, whatever
         // the index says: the index is matched case-insensitively, so a
         // sentence-initial function word that also names a town elsewhere
@@ -576,7 +576,7 @@ impl Lexicon {
     /// Canonical place name for a locale-scoped inflected surface. This is
     /// exact alias resolution, never a fuzzy match against the gazetteer.
     pub fn canonical_place(&self, surface: &str, language: &str) -> Option<&str> {
-        let key = language.split(['-', '_']).next().unwrap_or("");
+        let key = crate::text::base_language(language);
         self.place_canonicals
             .get(key)?
             .get(&surface.to_lowercase())
@@ -587,7 +587,7 @@ impl Lexicon {
     /// policy uses the nominative apposition (Polish). `None` keeps the source
     /// surface (Russian).
     pub fn canonical_query_place(&self, surface: &str, language: &str) -> Option<&str> {
-        let key = language.split(['-', '_']).next().unwrap_or("");
+        let key = crate::text::base_language(language);
         self.place_inflections
             .languages
             .get(key)
@@ -597,7 +597,7 @@ impl Lexicon {
 
     /// Object terms of one BCP-47 language; empty for unsupported languages.
     pub fn object_terms(&self, language: &str) -> &[String] {
-        let key = language.split(['-', '_']).next().unwrap_or("");
+        let key = crate::text::base_language(language);
         self.objects
             .terms
             .get(key)

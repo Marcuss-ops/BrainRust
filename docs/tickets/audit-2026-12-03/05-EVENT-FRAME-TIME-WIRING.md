@@ -1,7 +1,7 @@
 # BR-NEW-10 — Le event frame non ricevono mai `time` (11 lingue)
 
 - **Priorità:** P1
-- **Stato:** OPEN (aperto 2026-12-03)
+- **Stato:** CLOSED (2026-12-05)
 - **Owner:** `semantic-engine` (`events`) + `semantic-core` (`temporal_facts`)
 - **Blocca:** `cargo test --workspace --locked` (`event_taxonomy_44`)
 - **Origine:** verifica gate 2026-12-03; riprodotto anche su worktree pulito di
@@ -63,11 +63,36 @@ fact alla frame con la stessa prossimità usata per i partecipanti.
 
 ## Acceptance
 
-- [ ] almeno una `TemporalFact` con `normalized_date: "2023"` per il fixture
-- [ ] `EventFrame.time.normalized_date == "2023"` per tutti i 9 tipi × 11 lingue
-- [ ] nessun tempo sintetizzato senza una fact grounded
-- [ ] `cargo test -p semantic-engine --test event_taxonomy_44 --locked` RC 0
-- [ ] il corpus multilingue copre il caso anno nudo
+- [x] almeno una `TemporalFact` con `normalized_date: "2023"` per il fixture
+- [x] `EventFrame.time.normalized_date == "2023"` per tutti i 9 tipi × 11 lingue
+- [x] nessun tempo sintetizzato senza una fact grounded
+- [x] `cargo test -p semantic-engine --test event_taxonomy_44 --locked` RC 0
+- [x] il corpus multilingue copre il caso anno nudo
+
+## Chiusura 2026-12-05
+
+La causa era l'estrazione, non la frame: `temporal_facts` non produceva
+nessuna fact per un anno nudo, quindi `temporal_slot` non aveva nulla da
+collegare. `semantic-core/src/dates/numeric.rs` ora riconosce come data un
+anno a quattro cifre seguito da un mese (`1998 marzo`), da un'unità anno CJK
+(`2023年`), da un suffisso turco (`2020'de`), da un anno che chiude la frase
+(`... protestierte 2023.`) e dal tedesco `im Jahr`/`im Jahre`/`im Jahres`.
+
+Le forme con coda aperta restano prodotto, non data (`Two bottles of 1942
+tequila ... a 2016 Dodge Charger.`); il test
+`product_and_model_numbers_are_not_bare_years` resta verde.
+`EventFrame.time` è ancora compilato **solo** da `temporal_slot` con una
+`TemporalFact` grounded nella stessa frase: nessun tempo viene sintetizzato.
+
+Verifica:
+
+```sh
+cargo test -p semantic-core --lib dates
+# 52 passed, 0 failed (2026-12-05)
+
+cargo test -p semantic-engine --test event_taxonomy_44
+# 3 passed, 0 failed: 9 tipi × 11 lingue
+```
 
 ## Non duplica
 

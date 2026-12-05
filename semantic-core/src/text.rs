@@ -20,6 +20,16 @@
 
 use unicode_normalization::UnicodeNormalization;
 
+/// The base language of a BCP-47 tag: `it-CH` -> `it`, `zh-Hans` -> `zh`.
+///
+/// `split` always yields at least one item, so the input is the fallback and
+/// this helper never invents a language. Every table lookup uses it instead of
+/// carrying its own `split(['-', '_'])`, which had drifted into three
+/// different fallbacks (`language`, `""` and a dead `"en"`).
+pub fn base_language(language: &str) -> &str {
+    language.split(['-', '_']).next().unwrap_or(language)
+}
+
 /// Folds the apostrophe variants produced by typographic sources onto ASCII
 /// `'` so `l’uomo` and `l'uomo` are the same token.
 pub fn fold_apostrophe(character: char) -> char {
@@ -290,5 +300,14 @@ mod tests {
         for rejected in ["", "tre", "3.5.1", "3,5.1", "-3", "3%"] {
             assert!(!is_numeric_token(rejected), "{rejected:?} is not numeric");
         }
+    }
+
+    #[test]
+    fn base_language_strips_region_and_script_without_inventing_one() {
+        assert_eq!(base_language("it"), "it");
+        assert_eq!(base_language("it-CH"), "it");
+        assert_eq!(base_language("zh_Hans"), "zh");
+        assert_eq!(base_language("sr-Latn-RS"), "sr");
+        assert_eq!(base_language(""), "");
     }
 }

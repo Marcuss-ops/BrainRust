@@ -161,7 +161,7 @@ pub(super) fn drop_text_phrases_shadowed_by_numeric_cards(
         .filter(|item| {
             matches!(
                 item.template_id.as_str(),
-                "TIMELINE_DATE_CARD" | "METRIC_STAT_CARD"
+                crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD | "METRIC_STAT_CARD"
             )
         })
         .filter_map(|item| {
@@ -694,7 +694,7 @@ pub(super) fn assign_numeric_motions(items: &mut [PlanItemV2], request: &Editori
     let mut cursors: BTreeMap<&'static str, usize> = BTreeMap::new();
     for item in items.iter_mut() {
         let lane = match item.template_id.as_str() {
-            "TIMELINE_DATE_CARD" => NumericLane::Date,
+            crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD => NumericLane::Date,
             "METRIC_STAT_CARD" => NumericLane::Metric,
             _ => continue,
         };

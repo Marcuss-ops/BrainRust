@@ -244,7 +244,7 @@ pub(super) fn cascade_content_priority(item: &CascadeEntranceItem) -> i32 {
             | "DATE"
             | "TIME"
             | "METRIC_STAT_CARD"
-            | "TIMELINE_DATE_CARD"
+            | crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD
     ) || matches!(
         kind.as_str(),
         "number" | "metric_stat" | "timeline_date" | "date" | "time"

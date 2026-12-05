@@ -371,7 +371,7 @@ fn has_word_boundary(text: &str, end: usize) -> bool {
 /// global table is always available through [`global`].
 pub fn language_cues(language: &str) -> &'static LanguageChartCues {
     static EMPTY: OnceLock<LanguageChartCues> = OnceLock::new();
-    let base = language.split(['-', '_']).next().unwrap_or(language);
+    let base = crate::text::base_language(language);
     chart_cues()
         .by_language
         .get(base)

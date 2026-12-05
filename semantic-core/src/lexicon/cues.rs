@@ -69,7 +69,7 @@ pub struct IntroAgendaLexicon {
 
 impl IntroAgendaLexicon {
     pub fn is_spoiler(&self, language: &str, text: &str) -> bool {
-        let key = language.split(['-', '_']).next().unwrap_or(language);
+        let key = crate::text::base_language(language);
         let cues = self
             .spoiler_cues
             .get(key)
@@ -157,7 +157,7 @@ impl AttributePredicates {
         lemma: &str,
         dimension: &str,
     ) -> Option<&AttributePredicateDef> {
-        let key = language.split(['-', '_']).next().unwrap_or(language);
+        let key = crate::text::base_language(language);
         let lemma = lemma.to_lowercase();
         self.predicates.iter().find(|predicate| {
             predicate.dimension == dimension
@@ -182,7 +182,7 @@ impl AttributePredicates {
 
     /// Localized display label for a canonical attribute name.
     pub fn label<'a>(&'a self, canonical: &str, language: &str) -> Option<&'a str> {
-        let key = language.split(['-', '_']).next().unwrap_or(language);
+        let key = crate::text::base_language(language);
         self.predicates
             .iter()
             .find(|entry| entry.canonical == canonical)
@@ -199,7 +199,7 @@ impl AttributePredicates {
     /// Localized singular/plural unit surfaces for an extractor-owned
     /// property (`age`).
     pub fn units<'a>(&'a self, canonical: &str, language: &str) -> &'a [String] {
-        let key = language.split(['-', '_']).next().unwrap_or(language);
+        let key = crate::text::base_language(language);
         self.extractors
             .iter()
             .find(|entry| entry.canonical == canonical)
@@ -282,7 +282,7 @@ pub struct RelationCues {
 }
 
 fn cues_for<'a>(table: &'a BTreeMap<String, Vec<String>>, language: &str) -> &'a [String] {
-    let key = language.split(['-', '_']).next().unwrap_or("en");
+    let key = crate::text::base_language(language);
     table
         .get(key)
         .or_else(|| table.get("default"))

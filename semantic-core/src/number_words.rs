@@ -74,7 +74,7 @@ pub fn rules(language: &str) -> Option<&'static NumberWordRules> {
     if let Some(rules) = file().get(&lower) {
         return Some(rules);
     }
-    let base = lower.split(['-', '_']).next().unwrap_or(&lower);
+    let base = crate::text::base_language(&lower);
     file().get(base)
 }
 

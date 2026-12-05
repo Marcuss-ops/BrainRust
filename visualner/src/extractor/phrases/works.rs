@@ -12,7 +12,7 @@ pub(crate) fn work_title_candidates(
     source: &str,
     language: &str,
 ) -> Vec<Candidate> {
-    let base_language = language.split(['-', '_']).next().unwrap_or(language);
+    let base_language = semantic_core::text::base_language(language);
     if !base_language.eq_ignore_ascii_case("it") {
         return Vec::new();
     }

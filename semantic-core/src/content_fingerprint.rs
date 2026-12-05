@@ -50,59 +50,61 @@ where
 /// being skipped: an unreadable directory must not fingerprint like an empty
 /// one, or two broken deployments could reuse each other's cached analysis.
 /// The error strings contain only the relative path, never the absolute root.
-pub fn directory_fingerprint(root: &Path, domain: &[u8]) -> String {
-    fn collect(
-        root: &Path,
-        dir: &Path,
-        files: &mut Vec<(String, PathBuf)>,
-        errors: &mut Vec<String>,
-    ) {
-        let relative_dir = dir
-            .strip_prefix(root)
-            .unwrap_or(dir)
-            .to_string_lossy()
-            .replace('\\', "/");
-        let entries = match std::fs::read_dir(dir) {
-            Ok(entries) => entries,
+/// Collects the directory entries and their read failures. Extracted so the
+/// fingerprint stays a linear hash builder instead of a nested walker.
+fn collect_directory(
+    root: &Path,
+    dir: &Path,
+    files: &mut Vec<(String, PathBuf)>,
+    errors: &mut Vec<String>,
+) {
+    let relative_dir = dir
+        .strip_prefix(root)
+        .unwrap_or(dir)
+        .to_string_lossy()
+        .replace('\\', "/");
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            errors.push(format!("dir:{relative_dir}:{error}"));
+            return;
+        }
+    };
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
             Err(error) => {
-                errors.push(format!("dir:{relative_dir}:{error}"));
-                return;
+                errors.push(format!("entry:{relative_dir}:{error}"));
+                continue;
             }
         };
-        for entry in entries {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error) => {
-                    errors.push(format!("entry:{relative_dir}:{error}"));
-                    continue;
-                }
-            };
-            let path = entry.path();
-            let relative = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            let metadata = match entry.metadata() {
-                Ok(metadata) => metadata,
-                Err(error) => {
-                    errors.push(format!("metadata:{relative}:{error}"));
-                    continue;
-                }
-            };
-            if metadata.is_dir() {
-                collect(root, &path, files, errors);
-            } else if metadata.is_file() {
-                files.push((relative, path));
-            } else {
-                errors.push(format!("unsupported:{relative}"));
+        let path = entry.path();
+        let relative = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let metadata = match entry.metadata() {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                errors.push(format!("metadata:{relative}:{error}"));
+                continue;
             }
+        };
+        if metadata.is_dir() {
+            collect_directory(root, &path, files, errors);
+        } else if metadata.is_file() {
+            files.push((relative, path));
+        } else {
+            errors.push(format!("unsupported:{relative}"));
         }
     }
+}
 
+pub fn directory_fingerprint(root: &Path, domain: &[u8]) -> String {
     let mut files = Vec::new();
     let mut errors = Vec::new();
-    collect(root, root, &mut files, &mut errors);
+    collect_directory(root, root, &mut files, &mut errors);
     files.sort_by(|left, right| left.0.cmp(&right.0));
     errors.sort();
     let mut hasher = Sha256::new();

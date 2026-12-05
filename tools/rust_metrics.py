@@ -12,6 +12,17 @@ from __future__ import annotations
 import os
 import re
 
+def is_test_path(path: str) -> bool:
+    """True for unit-test modules and integration-test files.
+
+    The structural budget and the dead-code census must agree on what a test
+    is; keeping the rule here gives both gates one owner.
+    """
+    parts = path.split("/")
+    base = parts[-1]
+    return "tests" in parts[:-1] or base.endswith("_tests.rs") or base.endswith("_test.rs")
+
+
 RAW_START_RE = re.compile(r'b?r(#*)"')
 CHAR_LITERAL_RE = re.compile(r"'(?:\\.|[^'\\])'")
 FN_RE = re.compile(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)")

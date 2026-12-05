@@ -219,7 +219,7 @@ pub(crate) fn has_series_context(sentence: &str, point_count: usize, language: &
     {
         return true;
     }
-    let language = language.split(['-', '_']).next().unwrap_or(language);
+    let language = semantic_core::text::base_language(language);
     if semantic_core::units::language_units(language).is_some_and(|units| {
         units
             .predicates
