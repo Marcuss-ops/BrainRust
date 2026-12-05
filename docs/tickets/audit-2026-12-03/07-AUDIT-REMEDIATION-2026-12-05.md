@@ -1,7 +1,8 @@
 # BR-NEW-12 — Bonifica dei finding dell'audit 2026-12-05
 
 - **Priorità:** P1
-- **Stato:** IN VERIFICA (2026-12-05)
+- **Stato:** VERIFICATO (2026-12-05); restano solo i passi esterni del ticket
+  BR-NEW-07 (push, parità cross-repo) e BR-NEW-09 (benchmark).
 - **Owner:** workspace `BrainRust` (`semantic-engine`, `overlay-compiler`,
   `semantic-core`, `visualner`, `tools`)
 - **Origine:** audit read-only del 2026-12-05 sul worktree `d0fe623` + wave
@@ -44,6 +45,7 @@
 ```sh
 cargo fmt --all -- --check                    # RC 0
 cargo check --workspace --all-targets --locked # RC 0 (14m 17s, target condiviso)
+cargo clippy --workspace --all-targets --locked -- -D warnings # RC 0
 cargo test -p semantic-engine --lib poisoned   # 2 passed
 cargo test -p semantic-engine --lib the_adverb_fallback # 1 passed
 cargo test -p overlay-compiler --lib cumulative # 8 passed

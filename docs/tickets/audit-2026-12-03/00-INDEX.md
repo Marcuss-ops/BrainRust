@@ -36,7 +36,7 @@ ticket duplicato.
 | [BR-NEW-07](02-CI-PUBLICATION-AND-GOLDEN-PARITY.md) | P1 | Conferma CI pubblica e parità golden | OPEN | push + parità |
 | [BR-NEW-08](03-STRUCTURAL-DEBT-RATCHET.md) | P1 | Ridurre le 142 eccezioni strutturali | OPEN | — |
 | [BR-NEW-09](04-PERFORMANCE-EVIDENCE.md) | P2 | Benchmark e profiling mancanti | OPEN | — |
-| [BR-NEW-12](07-AUDIT-REMEDIATION-2026-12-05.md) | P1 | Bonifica dei finding dell'audit 2026-12-05 | IN VERIFICA | — |
+| [BR-NEW-12](07-AUDIT-REMEDIATION-2026-12-05.md) | P1 | Bonifica dei finding dell'audit 2026-12-05 | VERIFICATO | restano push, parità cross-repo e benchmark |
 
 ## Bonifica dell'audit 2026-12-05
 
