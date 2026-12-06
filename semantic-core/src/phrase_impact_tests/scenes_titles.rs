@@ -12,6 +12,18 @@ fn topic_with_digits_validates_when_it_matches_scene_text() {
 }
 
 #[test]
+fn truncated_topic_keeps_the_authored_quoted_title_whole() {
+    // The song/index topic can arrive as the tail of the authored title
+    // ("la vita" against «Per tutta la vita»). The quoted card is the title;
+    // the topic is only a retrieval hint, so it must not truncate it.
+    let text = "La canzone «Per tutta la vita», lanciata nel 1984, cambiò la carriera del duo.";
+    let (title, status, source) = select_scene_title(text, Some("la vita"), &lexicon_stopword_set("it"));
+    assert_eq!(status, "resolved");
+    assert_eq!(source, "quoted_title");
+    assert_eq!(title.unwrap(), "Per tutta la vita");
+}
+
+#[test]
 fn scene_highlights_keep_distinct_offsets_for_repeated_text() {
     let scene = "The factory closed. Workers left the town.";
     let transcript = format!("{scene} {scene}");

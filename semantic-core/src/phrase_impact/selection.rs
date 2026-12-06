@@ -85,6 +85,38 @@ pub(super) fn title_case_phrase(phrase: &str) -> String {
         .join(" ")
 }
 
+/// First authored quoted span in the scene text, if any. The quotes are the
+/// producer's own title markup, so they outrank a truncated topic hint.
+fn quoted_title(text: &str) -> Option<String> {
+    for (open, close) in [('«', '»'), ('“', '”')] {
+        if let Some(start) = text.find(open) {
+            let rest = &text[start + open.len_utf8()..];
+            if let Some(end) = rest.find(close) {
+                let inner = rest[..end]
+                    .trim()
+                    .trim_end_matches([',', '.', ';', ':', '!', '?'])
+                    .trim();
+                if !inner.is_empty() {
+                    return Some(inner.to_string());
+                }
+            }
+        }
+    }
+    if let Some(start) = text.find('"') {
+        let rest = &text[start + 1..];
+        if let Some(end) = rest.find('"') {
+            let inner = rest[..end]
+                .trim()
+                .trim_end_matches([',', '.', ';', ':', '!', '?'])
+                .trim();
+            if !inner.is_empty() {
+                return Some(inner.to_string());
+            }
+        }
+    }
+    None
+}
+
 /// Topic-first title selection: topic is a prioritized candidate validated
 /// against the real scene text, never blind truth. Falls back to an extracted
 /// nominal keyphrase; returns None (unavailable) instead of inventing one.
@@ -93,6 +125,20 @@ pub(super) fn select_scene_title(
     topic: Option<&str>,
     stopwords: &HashSet<String>,
 ) -> (Option<String>, String, String) {
+    // A quoted authored title is the most faithful surface available. In
+    // particular, a topic that is only a suffix of that title ("la vita"
+    // against «Per tutta la vita») must not truncate it: the quote is the
+    // complete card, while the topic is a retrieval hint.
+    if let (Some(topic), Some(quoted)) = (topic, quoted_title(scene_text)) {
+        let topic_norm = topic.trim().to_lowercase();
+        let quoted_norm = quoted.to_lowercase();
+        if !topic_norm.is_empty()
+            && quoted_norm.ends_with(&topic_norm)
+            && quoted_norm.split_whitespace().count() > topic_norm.split_whitespace().count()
+        {
+            return (Some(quoted), "resolved".into(), "quoted_title".into());
+        }
+    }
     if let Some(raw) = topic.map(str::trim).filter(|t| !t.is_empty()) {
         let normalized = raw.replace(['-', '_'], " ");
         let topic_tokens: Vec<String> = normalized

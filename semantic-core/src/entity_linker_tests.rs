@@ -465,3 +465,26 @@ fn a_visual_concept_never_gets_an_identity_intent() {
         .all(|intent| intent.kind != "identity"));
     assert_eq!(concept.role, EntityRole::VisualConcept);
 }
+
+#[test]
+fn stage_name_and_legal_name_link_to_one_seed_identity() {
+    // "Al Bano" is the stage name of Albano Carrisi. Both surfaces must link
+    // to the curated seed entry, otherwise the projection mints one canonical
+    // entity (and one image-catalog pool) per spelling.
+    let text = "Al Bano e Albano Carrisi sono la stessa persona.";
+    let identities = vec![
+        identity("person_01", "Al Bano", "PERSON", "s1"),
+        identity("person_02", "Albano Carrisi", "PERSON", "s1"),
+    ];
+    let linked = link_all("it", &[("s1", text)], &identities);
+    assert_eq!(linked.len(), 2);
+    for entity in &linked {
+        assert_eq!(
+            entity.link_status,
+            LinkStatus::Linked,
+            "{} must link to the curated seed",
+            entity.canonical_surface
+        );
+        assert_eq!(entity.canonical_name, "Al Bano");
+    }
+}

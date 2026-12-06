@@ -2755,6 +2755,66 @@
         "ammunition",
         "armory"
       ]
+    },
+    {
+      "id": "wd:Q263621",
+      "canonical_name": "Al Bano",
+      "entity_type": "PERSON",
+      "gloss": "Italian singer, stage name of Albano Carrisi",
+      "negative_constraints": [],
+      "aliases": {
+        "en": [
+          "Al Bano",
+          "Albano Carrisi",
+          "Al Bano Carrisi"
+        ],
+        "it": [
+          "Al Bano",
+          "Albano Carrisi",
+          "Al Bano Carrisi"
+        ],
+        "pt": [
+          "Al Bano",
+          "Albano Carrisi"
+        ]
+      },
+      "context_terms": [
+        "cantante",
+        "Romina Power",
+        "Cellino San Marco",
+        "Sanremo"
+      ],
+      "counter_terms": []
+    },
+    {
+      "id": "wd:Q2289691",
+      "canonical_name": "Ylenia Carrisi",
+      "entity_type": "PERSON",
+      "gloss": "Italian actress and showgirl, daughter of Al Bano and Romina Power",
+      "negative_constraints": [],
+      "aliases": {
+        "en": [
+          "Ylenia Carrisi",
+          "Ylenia Maria Sole",
+          "Ylenia Maria Sole Carrisi"
+        ],
+        "it": [
+          "Ylenia Carrisi",
+          "Ylenia Maria Sole",
+          "Ylenia Maria Sole Carrisi"
+        ],
+        "pt": [
+          "Ylenia Carrisi",
+          "Ylenia Maria Sole"
+        ]
+      },
+      "context_terms": [
+        "scomparsa",
+        "New Orleans",
+        "Al Bano",
+        "Romina Power"
+      ],
+      "counter_terms": []
     }
   ]
 }
