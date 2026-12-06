@@ -665,6 +665,48 @@ fn clip_start_light_leak_straddles_the_cut_without_moving_the_timeline() {
 }
 
 #[test]
+fn overlay_end_light_leaks_end_with_the_last_visible_frame() {
+    let mut request = request();
+    request.canvas.light_leak_on_overlay_end = true;
+    let compiled = compile_plan(&request).expect("plan");
+    let overlays = compiled
+        .plan
+        .items
+        .iter()
+        .filter(|item| item.kind != "light_leak" && item.duration_us > 0)
+        .map(|item| (item.start_us, item.duration_us))
+        .collect::<Vec<_>>();
+    let leaks = compiled
+        .plan
+        .items
+        .iter()
+        .filter(|item| item.kind == "light_leak")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        overlays.len(),
+        leaks.len(),
+        "one exit leak per admitted overlay"
+    );
+    for leak in &leaks {
+        assert!(leak.motion_id.starts_with("lightleak_"));
+        assert!(leak.start_us >= 0);
+        assert!(leak.duration_us <= LIGHT_LEAK_MAX_DURATION_US);
+        // The editorial contract for an exit leak is at most one second: the
+        // shared media-constants cap must never let it grow past that.
+        assert!(leak.duration_us <= 1_000_000);
+        let leak_end_us = leak.start_us + leak.duration_us;
+        assert!(
+            overlays
+                .iter()
+                .any(|(start, duration)| start + duration == leak_end_us),
+            "leak {} ends at {} with no overlay last frame",
+            leak.id,
+            leak_end_us
+        );
+    }
+}
+
+#[test]
 fn recap_window_fills_three_cards_when_it_has_room() {
     let mut request = request();
     request.scenes[0].duration_ms = 12_000;

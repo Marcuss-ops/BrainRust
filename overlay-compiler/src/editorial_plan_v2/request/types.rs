@@ -284,6 +284,10 @@ pub struct CanvasV2 {
     /// Emit one deterministic light leak at every admitted overlay start.
     #[serde(default)]
     pub light_leak_on_overlay_start: bool,
+    /// Emit one deterministic light leak anchored to every admitted overlay's
+    /// last visible frame (the exit transition).
+    #[serde(default)]
+    pub light_leak_on_overlay_end: bool,
     /// Per-scene editorial bullet pins. A scene carries at most one projected
     /// bullet, so `scene_id` is the bullet identity. The compiler applies the
     /// pin after the documentary presentation pass, which makes this the

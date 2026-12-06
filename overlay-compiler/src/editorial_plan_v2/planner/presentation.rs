@@ -115,6 +115,62 @@ pub(super) fn append_light_leak_items(
         }
         items.extend(leaks);
     }
+    if request.canvas.light_leak_on_overlay_end {
+        let mut leaks = Vec::new();
+        for overlay in items.iter() {
+            if overlay.kind == "light_leak"
+                || overlay.duration_us <= 0
+                || overlay.start_us < 0
+                || overlay.id.is_empty()
+            {
+                continue;
+            }
+            let Some(scene) = request
+                .scenes
+                .iter()
+                .find(|scene| scene.id == overlay.scene_id)
+            else {
+                continue;
+            };
+            // Anchor the leak to the overlay's last visible frame: the exit
+            // transition ends with the item instead of starting with it. The
+            // sealed audio is the hard boundary, so a leak never plays past
+            // the spoken timeline.
+            let end_us = overlay.start_us.saturating_add(overlay.duration_us);
+            let end_us = if seal_duration > 0 {
+                end_us.min(seal_duration)
+            } else {
+                end_us
+            };
+            let duration = overlay
+                .duration_us
+                .min(LIGHT_LEAK_MAX_DURATION_US)
+                .min(end_us.saturating_sub(overlay.start_us));
+            if duration <= 0 || end_us <= 0 {
+                continue;
+            }
+            let start_us = end_us.saturating_sub(duration).max(0);
+            let id = format!(
+                "light-leak-overlay-end-{}",
+                short_hash(&format!("{}\0{}", request.plan.plan_id, overlay.id))
+            );
+            let mut item = scene_item(
+                id.clone(),
+                scene,
+                "light_leak",
+                "LIGHT_LEAK",
+                start_us,
+                duration,
+                String::new(),
+            );
+            item.group_id = overlay.group_id.clone();
+            item.subgroup_id = id.clone();
+            item.motion_id = light_leak_motion(&seed, &id, &request.canvas.light_leak_motions);
+            mark_motion_origin(&mut item, ORIGIN_AUTO);
+            leaks.push(item);
+        }
+        items.extend(leaks);
+    }
     items
 }
 
