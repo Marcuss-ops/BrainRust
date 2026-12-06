@@ -50,6 +50,38 @@ fn admission_rank(item: &PlanItemV2) -> u8 {
     }
 }
 
+fn editorial_priority(item: &PlanItemV2) -> f64 {
+    item.params
+        .as_ref()
+        .and_then(serde_json::Value::as_object)
+        .and_then(|params| params.get("priority"))
+        .and_then(serde_json::Value::as_f64)
+        .unwrap_or(0.0)
+}
+
+fn admission_order(candidates: &[PlanItemV2]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..candidates.len()).collect();
+    order.sort_by(|left, right| {
+        let left_item = &candidates[*left];
+        let right_item = &candidates[*right];
+        admission_rank(left_item)
+            .cmp(&admission_rank(right_item))
+            // When the phrase ceiling is tight, retain the editorially
+            // strongest grounded phrase. Request order is only the stable
+            // tie-breaker; otherwise an early generic sentence can consume
+            // the slot ahead of an explicitly important phrase later on.
+            .then_with(|| {
+                if left_item.kind == "text_phrase" && right_item.kind == "text_phrase" {
+                    editorial_priority(right_item).total_cmp(&editorial_priority(left_item))
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .then_with(|| left.cmp(right))
+    });
+    order
+}
+
 /// Admits every candidate exactly once. The selection walks the candidates in
 /// [`admission_rank`] order and the survivors are returned in request order, so
 /// the plan keeps its editorial ordering while the priority decides the cuts.
@@ -78,8 +110,7 @@ pub(super) fn admit(
     let mut maps = 0;
     let mut bullets = 0;
     let mut keep = vec![false; candidates.len()];
-    let mut order: Vec<usize> = (0..candidates.len()).collect();
-    order.sort_by_key(|index| (admission_rank(&candidates[*index]), *index));
+    let order = admission_order(&candidates);
     for index in order {
         let item = &candidates[index];
         if request.canvas.maps_only && !is_map(item) {
@@ -1037,8 +1068,9 @@ pub(super) fn finalize_intake(intake: &mut IntakeV2, items: &[PlanItemV2]) {
 
 #[cfg(test)]
 mod tests {
-    use super::group_for;
+    use super::{admission_order, group_for};
     use crate::editorial_plan_v2::response::PlanItemV2;
+    use serde_json::json;
 
     #[test]
     fn numeric_cards_do_not_consume_the_phrase_group_limit() {
@@ -1054,5 +1086,23 @@ mod tests {
 
         assert_eq!("phrases", group_for(&phrase));
         assert_eq!("numbers", group_for(&number));
+    }
+
+    #[test]
+    fn higher_priority_phrase_uses_the_tight_budget_before_an_earlier_generic_phrase() {
+        let generic = PlanItemV2 {
+            id: "generic".to_string(),
+            kind: "text_phrase".to_string(),
+            params: Some(json!({"priority": 0.95})),
+            ..Default::default()
+        };
+        let important = PlanItemV2 {
+            id: "important".to_string(),
+            kind: "text_phrase".to_string(),
+            params: Some(json!({"priority": 1.0})),
+            ..Default::default()
+        };
+
+        assert_eq!(vec![1, 0], admission_order(&[generic, important]));
     }
 }

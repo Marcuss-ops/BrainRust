@@ -7,6 +7,11 @@ use super::*;
 
 mod cumulative;
 
+/// Whether this run requested the opt-in cumulative chain semantics.
+pub(super) fn cumulative_mode_enabled(counts: &std::collections::BTreeMap<String, i64>) -> bool {
+    cumulative::cumulative_enabled(counts)
+}
+
 use crate::editorial_composition::Catalog;
 use crate::editorial_plan_v2::is_chain_kind;
 use crate::EditorialBulletStyleV2;
@@ -177,8 +182,46 @@ pub(super) fn resolve_chain_overlaps_with_scene_ends(
         }
         kept_windows.push((start, end));
     }
+    let reserved_chains: Vec<ReservedChain> = items
+        .iter()
+        .enumerate()
+        .filter(|(index, item)| is_chain_kind(&item.kind) && !dropped.contains(index))
+        .map(|(_, item)| {
+            let (start, end) = item.window_us();
+            ReservedChain {
+                scene_id: item.scene_id.clone(),
+                start_us: start,
+                end_us: end,
+                occupied: chain_occupied_windows(item),
+            }
+        })
+        .collect();
+    fit_resolved_maps_after_chains(&mut items, &reserved_chains, scene_ends);
+    // A map that cannot be moved out of a chain segment wins: maps are the
+    // georeferenced, category-certified layer, while a chain is an optional
+    // grouping. Drop the whole conflicted chain (the validator would reject
+    // the plan otherwise) and let the map keep its window.
+    let map_conflicted_chains: BTreeSet<usize> = items
+        .iter()
+        .enumerate()
+        .filter(|(index, item)| is_chain_kind(&item.kind) && !dropped.contains(index))
+        .filter(|(_, item)| {
+            let occupied = chain_occupied_windows(item);
+            items.iter().any(|other| {
+                is_resolved_map(other)
+                    && other.scene_id == item.scene_id
+                    && occupied.iter().any(|(start, end)| {
+                        let (map_start, map_end) = other.window_us();
+                        windows_overlap(*start, *end, map_start, map_end)
+                    })
+            })
+        })
+        .map(|(index, _)| index)
+        .collect();
+    dropped.extend(map_conflicted_chains);
     // Only surviving chains own timeline windows. A provisional chain that
-    // loses to an earlier chain must not push or suppress a date card.
+    // loses to an earlier chain or to a resolved map must not push or suppress
+    // a date card.
     let chain_segments: Vec<(String, Vec<(i64, i64)>)> = items
         .iter()
         .enumerate()
@@ -194,7 +237,6 @@ pub(super) fn resolve_chain_overlaps_with_scene_ends(
             (item.scene_id.clone(), start, end)
         })
         .collect();
-    fit_resolved_maps_after_chains(&mut items, &reserved_chain_windows, scene_ends);
     let occupied_non_chain_windows: Vec<(String, String, i64, i64)> = items
         .iter()
         .filter(|item| !is_chain_kind(&item.kind) && !is_background_template(&item.template_id))
@@ -283,9 +325,65 @@ fn is_resolved_map(item: &PlanItemV2) -> bool {
     item.kind.trim().eq_ignore_ascii_case("map") && item.map.is_some()
 }
 
+/// Time the chain actually paints a card. A cumulative chain keeps the
+/// authored pause between its segments, so a map can sit in that pause without
+/// being hidden; a chain without segment params owns its whole container.
+pub(crate) fn chain_occupied_windows(item: &PlanItemV2) -> Vec<(i64, i64)> {
+    let windows = visible_chain_windows(item);
+    if !windows.is_empty() {
+        return windows;
+    }
+    let (start, end) = item.window_us();
+    (end > start).then_some((start, end)).into_iter().collect()
+}
+
+struct ReservedChain {
+    scene_id: String,
+    start_us: i64,
+    end_us: i64,
+    occupied: Vec<(i64, i64)>,
+}
+
+fn map_window_fits(
+    items: &[PlanItemV2],
+    index: usize,
+    scene_id: &str,
+    chains: &[ReservedChain],
+    candidate_start: i64,
+    duration: i64,
+    scene_start: i64,
+    scene_end: i64,
+) -> bool {
+    let candidate_end = candidate_start.saturating_add(duration);
+    candidate_start >= scene_start
+        && candidate_end <= scene_end
+        && !chains.iter().any(|chain| {
+            chain.scene_id == scene_id
+                && chain.occupied.iter().any(|(occupied_start, occupied_end)| {
+                    windows_overlap(
+                        candidate_start,
+                        candidate_end,
+                        *occupied_start,
+                        *occupied_end,
+                    )
+                })
+        })
+        && !items.iter().enumerate().any(|(other_index, other)| {
+            other_index != index
+                && is_resolved_map(other)
+                && other.scene_id == scene_id
+                && windows_overlap(
+                    candidate_start,
+                    candidate_end,
+                    other.window_us().0,
+                    other.window_us().1,
+                )
+        })
+}
+
 fn fit_resolved_maps_after_chains(
     items: &mut [PlanItemV2],
-    chains: &[(String, i64, i64)],
+    chains: &[ReservedChain],
     scene_ends: &BTreeMap<String, i64>,
 ) {
     let scene_starts: std::collections::HashMap<String, i64> = items
@@ -320,14 +418,10 @@ fn fit_resolved_maps_after_chains(
         }
         let duration = end.saturating_sub(start);
         let scene_id = items[index].scene_id.clone();
-        let overlaps: Vec<(i64, i64)> = chains
-            .iter()
-            .filter(|(chain_scene, chain_start, chain_end)| {
-                chain_scene == &scene_id && windows_overlap(start, end, *chain_start, *chain_end)
-            })
-            .map(|(_, chain_start, chain_end)| (*chain_start, *chain_end))
-            .collect();
-        if overlaps.is_empty() {
+        let overlaps_container = chains.iter().any(|chain| {
+            chain.scene_id == scene_id && windows_overlap(start, end, chain.start_us, chain.end_us)
+        });
+        if !overlaps_container {
             continue;
         }
         let scene_start = scene_starts.get(&scene_id).copied().unwrap_or(0);
@@ -336,31 +430,63 @@ fn fit_resolved_maps_after_chains(
             .copied()
             .or_else(|| inferred_scene_ends.get(&scene_id).copied())
             .unwrap_or(end);
-        let after = overlaps.iter().map(|(_, chain_end)| *chain_end).max();
-        let before = overlaps.iter().map(|(chain_start, _)| *chain_start).min();
-        let candidates = [
-            after,
-            before.map(|chain_start| chain_start.saturating_sub(duration)),
-        ];
-        let target = candidates.into_iter().flatten().find(|candidate| {
-            let candidate_end = candidate.saturating_add(duration);
-            *candidate >= scene_start
-                && candidate_end <= scene_end
-                && !chains.iter().any(|(chain_scene, chain_start, chain_end)| {
-                    chain_scene == &scene_id
-                        && windows_overlap(*candidate, candidate_end, *chain_start, *chain_end)
-                })
-                && !items.iter().enumerate().any(|(other_index, other)| {
-                    other_index != index
-                        && is_resolved_map(other)
-                        && other.scene_id == scene_id
-                        && windows_overlap(
-                            *candidate,
-                            candidate_end,
-                            other.window_us().0,
-                            other.window_us().1,
-                        )
-                })
+        if map_window_fits(
+            items,
+            index,
+            &scene_id,
+            chains,
+            start,
+            duration,
+            scene_start,
+            scene_end,
+        ) {
+            continue;
+        }
+        // A map already inside a chain window in an authored pause needs no
+        // move; one that lands on a segment searches the authored pauses and
+        // the free space around the chain, nearest to its editorial position.
+        let mut ordered: Vec<i64> = Vec::new();
+        let mut blocked: Vec<(i64, i64)> = chains
+            .iter()
+            .filter(|chain| chain.scene_id == scene_id)
+            .flat_map(|chain| chain.occupied.iter().copied())
+            .filter(|(blocked_start, blocked_end)| {
+                blocked_end > blocked_start
+                    && windows_overlap(*blocked_start, *blocked_end, scene_start, scene_end)
+            })
+            .map(|(blocked_start, blocked_end)| {
+                (blocked_start.max(scene_start), blocked_end.min(scene_end))
+            })
+            .collect();
+        blocked.sort_by_key(|(blocked_start, _)| *blocked_start);
+        let mut candidates: Vec<i64> = Vec::new();
+        let mut cursor = scene_start;
+        for (blocked_start, blocked_end) in blocked {
+            if blocked_start > cursor {
+                candidates.push(cursor);
+            }
+            cursor = cursor.max(blocked_end);
+            if cursor >= scene_end {
+                break;
+            }
+        }
+        if cursor < scene_end {
+            candidates.push(cursor);
+        }
+        candidates.sort_by_key(|candidate| candidate.saturating_sub(start).abs());
+        candidates.dedup();
+        ordered.extend(candidates);
+        let target = ordered.into_iter().find(|candidate| {
+            map_window_fits(
+                items,
+                index,
+                &scene_id,
+                chains,
+                *candidate,
+                duration,
+                scene_start,
+                scene_end,
+            )
         });
         let Some(target) = target else {
             continue;

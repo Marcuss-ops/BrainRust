@@ -72,9 +72,11 @@ pub fn project_chapter_titles(request: &EditorialPlanV2Request) -> EditorialPlan
     };
     let mut placed = BTreeSet::new();
     for scene in &request.scenes {
-        if is_fixed_media(&scene.execution_mode) {
-            continue;
-        }
+        // An authored chapter title is an editorial card, not a transcript
+        // surface: it opens its chapter on the named scene even when that
+        // scene's picture is protected fixed media. The protected-media rule
+        // still governs transcript-derived overlays (bullets, phrases), which
+        // must not invent copy over footage the producer already finished.
         let scene_start_us = scene.timeline_start_us;
         let scene_end_us = scene_start_us.saturating_add(scene.duration_us);
         let window_us = scene_end_us.saturating_sub(scene_start_us);

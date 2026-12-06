@@ -534,15 +534,18 @@ impl FinalPlanV2 {
                 }
             }
         }
-        // A chain owns its window end to end. An overlapping non-chain item
-        // would be composited after it and hide the portraits and captions in
-        // the final video; the planner reserves the window before sealing.
+        // A chain owns its window end to end, except for the authored pauses
+        // a cumulative chain keeps between its segments: an item that only
+        // occupies such a pause is not hidden by the chain. Every other item
+        // would be composited after the chain and hide its portraits and
+        // captions, so the planner reserves the window before sealing.
         for chain in self
             .items
             .iter()
             .filter(|item| super::is_chain_kind(&item.kind))
         {
             let (chain_start, chain_end) = chain.window_us();
+            let occupied = super::planner::chain_occupied_windows(chain);
             for other in &self.items {
                 if other.id == chain.id || super::is_chain_kind(&other.kind) {
                     continue;
@@ -554,7 +557,15 @@ impl FinalPlanV2 {
                     continue;
                 }
                 let (start_us, end_us) = other.window_us();
-                if start_us < chain_end && chain_start < end_us {
+                let is_map = other.kind.trim().eq_ignore_ascii_case("map") && other.map.is_some();
+                let overlaps = if is_map {
+                    occupied.iter().any(|(occupied_start, occupied_end)| {
+                        start_us < *occupied_end && *occupied_start < end_us
+                    })
+                } else {
+                    start_us < chain_end && chain_start < end_us
+                };
+                if overlaps {
                     return Err(EditorialPlanError::invalid(
                         format!("plan.items.{}", chain.id),
                         format!(

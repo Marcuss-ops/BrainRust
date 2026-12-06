@@ -47,6 +47,7 @@ use admission::*;
 use attachments::*;
 use candidates::*;
 use coalesce::*;
+pub(crate) use coalesce::chain_occupied_windows;
 use decisions::*;
 use gap_pacing::*;
 use media::*;

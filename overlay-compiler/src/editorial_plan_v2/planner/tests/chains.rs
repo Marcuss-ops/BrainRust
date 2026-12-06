@@ -39,7 +39,79 @@ fn chain_overlap_keeps_resolved_map_items() {
         .iter()
         .find(|item| item.id == "map")
         .expect("resolved map");
-    assert_eq!((5_000_000, 8_000_000), map.window_us());
+    assert_eq!((2_500_000, 5_500_000), map.window_us());
+}
+
+fn assert_plan_valid(items: Vec<PlanItemV2>) {
+    let planned = items.len() as i64;
+    let plan: crate::editorial_plan_v2::FinalPlanV2 = serde_json::from_value(serde_json::json!({
+        "schema_version": "editorial_plan.v2",
+        "plan_id": "plan-1",
+        "video_id": "video-1",
+        "language": "it",
+        "width": 1920,
+        "height": 1080,
+        "fps_num": 30,
+        "fps_den": 1,
+        "intake": {"planned": planned, "candidates": planned},
+        "items": items,
+    }))
+    .expect("plan decodes");
+    plan.validate().expect("valid plan");
+}
+
+#[test]
+fn cumulative_chain_keeps_a_map_in_an_authored_pause() {
+    let chain = chain_item(
+        "chain",
+        10_000_000,
+        30_000_000,
+        &[
+            (10_000_000, 4_000_000),
+            (18_000_000, 4_000_000),
+            (32_000_000, 8_000_000),
+        ],
+    );
+    let mut map = overlay_item("map", "map", "MAP", 22_000_000, 8_000_000);
+    map.map = Some(serde_json::json!({"entity_id": "france"}));
+
+    let resolved = resolve_chain_overlaps_with_scene_ends(
+        vec![chain, map],
+        &chain_ends(40_000_000),
+    );
+    let map = resolved
+        .iter()
+        .find(|item| item.id == "map")
+        .expect("resolved map");
+    assert_eq!((22_000_000, 30_000_000), map.window_us());
+    assert_plan_valid(resolved);
+}
+
+#[test]
+fn cumulative_chain_moves_a_map_off_a_segment_into_a_pause() {
+    let chain = chain_item(
+        "chain",
+        10_000_000,
+        30_000_000,
+        &[
+            (10_000_000, 4_000_000),
+            (18_000_000, 4_000_000),
+            (32_000_000, 8_000_000),
+        ],
+    );
+    let mut map = overlay_item("map", "map", "MAP", 12_000_000, 8_000_000);
+    map.map = Some(serde_json::json!({"entity_id": "france"}));
+
+    let resolved = resolve_chain_overlaps_with_scene_ends(
+        vec![chain, map],
+        &chain_ends(40_000_000),
+    );
+    let map = resolved
+        .iter()
+        .find(|item| item.id == "map")
+        .expect("resolved map");
+    assert_eq!((22_000_000, 30_000_000), map.window_us());
+    assert_plan_valid(resolved);
 }
 
 #[test]
@@ -376,6 +448,47 @@ fn cumulative_chain_keeps_a_plain_photo_and_a_date_in_one_sequence() {
     );
     assert_eq!(3, default.len());
     assert!(default.iter().all(|item| item.kind != "mixed_chain"));
+}
+
+#[test]
+fn cumulative_mode_keeps_a_date_card_out_of_entity_attachments() {
+    let mut request = chain_request(&[
+        ("chain_mode_cumulative", 1),
+        ("chain_gap_ms", 4_000),
+        ("chain_max_segments", 5),
+    ]);
+    request.scenes[0].text = "Francesco Totti nel 1992.".to_string();
+    let mut image = chain_entity_image("totti", "Francesco Totti", 110_000_000, 3_000_000);
+    image.group_id = "image-group".to_string();
+    let mut date = overlay_item("date-1992", "number", "TIMELINE_DATE_CARD", 113_000_000, 3_000_000);
+    date.kind = "timeline_date".to_string();
+    date.text = "1992".to_string();
+    date.group_id = "date-group".to_string();
+    let mut phrase = chain_phrase(
+        "phrase",
+        "Ha avuto una relazione con Ilary Blasi",
+        116_000_000,
+        3_000_000,
+        "motion_a",
+    );
+    phrase.group_id = "phrase-group".to_string();
+
+    let mut items = vec![image, date, phrase];
+    let attached = attach_dates_to_entities(&mut items, &request, &mut Vec::new());
+    assert_eq!(0, attached, "cumulative segments keep their own date motion");
+    assert!(items.iter().any(|item| item.template_id == "TIMELINE_DATE_CARD"));
+
+    let fused = super::coalesce_chained_overlays(items, &request, &chain_ends(130_000_000));
+    assert_eq!(1, fused.len());
+    assert_eq!("mixed_chain", fused[0].kind);
+    let segments = fused[0].params.as_ref().unwrap()["chain_segments"]
+        .as_array()
+        .unwrap();
+    assert_eq!(3, segments.len());
+    assert_eq!("1992", segments[1]["text"].as_str().unwrap());
+    assert_eq!(113_000_000, segments[1]["start_us"].as_i64().unwrap());
+    assert_eq!("date-group", segments[1]["group_id"].as_str().unwrap());
+    assert_eq!(116_000_000, segments[2]["start_us"].as_i64().unwrap());
 }
 
 #[test]
@@ -1195,6 +1308,39 @@ fn declared_capability_admits_a_short_phrase_into_a_chain() {
 }
 
 #[test]
+fn adjacent_short_burst_phrases_fuse_into_one_linked_overlay() {
+    // The production catalog declares `short_phrase_burst` chain capable: two
+    // adjacent short important phrases must lower as one overlay with two
+    // animations, not as two separate cards.
+    let capabilities = serde_json::json!([
+        {
+            "motion_id": "short_phrase_burst",
+            "target": "phrase",
+            "supports_chain": true,
+            "supports_shared_canvas": true
+        }
+    ]);
+    let items = vec![
+        chain_phrase("a", "Un solo uomo", 0, 2_500_000, "short_phrase_burst"),
+        chain_phrase("b", "Cambio di potere", 2_700_000, 2_500_000, "short_phrase_burst"),
+    ];
+    let fused = super::coalesce_chained_overlays(
+        items,
+        &chain_request_with_capabilities(&[("chain_enabled", 1)], capabilities),
+        &chain_ends(10_000_000),
+    );
+    assert_eq!(1, fused.len(), "adjacent short phrases must share one overlay");
+    assert_eq!("phrase_chain", fused[0].kind);
+    let segments = fused[0].params.as_ref().expect("params")["chain_segments"]
+        .as_array()
+        .expect("segments");
+    assert_eq!(2, segments.len());
+    for segment in segments {
+        assert_eq!("short_phrase_burst", segment["motion_id"].as_str().unwrap());
+    }
+}
+
+#[test]
 fn declared_capability_refuses_a_motion_without_the_short_phrase_prefix() {
     let capabilities = serde_json::json!([
         {
@@ -1337,4 +1483,25 @@ fn a_date_attached_to_a_chained_entity_card_is_never_replayed_standalone() {
             .any(|item| item.template_id == "TIMELINE_DATE_CARD"),
         "the chain must not replay the attached date as a standalone card: {fused:?}"
     );
+}
+
+#[test]
+fn a_map_without_a_pause_removes_the_conflicting_chain_instead_of_failing_the_plan() {
+    // Dense chain: every segment abuts the next, so an 8s map cannot be moved
+    // into a pause or outside the chain inside the scene. The map survives and
+    // the optional chain yields; the sealed plan must stay valid.
+    let chain = chain_item(
+        "chain",
+        0,
+        30_000_000,
+        &[(0, 10_000_000), (10_000_000, 10_000_000), (20_000_000, 10_000_000)],
+    );
+    let mut map = overlay_item("map", "map", "MAP", 12_000_000, 8_000_000);
+    map.map = Some(serde_json::json!({"entity_id": "france"}));
+
+    let resolved = resolve_chain_overlaps_with_scene_ends(vec![chain, map], &chain_ends(30_000_000));
+    assert!(resolved.iter().all(|item| item.kind != "mixed_chain" && item.kind != "image_chain"),
+        "the map must win over the optional chain: {resolved:?}");
+    assert!(resolved.iter().any(|item| item.id == "map"));
+    assert_plan_valid(resolved);
 }

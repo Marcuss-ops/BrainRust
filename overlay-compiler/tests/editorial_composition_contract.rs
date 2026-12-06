@@ -158,7 +158,10 @@ fn chain_admission_is_a_declared_capability() {
         .lookup("short_phrase_editorial_focus_resolve")
         .is_some());
     assert!(catalog.chain_capable("short_phrase_editorial_focus_resolve"));
-    assert!(!catalog.chain_capable("short_phrase_burst"));
+    // Adjacent short important phrases must fuse into one linked overlay, so
+    // the burst recipe is a declared chain member alongside the editorial one.
+    assert!(catalog.chain_capable("short_phrase_burst"));
+    assert!(!catalog.chain_capable("short_phrase_editorial_claude_terminal_focus"));
     assert!(!catalog.chain_capable("a_motion_nobody_declared"));
     assert!(!catalog.hold_capable("short_phrase_editorial_focus_resolve", 9_000_001));
     assert!(catalog.hold_capable("short_phrase_editorial_focus_resolve", 9_000_000));

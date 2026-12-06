@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use super::super::request::{EditorialPlanV2Request, EntityOccurrenceV2, SceneV2};
 use super::super::response::{PlanDecisionV2, PlanItemV2};
 use super::candidates::normalized_overlay_surface;
-use super::coalesce::{chain_family, is_timeline_date_card};
+use super::coalesce::{chain_family, cumulative_mode_enabled, is_timeline_date_card};
 use super::decisions::{push_decision, REASON_DATE_ATTACHED, STAGE_DEDUP};
 
 /// The cards an attachment can hang from. A chain container is not a card: its
@@ -38,6 +38,12 @@ pub(super) fn attach_dates_to_entities(
     request: &EditorialPlanV2Request,
     decisions: &mut Vec<PlanDecisionV2>,
 ) -> usize {
+    // A cumulative chain needs the date as its own animated segment. Folding
+    // it into the image attachment loses the date's authored entrance timing
+    // and prevents the renderer from snapshotting image -> image+date.
+    if cumulative_mode_enabled(&request.canvas.animation_counts) {
+        return 0;
+    }
     let sentences: BTreeMap<&str, Vec<(usize, usize)>> = request
         .scenes
         .iter()

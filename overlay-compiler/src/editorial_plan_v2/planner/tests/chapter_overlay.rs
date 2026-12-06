@@ -117,6 +117,29 @@ fn a_chapter_only_scene_admits_the_chapter_and_nothing_else() {
 }
 
 #[test]
+fn an_authored_chapter_title_opens_a_fixed_media_scene() {
+    // The fixture scene starts as `body`, i.e. protected fixed media. An
+    // authored chapter title is editorial authorship and still opens there;
+    // only transcript-derived overlays are suppressed on that picture.
+    let mut request = chapter_request(&[], 1500);
+    request.scenes[0].execution_mode = "body".to_string();
+    let compiled = compile_plan(&request).expect("plan");
+    let cards = chapter_card(&compiled.plan.items);
+    assert_eq!(cards.len(), 1, "a fixed-media chapter still opens its card");
+    assert_eq!(cards[0].scene_id, "scene-1");
+    assert_eq!(cards[0].text, "Parte seconda");
+    assert_eq!(cards[0].duration_us, 1_500_000);
+}
+
+#[test]
+fn a_chapter_only_fixed_media_scene_admits_its_chapter_card() {
+    let mut request = chapter_request(&["scene-1"], 1500);
+    request.scenes[0].execution_mode = "body".to_string();
+    let compiled = compile_plan(&request).expect("plan");
+    assert_eq!(chapter_card(&compiled.plan.items).len(), 1);
+}
+
+#[test]
 fn a_chapter_manifest_without_an_authored_title_projects_no_card() {
     let mut request = request();
     request.chapters = Some(super::super::request::ChapterManifestV2 {
