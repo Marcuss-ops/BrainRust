@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::editorial_plan_v2::generated_media_constants::LIGHT_LEAK_MAX_DURATION_US;
+use crate::ClipV2;
 
 /// The light-leak entrance comes from the request's certified pool; the
 /// planner keeps no second copy of the twelve ids (ANIMRAND-08).
@@ -79,12 +80,7 @@ fn clip_start_leaks(
 ) -> Vec<PlanItemV2> {
     let mut leaks = Vec::new();
     for clip in &request.clips {
-        if clip.freeze
-            || clip.asset_id.trim().is_empty()
-            || clip.duration_us <= 0
-            || clip.start_us < 0
-            || (seal_duration > 0 && clip.start_us >= seal_duration)
-        {
+        if !clip_wants_leak(clip, seal_duration) {
             continue;
         }
         let Some(scene) = request
@@ -94,16 +90,9 @@ fn clip_start_leaks(
         else {
             continue;
         };
-        let mut duration = clip.duration_us.min(LIGHT_LEAK_MAX_DURATION_US);
-        // Half the leak covers the outgoing clip and half the incoming one,
-        // without moving any spoken frame (lip-sync is untouched).
-        let start_us = (clip.start_us - duration / 2).max(0);
-        if seal_duration > 0 {
-            duration = duration.min(seal_duration.saturating_sub(start_us));
-        }
-        if duration <= 0 {
+        let Some((start_us, duration)) = clip_leak_window(clip, seal_duration) else {
             continue;
-        }
+        };
         let id = format!(
             "light-leak-clip-{}",
             short_hash(&format!(
@@ -117,6 +106,27 @@ fn clip_start_leaks(
         ));
     }
     leaks
+}
+
+/// A clip earns a leak only when it really plays: no freeze tail, a real asset,
+/// a positive duration inside the sealed audio.
+fn clip_wants_leak(clip: &ClipV2, seal_duration: i64) -> bool {
+    !clip.freeze
+        && !clip.asset_id.trim().is_empty()
+        && clip.duration_us > 0
+        && clip.start_us >= 0
+        && (seal_duration <= 0 || clip.start_us < seal_duration)
+}
+
+/// Half the leak covers the outgoing clip and half the incoming one, without
+/// moving any spoken frame (lip-sync is untouched); the seal truncates it.
+fn clip_leak_window(clip: &ClipV2, seal_duration: i64) -> Option<(i64, i64)> {
+    let mut duration = clip.duration_us.min(LIGHT_LEAK_MAX_DURATION_US);
+    let start_us = (clip.start_us - duration / 2).max(0);
+    if seal_duration > 0 {
+        duration = duration.min(seal_duration.saturating_sub(start_us));
+    }
+    (duration > 0).then_some((start_us, duration))
 }
 
 /// One leak at each admitted overlay's entrance, grouped with that overlay.
