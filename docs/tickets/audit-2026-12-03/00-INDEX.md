@@ -34,8 +34,8 @@ ticket duplicato.
 | [BR-NEW-10](05-EVENT-FRAME-TIME-WIRING.md) | P1 | Le event frame non ricevono `time` | CLOSED 2026-12-05 | — |
 | [BR-NEW-11](06-GERMAN-ACTIVE-NEGATION.md) | P1 | Negazione tedesca attiva sopprime la frame | CLOSED 2026-12-05 | — |
 | [BR-NEW-07](02-CI-PUBLICATION-AND-GOLDEN-PARITY.md) | P1 | Conferma CI pubblica e parità golden | OPEN | push + parità |
-| [BR-NEW-08](03-STRUCTURAL-DEBT-RATCHET.md) | P1 | Ridurre le 142 eccezioni strutturali | OPEN | — |
-| [BR-NEW-09](04-PERFORMANCE-EVIDENCE.md) | P2 | Benchmark e profiling mancanti | OPEN | — |
+| [BR-NEW-08](03-STRUCTURAL-DEBT-RATCHET.md) | P1 | Ridurre le 142 eccezioni strutturali | GATE VERDE 2026-12-07 | `python3 tools/structural_budget.py --check` → ok (287 file); 11 violazioni chiuse con refactor reale (coalesce 1177→858, presentation 932→765, admission 1108→993), 142 eccezioni restano |
+| [BR-NEW-09](04-PERFORMANCE-EVIDENCE.md) | P2 | Benchmark e profiling mancanti | CLOSED 2026-12-07 | `name_classification_bench` (75.91 vs 202.62 ns/chiamata, 0 vs 1.000 allocazioni) e `scripts/bench_scene_scale.py` (50/200 scene: 1.53 vs 7.00 ms/scena, 249/305 MB) |
 | [BR-NEW-12](07-AUDIT-REMEDIATION-2026-12-05.md) | P1 | Bonifica dei finding dell'audit 2026-12-05 | VERIFICATO | restano push, parità cross-repo e benchmark |
 
 ## Bonifica dell'audit 2026-12-05

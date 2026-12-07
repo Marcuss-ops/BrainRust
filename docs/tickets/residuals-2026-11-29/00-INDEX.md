@@ -97,10 +97,11 @@ Dettaglio completo in [audit-2026-12-03](../audit-2026-12-03/00-INDEX.md).
 | `python3 tools/churn_hotspots.py` su `78be68d` | ✅ `HOTSPOTS.md` rigenerato |
 | Cinque run CI verdi sul nuovo SHA | ❌ non eseguibile senza push |
 
-Restano aperti cinque follow-up con ticket dedicato in
-[audit-2026-12-03](../audit-2026-12-03/00-INDEX.md): BR-NEW-07 (conferma CI),
-BR-NEW-08 (debito strutturale), BR-NEW-09 (benchmark), BR-NEW-10 (tempo
-evento), BR-NEW-11 (negazione tedesca attiva).
+Follow-up con ticket dedicato in
+[audit-2026-12-03](../audit-2026-12-03/00-INDEX.md): BR-NEW-07 resta aperto
+(conferma CI); BR-NEW-08 ha il gate strutturale verde dal 2026-12-07 (le 142
+eccezioni restano, nessuna regressione); BR-NEW-09 è chiuso con le misure del
+2026-12-07; BR-NEW-10 e BR-NEW-11 sono chiusi.
 
 **Chiusure:** BR-RES-02 e BR-RES-04 hanno l'evidenza del gate e del file
 rigenerato. BR-RES-01 resta PARTIAL per la sola conferma pubblica; BR-RES-03

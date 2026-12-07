@@ -568,6 +568,9 @@ pub(crate) fn candidate_from_tokens(
 }
 
 #[cfg(test)]
+mod bench_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

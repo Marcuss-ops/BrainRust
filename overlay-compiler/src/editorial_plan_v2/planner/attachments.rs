@@ -54,26 +54,7 @@ pub(super) fn attach_dates_to_entities(
         .iter()
         .map(|scene| (scene.id.as_str(), scene.text.as_str()))
         .collect();
-    // One owner per (scene, sentence): the first admitted card in plan order
-    // owns the sentence, so two cards in one sentence never both take the date.
-    let mut owners: BTreeMap<(String, usize), usize> = BTreeMap::new();
-    for (index, item) in items.iter().enumerate() {
-        if !attachment_owner(item) {
-            continue;
-        }
-        let Some((start, end)) = entity_span(request, item) else {
-            continue;
-        };
-        let Some(spans) = sentences.get(item.scene_id.as_str()) else {
-            continue;
-        };
-        let Some(sentence) = containing_sentence(spans, start, end) else {
-            continue;
-        };
-        owners
-            .entry((item.scene_id.clone(), sentence))
-            .or_insert(index);
-    }
+    let owners = sentence_owners(items, request, &sentences);
     if owners.is_empty() {
         return 0;
     }
@@ -136,6 +117,34 @@ pub(super) fn attach_dates_to_entities(
         keep
     });
     dropped.len()
+}
+
+/// One owner per (scene, sentence): the first admitted card in plan order owns
+/// the sentence, so two cards in one sentence never both take the date.
+fn sentence_owners(
+    items: &[PlanItemV2],
+    request: &EditorialPlanV2Request,
+    sentences: &BTreeMap<&str, Vec<(usize, usize)>>,
+) -> BTreeMap<(String, usize), usize> {
+    let mut owners: BTreeMap<(String, usize), usize> = BTreeMap::new();
+    for (index, item) in items.iter().enumerate() {
+        if !attachment_owner(item) {
+            continue;
+        }
+        let Some((start, end)) = entity_span(request, item) else {
+            continue;
+        };
+        let Some(spans) = sentences.get(item.scene_id.as_str()) else {
+            continue;
+        };
+        let Some(sentence) = containing_sentence(spans, start, end) else {
+            continue;
+        };
+        owners
+            .entry((item.scene_id.clone(), sentence))
+            .or_insert(index);
+    }
+    owners
 }
 
 /// The typed `date` attachment the contract carries on an entity member.

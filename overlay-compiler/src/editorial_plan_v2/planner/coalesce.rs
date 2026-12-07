@@ -1,11 +1,14 @@
 //! Chain coalescing: caption/entity-card fusion and the camera chain
 //! segments. The fused item is one plan item, not a post-plan patch.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use super::*;
 
 mod cumulative;
+mod map_placement;
+
+use map_placement::{fit_resolved_maps_after_chains, reserved_chains};
 
 /// Whether this run requested the opt-in cumulative chain semantics.
 pub(super) fn cumulative_mode_enabled(counts: &std::collections::BTreeMap<String, i64>) -> bool {
@@ -158,6 +161,36 @@ pub(super) fn resolve_chain_overlaps_with_scene_ends(
     scene_ends: &BTreeMap<String, i64>,
 ) -> Vec<PlanItemV2> {
     let mut items = items;
+    let (kept_windows, mut dropped) = surviving_chain_windows(&items);
+    if kept_windows.is_empty() {
+        return items;
+    }
+    let chains = reserved_chains(&items, &dropped);
+    fit_resolved_maps_after_chains(&mut items, &chains, scene_ends);
+    // A map that cannot be moved out of a chain segment wins: maps are the
+    // georeferenced, category-certified layer, while a chain is an optional
+    // grouping. Drop the whole conflicted chain (the validator would reject
+    // the plan otherwise) and let the map keep its window.
+    dropped.extend(map_conflicted_chains(&items, &dropped));
+    // Only surviving chains own timeline windows. A provisional chain that
+    // loses to an earlier chain or to a resolved map must not push or suppress
+    // a date card.
+    let owned = chain_ownership(&items, &dropped);
+    let scene_bounds = scene_bounds_of(&items);
+    relayout_images_and_dates(&mut items, &owned, &scene_bounds);
+    items
+        .into_iter()
+        .enumerate()
+        .filter(|(index, item)| {
+            chain_reservation_keeps(*index, item, &dropped, &kept_windows, &owned)
+        })
+        .map(|(_, item)| item)
+        .collect()
+}
+
+/// Chain containers in window order. Two chains never share a window: the
+/// later one is dropped instead of letting both render.
+fn surviving_chain_windows(items: &[PlanItemV2]) -> (Vec<(i64, i64)>, BTreeSet<usize>) {
     let mut chains: Vec<(usize, i64, i64)> = items
         .iter()
         .enumerate()
@@ -166,42 +199,26 @@ pub(super) fn resolve_chain_overlaps_with_scene_ends(
             (is_chain_kind(&item.kind) && end > start).then_some((index, start, end))
         })
         .collect();
-    if chains.is_empty() {
-        return items;
-    }
     chains.sort_by_key(|(_, start, end)| (*start, *end));
-    let mut kept_windows: Vec<(i64, i64)> = Vec::with_capacity(chains.len());
+    let mut kept: Vec<(i64, i64)> = Vec::with_capacity(chains.len());
     let mut dropped: BTreeSet<usize> = BTreeSet::new();
     for (index, start, end) in chains {
-        if kept_windows
+        if kept
             .iter()
             .any(|(kept_start, kept_end)| windows_overlap(start, end, *kept_start, *kept_end))
         {
             dropped.insert(index);
             continue;
         }
-        kept_windows.push((start, end));
+        kept.push((start, end));
     }
-    let reserved_chains: Vec<ReservedChain> = items
-        .iter()
-        .enumerate()
-        .filter(|(index, item)| is_chain_kind(&item.kind) && !dropped.contains(index))
-        .map(|(_, item)| {
-            let (start, end) = item.window_us();
-            ReservedChain {
-                scene_id: item.scene_id.clone(),
-                start_us: start,
-                end_us: end,
-                occupied: chain_occupied_windows(item),
-            }
-        })
-        .collect();
-    fit_resolved_maps_after_chains(&mut items, &reserved_chains, scene_ends);
-    // A map that cannot be moved out of a chain segment wins: maps are the
-    // georeferenced, category-certified layer, while a chain is an optional
-    // grouping. Drop the whole conflicted chain (the validator would reject
-    // the plan otherwise) and let the map keep its window.
-    let map_conflicted_chains: BTreeSet<usize> = items
+    (kept, dropped)
+}
+
+/// Chains that still cover a resolved map: the map keeps its window and the
+/// chain goes, because the validator would reject the plan otherwise.
+fn map_conflicted_chains(items: &[PlanItemV2], dropped: &BTreeSet<usize>) -> BTreeSet<usize> {
+    items
         .iter()
         .enumerate()
         .filter(|(index, item)| is_chain_kind(&item.kind) && !dropped.contains(index))
@@ -217,27 +234,47 @@ pub(super) fn resolve_chain_overlaps_with_scene_ends(
             })
         })
         .map(|(index, _)| index)
-        .collect();
-    dropped.extend(map_conflicted_chains);
-    // Only surviving chains own timeline windows. A provisional chain that
-    // loses to an earlier chain or to a resolved map must not push or suppress
-    // a date card.
-    let chain_segments: Vec<(String, Vec<(i64, i64)>)> = items
+        .collect()
+}
+
+/// What the surviving chains reserve: their visible segments, their containers
+/// and the non-chain, non-background items that already occupy their scene.
+struct ChainOwnership {
+    segments: Vec<(String, Vec<(i64, i64)>)>,
+    containers: Vec<(String, i64, i64)>,
+    occupied_non_chain: Vec<(String, String, i64, i64)>,
+}
+
+impl ChainOwnership {
+    fn covers(&self, scene_id: &str, start: i64, end: i64) -> bool {
+        self.segments.iter().any(|(chain_scene, segments)| {
+            chain_scene == scene_id
+                && segments.iter().any(|(segment_start, segment_end)| {
+                    windows_overlap(start, end, *segment_start, *segment_end)
+                })
+        })
+    }
+}
+
+fn chain_ownership(items: &[PlanItemV2], dropped: &BTreeSet<usize>) -> ChainOwnership {
+    let survivors =
+        |index: &usize, item: &PlanItemV2| is_chain_kind(&item.kind) && !dropped.contains(index);
+    let segments = items
         .iter()
         .enumerate()
-        .filter(|(index, item)| is_chain_kind(&item.kind) && !dropped.contains(index))
+        .filter(|(index, item)| survivors(index, item))
         .map(|(_, item)| (item.scene_id.clone(), visible_chain_windows(item)))
         .collect();
-    let reserved_chain_windows: Vec<(String, i64, i64)> = items
+    let containers = items
         .iter()
         .enumerate()
-        .filter(|(index, item)| is_chain_kind(&item.kind) && !dropped.contains(index))
+        .filter(|(index, item)| survivors(index, item))
         .map(|(_, item)| {
             let (start, end) = item.window_us();
             (item.scene_id.clone(), start, end)
         })
         .collect();
-    let occupied_non_chain_windows: Vec<(String, String, i64, i64)> = items
+    let occupied_non_chain = items
         .iter()
         .filter(|item| !is_chain_kind(&item.kind) && !is_background_template(&item.template_id))
         .map(|item| {
@@ -245,13 +282,21 @@ pub(super) fn resolve_chain_overlaps_with_scene_ends(
             (item.id.clone(), item.scene_id.clone(), start, end)
         })
         .collect();
-    let mut scene_bounds = std::collections::HashMap::<String, (i64, i64)>::new();
-    for item in &items {
+    ChainOwnership {
+        segments,
+        containers,
+        occupied_non_chain,
+    }
+}
+
+fn scene_bounds_of(items: &[PlanItemV2]) -> HashMap<String, (i64, i64)> {
+    let mut bounds: HashMap<String, (i64, i64)> = HashMap::new();
+    for item in items {
         let (start, end) = item.window_us();
         if end <= start {
             continue;
         }
-        scene_bounds
+        bounds
             .entry(item.scene_id.clone())
             .and_modify(|bounds| {
                 bounds.0 = bounds.0.min(start);
@@ -259,13 +304,23 @@ pub(super) fn resolve_chain_overlaps_with_scene_ends(
             })
             .or_insert((start, end));
     }
-    for item in &mut items {
+    bounds
+}
+
+/// Plain photos and date cards may use the quiet gaps inside a chain; anything
+/// that does not fit is zeroed here and dropped by the final filter.
+fn relayout_images_and_dates(
+    items: &mut [PlanItemV2],
+    owned: &ChainOwnership,
+    scene_bounds: &HashMap<String, (i64, i64)>,
+) {
+    for item in items.iter_mut() {
         if is_plain_scene_image(item)
             && !fit_image_between_chain_segments(
                 item,
-                &chain_segments,
-                &reserved_chain_windows,
-                &occupied_non_chain_windows,
+                &owned.segments,
+                &owned.containers,
+                &owned.occupied_non_chain,
                 scene_bounds.get(&item.scene_id).copied(),
             )
         {
@@ -275,50 +330,44 @@ pub(super) fn resolve_chain_overlaps_with_scene_ends(
         if !is_timeline_date_card(item) {
             continue;
         }
-        if !fit_date_card_between_chain_segments(item, &chain_segments) {
+        if !fit_date_card_between_chain_segments(item, &owned.segments) {
             item.duration_us = 0;
         }
     }
-    items
-        .into_iter()
-        .enumerate()
-        .filter(|(index, item)| {
-            if is_timeline_date_card(item) && item.duration_us <= 0 {
-                return false;
-            }
-            if dropped.contains(index) {
-                return false;
-            }
-            if is_chain_kind(&item.kind) || is_background_template(&item.template_id) {
-                return true;
-            }
-            if is_resolved_map(item) {
-                return true;
-            }
-            let (start, end) = item.window_us();
-            if is_timeline_date_card(item) {
-                return !chain_segments.iter().any(|(scene_id, segments)| {
-                    scene_id == &item.scene_id
-                        && segments.iter().any(|(segment_start, segment_end)| {
-                            windows_overlap(start, end, *segment_start, *segment_end)
-                        })
-                });
-            }
-            if is_plain_scene_image(item) {
-                return item.duration_us > 0
-                    && !chain_segments.iter().any(|(scene_id, segments)| {
-                        scene_id == &item.scene_id
-                            && segments.iter().any(|(segment_start, segment_end)| {
-                                windows_overlap(start, end, *segment_start, *segment_end)
-                            })
-                    });
-            }
-            !kept_windows.iter().any(|(chain_start, chain_end)| {
-                windows_overlap(start, end, *chain_start, *chain_end)
-            })
-        })
-        .map(|(_, item)| item)
-        .collect()
+}
+
+/// The final keep/drop rule: a chain and a background own their window, a map
+/// survives because it was already moved, a photo or date survives only in a
+/// free gap, and any other overlay loses to the chain it intersects.
+fn chain_reservation_keeps(
+    index: usize,
+    item: &PlanItemV2,
+    dropped: &BTreeSet<usize>,
+    kept_windows: &[(i64, i64)],
+    owned: &ChainOwnership,
+) -> bool {
+    if is_timeline_date_card(item) && item.duration_us <= 0 {
+        return false;
+    }
+    if dropped.contains(&index) {
+        return false;
+    }
+    if is_chain_kind(&item.kind) || is_background_template(&item.template_id) {
+        return true;
+    }
+    if is_resolved_map(item) {
+        return true;
+    }
+    let (start, end) = item.window_us();
+    if is_timeline_date_card(item) {
+        return !owned.covers(&item.scene_id, start, end);
+    }
+    if is_plain_scene_image(item) {
+        return item.duration_us > 0 && !owned.covers(&item.scene_id, start, end);
+    }
+    !kept_windows
+        .iter()
+        .any(|(chain_start, chain_end)| windows_overlap(start, end, *chain_start, *chain_end))
 }
 
 fn is_resolved_map(item: &PlanItemV2) -> bool {
@@ -335,167 +384,6 @@ pub(crate) fn chain_occupied_windows(item: &PlanItemV2) -> Vec<(i64, i64)> {
     }
     let (start, end) = item.window_us();
     (end > start).then_some((start, end)).into_iter().collect()
-}
-
-struct ReservedChain {
-    scene_id: String,
-    start_us: i64,
-    end_us: i64,
-    occupied: Vec<(i64, i64)>,
-}
-
-fn map_window_fits(
-    items: &[PlanItemV2],
-    index: usize,
-    scene_id: &str,
-    chains: &[ReservedChain],
-    candidate_start: i64,
-    duration: i64,
-    scene_start: i64,
-    scene_end: i64,
-) -> bool {
-    let candidate_end = candidate_start.saturating_add(duration);
-    candidate_start >= scene_start
-        && candidate_end <= scene_end
-        && !chains.iter().any(|chain| {
-            chain.scene_id == scene_id
-                && chain.occupied.iter().any(|(occupied_start, occupied_end)| {
-                    windows_overlap(
-                        candidate_start,
-                        candidate_end,
-                        *occupied_start,
-                        *occupied_end,
-                    )
-                })
-        })
-        && !items.iter().enumerate().any(|(other_index, other)| {
-            other_index != index
-                && is_resolved_map(other)
-                && other.scene_id == scene_id
-                && windows_overlap(
-                    candidate_start,
-                    candidate_end,
-                    other.window_us().0,
-                    other.window_us().1,
-                )
-        })
-}
-
-fn fit_resolved_maps_after_chains(
-    items: &mut [PlanItemV2],
-    chains: &[ReservedChain],
-    scene_ends: &BTreeMap<String, i64>,
-) {
-    let scene_starts: std::collections::HashMap<String, i64> = items
-        .iter()
-        .filter(|item| item.window_us().1 > item.window_us().0)
-        .fold(std::collections::HashMap::new(), |mut starts, item| {
-            let start = item.window_us().0;
-            starts
-                .entry(item.scene_id.clone())
-                .and_modify(|current| *current = (*current).min(start))
-                .or_insert(start);
-            starts
-        });
-    let inferred_scene_ends: std::collections::HashMap<String, i64> = items
-        .iter()
-        .filter(|item| item.window_us().1 > item.window_us().0)
-        .fold(std::collections::HashMap::new(), |mut ends, item| {
-            let end = item.window_us().1;
-            ends.entry(item.scene_id.clone())
-                .and_modify(|current| *current = (*current).max(end))
-                .or_insert(end);
-            ends
-        });
-
-    for index in 0..items.len() {
-        if !is_resolved_map(&items[index]) {
-            continue;
-        }
-        let (start, end) = items[index].window_us();
-        if end <= start {
-            continue;
-        }
-        let duration = end.saturating_sub(start);
-        let scene_id = items[index].scene_id.clone();
-        let overlaps_container = chains.iter().any(|chain| {
-            chain.scene_id == scene_id && windows_overlap(start, end, chain.start_us, chain.end_us)
-        });
-        if !overlaps_container {
-            continue;
-        }
-        let scene_start = scene_starts.get(&scene_id).copied().unwrap_or(0);
-        let scene_end = scene_ends
-            .get(&scene_id)
-            .copied()
-            .or_else(|| inferred_scene_ends.get(&scene_id).copied())
-            .unwrap_or(end);
-        if map_window_fits(
-            items,
-            index,
-            &scene_id,
-            chains,
-            start,
-            duration,
-            scene_start,
-            scene_end,
-        ) {
-            continue;
-        }
-        // A map already inside a chain window in an authored pause needs no
-        // move; one that lands on a segment searches the authored pauses and
-        // the free space around the chain, nearest to its editorial position.
-        let mut ordered: Vec<i64> = Vec::new();
-        let mut blocked: Vec<(i64, i64)> = chains
-            .iter()
-            .filter(|chain| chain.scene_id == scene_id)
-            .flat_map(|chain| chain.occupied.iter().copied())
-            .filter(|(blocked_start, blocked_end)| {
-                blocked_end > blocked_start
-                    && windows_overlap(*blocked_start, *blocked_end, scene_start, scene_end)
-            })
-            .map(|(blocked_start, blocked_end)| {
-                (blocked_start.max(scene_start), blocked_end.min(scene_end))
-            })
-            .collect();
-        blocked.sort_by_key(|(blocked_start, _)| *blocked_start);
-        let mut candidates: Vec<i64> = Vec::new();
-        let mut cursor = scene_start;
-        for (blocked_start, blocked_end) in blocked {
-            if blocked_start > cursor {
-                candidates.push(cursor);
-            }
-            cursor = cursor.max(blocked_end);
-            if cursor >= scene_end {
-                break;
-            }
-        }
-        if cursor < scene_end {
-            candidates.push(cursor);
-        }
-        candidates.sort_by_key(|candidate| candidate.saturating_sub(start).abs());
-        candidates.dedup();
-        ordered.extend(candidates);
-        let target = ordered.into_iter().find(|candidate| {
-            map_window_fits(
-                items,
-                index,
-                &scene_id,
-                chains,
-                *candidate,
-                duration,
-                scene_start,
-                scene_end,
-            )
-        });
-        let Some(target) = target else {
-            continue;
-        };
-        items[index].start_us = target;
-        items[index].duration_us = duration;
-        items[index].start_ms = target / 1_000;
-        items[index].end_ms = (target.saturating_add(duration) + 999) / 1_000;
-    }
 }
 
 fn is_plain_scene_image(item: &PlanItemV2) -> bool {
@@ -959,219 +847,9 @@ pub(super) fn projected_chain_end_us(group: &[PlanItemV2], handoff_us: i64) -> i
     cursor
 }
 
-/// One segment of a chain container: the typed producer side of the
-/// `chain_segments` wire shared with PipelineGen's `capmodel.ChainSegment` and
-/// RenderingGen's `chainSegment` mirror. The serialized key set IS the
-/// contract — every key below appears in the canonical list pinned by
-/// `chain_segment_wire_keys_are_the_documented_contract`.
-///
-/// `is_blank` reproduces the former `insert_non_empty` helper exactly (a
-/// whitespace-only value was never emitted), and every optional payload keeps
-/// `skip_serializing_if`, so a plan whose chain carries the same content still
-/// serializes to the same JSON as before this struct existed.
-#[derive(Debug, Clone, serde::Serialize)]
-struct ChainSegment {
-    #[serde(skip_serializing_if = "is_blank")]
-    text: String,
-    #[serde(skip_serializing_if = "is_blank")]
-    group_id: String,
-    #[serde(skip_serializing_if = "is_blank")]
-    subgroup_id: String,
-    #[serde(skip_serializing_if = "is_blank")]
-    motion_id: String,
-    #[serde(skip_serializing_if = "is_blank")]
-    preset_id: String,
-    #[serde(skip_serializing_if = "is_blank")]
-    image_preset_id: String,
-    #[serde(skip_serializing_if = "is_blank")]
-    template_id: String,
-    #[serde(skip_serializing_if = "is_blank")]
-    kind: String,
-    #[serde(skip_serializing_if = "is_blank")]
-    entity_id: String,
-    #[serde(skip_serializing_if = "is_blank")]
-    entity_caption: String,
-    #[serde(skip_serializing_if = "is_blank")]
-    caption_motion_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    caption_motion_params: Option<Value>,
-    #[serde(skip_serializing_if = "is_blank")]
-    caption_font_family: String,
-    #[serde(skip_serializing_if = "is_blank")]
-    caption_layout: String,
-    #[serde(skip_serializing_if = "is_blank")]
-    caption_color: String,
-    #[serde(skip_serializing_if = "is_blank")]
-    entity_style_id: String,
-    start_us: i64,
-    duration_us: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    motion_params: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    asset_id: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    assets: Vec<AssetRefV2>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    image_layers: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    frame: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    params: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    style: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    map: Option<Value>,
-}
+mod fuse;
 
-fn is_blank(value: &str) -> bool {
-    value.trim().is_empty()
-}
-
-/// Builds one chain container exactly like the former Go `model.fuseChain`:
-/// segments are laid
-/// out sequentially with the configured handoff, card segments keep a 2.5s minimum
-/// hold, and every segment keeps its own text, motion, caption, assets and
-/// opaque metadata. The container carries no preset/motion of its own.
-fn fuse_chain(
-    group: &[PlanItemV2],
-    chain_index: u64,
-    handoff_us: i64,
-    image_motions: &[String],
-    seed: &str,
-    cumulative: bool,
-) -> PlanItemV2 {
-    let first = &group[0];
-    let start_us = group
-        .iter()
-        .map(|item| item.window_us().0)
-        .min()
-        .unwrap_or(0);
-    let mut families = BTreeSet::new();
-    for item in group {
-        families.insert(chain_family(&item.kind));
-    }
-    let family = if families.len() == 1 {
-        families.iter().next().copied().unwrap_or("mixed")
-    } else {
-        "mixed"
-    };
-    let (kind, template) = match family {
-        "text" => ("phrase_chain", "PHRASE_CHAIN"),
-        "image" => ("image_chain", "IMAGE_CHAIN"),
-        _ => ("mixed_chain", "MIXED_CHAIN"),
-    };
-    let mut cursor_us = start_us;
-    let mut chain_end_us = start_us;
-    let mut segments: Vec<Value> = Vec::with_capacity(group.len());
-    let mut motions: Vec<Value> = Vec::with_capacity(group.len());
-    let mut assets: Vec<AssetRefV2> = Vec::new();
-    let mut seen_assets: BTreeSet<String> = BTreeSet::new();
-    let mut recap_count = 0_i64;
-    for (index, item) in group.iter().enumerate() {
-        let (item_start, item_end) = item.window_us();
-        let mut duration_us = item_end.saturating_sub(item_start);
-        if chain_family(&item.kind) != "text" && duration_us < PREFERRED_CHAIN_HOLD_US {
-            duration_us = PREFERRED_CHAIN_HOLD_US;
-        }
-        let segment_start_us =
-            cumulative::segment_start(cumulative, index, item_start, cursor_us, handoff_us);
-        // Every image segment needs an entrance from the run's certified image
-        // pool, never a hardcoded id (ANIMRAND-04); an empty pool stays empty
-        // and the seal rejects the segment rather than hide a broken catalog.
-        let motion_id = if item.motion_id.trim().is_empty() && chain_family(&item.kind) == "image" {
-            let pool: Vec<&str> = image_motions.iter().map(String::as_str).collect();
-            seeded_preset(seed, &item.scene_id, &item.id, "chain_image", &pool).unwrap_or_default()
-        } else {
-            item.motion_id.clone()
-        };
-        duration_us = cumulative::segment_duration(cumulative, item_start, item_end, duration_us);
-        let segment = ChainSegment {
-            text: item.text.clone(),
-            group_id: item.group_id.clone(),
-            subgroup_id: item.subgroup_id.clone(),
-            motion_id: motion_id.clone(),
-            preset_id: item.preset_id.clone(),
-            image_preset_id: item.image_preset_id.clone(),
-            template_id: item.template_id.clone(),
-            kind: item.kind.clone(),
-            entity_id: item.entity_id.clone(),
-            entity_caption: item.entity_caption.clone(),
-            caption_motion_id: item.caption_motion_id.clone(),
-            caption_motion_params: item.caption_motion_params.clone(),
-            caption_font_family: item.caption_font_family.clone(),
-            caption_layout: item.caption_layout.clone(),
-            caption_color: item.caption_color.clone(),
-            entity_style_id: item.entity_style_id.clone(),
-            start_us: segment_start_us,
-            duration_us,
-            motion_params: item.motion_params.clone(),
-            asset_id: item.asset_refs.first().map(|asset| asset.asset_id.clone()),
-            assets: item.asset_refs.clone(),
-            image_layers: item.image_layers.clone(),
-            frame: item.frame.clone(),
-            params: item.params.clone(),
-            style: item.style.clone(),
-            map: item.map.clone(),
-        };
-        if item
-            .params
-            .as_ref()
-            .and_then(|params| params.get("recap"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
-            recap_count += 1;
-        }
-        segments.push(serde_json::to_value(&segment).expect("chain segment serializes"));
-        motions.push(json!(motion_id));
-        cursor_us = segment_start_us.saturating_add(duration_us);
-        chain_end_us = chain_end_us.max(cumulative::projected_end(cumulative, item_end, cursor_us));
-        for asset in &item.asset_refs {
-            if asset.asset_id.trim().is_empty() || !seen_assets.insert(asset.asset_id.clone()) {
-                continue;
-            }
-            assets.push(asset.clone());
-        }
-    }
-    let mut params = serde_json::Map::new();
-    if recap_count > 0 {
-        params.insert("recap_count".to_string(), json!(recap_count));
-    }
-    params.insert("chain_segments".to_string(), Value::Array(segments));
-    params.insert("chain_motions".to_string(), Value::Array(motions));
-    params.insert("chain_count".to_string(), json!(group.len()));
-    params.insert("chain_camera".to_string(), json!("fly_under_fade"));
-    cumulative::insert_params(&mut params, handoff_us, cumulative);
-    let legacy_text = if first.text.trim().is_empty() {
-        group
-            .iter()
-            .map(|item| item.text.as_str())
-            .find(|text| !text.trim().is_empty())
-            .unwrap_or("")
-            .to_string()
-    } else {
-        first.text.clone()
-    };
-    PlanItemV2 {
-        id: if first.scene_id.trim().is_empty() {
-            format!("chain-{family}:{chain_index}")
-        } else {
-            format!("{}:chain-{family}:{chain_index}", first.scene_id.trim())
-        },
-        scene_id: first.scene_id.clone(),
-        kind: kind.to_string(),
-        template_id: template.to_string(),
-        text: legacy_text,
-        start_ms: start_us / 1000,
-        end_ms: (cumulative::projected_end(cumulative, chain_end_us, cursor_us) + 999) / 1000,
-        start_us,
-        duration_us: cumulative::projected_end(cumulative, chain_end_us, cursor_us)
-            .saturating_sub(start_us),
-        asset_refs: assets,
-        params: Some(Value::Object(params)),
-        ..PlanItemV2::default()
-    }
-}
+pub(crate) use fuse::fuse_chain;
 
 #[cfg(test)]
 mod segment_contract_tests;

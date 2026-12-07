@@ -1,0 +1,51 @@
+{
+  "ticket": "BR-NEW-09",
+  "date": "2026-12-07T10:44:18Z",
+  "host": {
+    "platform": "Linux-5.15.0-208-generic-x86_64-with-glibc2.35",
+    "cpu_count": 24,
+    "commit": "e27c759e5b51aeb2375c02e2586a77591f23c3db"
+  },
+  "fixture": "semantic-engine/fixtures/gold_multilingual/long_scripts/en_stadium_central.txt",
+  "language": "en",
+  "words_per_scene": 20,
+  "warmup_runs": 1,
+  "measured_runs": 5,
+  "measurements": [
+    {
+      "scenes": 50,
+      "words": 1000,
+      "runs": 5,
+      "seconds": [
+        0.0533,
+        0.0709,
+        0.0812,
+        0.0823,
+        0.0766
+      ],
+      "p50_seconds": 0.0766,
+      "p95_seconds": 0.0812,
+      "ms_per_scene": 1.533,
+      "rss_mb": 249.0,
+      "peak_rss_mb": 249.0
+    },
+    {
+      "scenes": 200,
+      "words": 4000,
+      "runs": 5,
+      "seconds": [
+        1.3991,
+        0.8983,
+        1.2197,
+        1.4611,
+        1.6383
+      ],
+      "p50_seconds": 1.3991,
+      "p95_seconds": 1.4611,
+      "ms_per_scene": 6.996,
+      "rss_mb": 305.4,
+      "peak_rss_mb": 305.4
+    }
+  ],
+  "note": "Wall time is the full analyze_script request with the models already loaded; RSS is the worker's VmHWM from /proc/<pid>/status after the timed runs. No threshold is asserted."
+}

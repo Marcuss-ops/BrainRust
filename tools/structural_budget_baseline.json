@@ -148,19 +148,13 @@
       "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
     },
     "overlay-compiler/src/editorial_plan_v2/planner/admission.rs": {
-      "file_loc": 1058,
+      "file_loc": 993,
       "functions": {
         "admit": {
           "cc": 40,
           "cognitive": 143,
           "fn_loc": 143,
           "params": 5
-        },
-        "assert_no_entity_text_overlap": {
-          "cc": 18,
-          "cognitive": 55,
-          "fn_loc": 114,
-          "params": 2
         },
         "category_toggle_disabled": {
           "cc": 16,
@@ -248,7 +242,7 @@
       "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
     },
     "overlay-compiler/src/editorial_plan_v2/planner/coalesce.rs": {
-      "file_loc": 1055,
+      "file_loc": 859,
       "functions": {
         "chainable": {
           "cc": 14,
@@ -272,18 +266,6 @@
           "cc": 14,
           "cognitive": 35,
           "fn_loc": 72,
-          "params": 6
-        },
-        "fit_resolved_maps_after_chains": {
-          "cc": 14,
-          "cognitive": 50,
-          "fn_loc": 84,
-          "params": 4
-        },
-        "fuse_chain": {
-          "cc": 20,
-          "cognitive": 44,
-          "fn_loc": 135,
           "params": 6
         },
         "resolve_chain_overlaps_with_scene_ends": {
@@ -399,14 +381,8 @@
       "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
     },
     "overlay-compiler/src/editorial_plan_v2/planner/presentation.rs": {
-      "file_loc": 876,
+      "file_loc": 765,
       "functions": {
-        "append_light_leak_items": {
-          "cc": 16,
-          "cognitive": 54,
-          "fn_loc": 91,
-          "params": 3
-        },
         "apply_phrase_family_to_segment": {
           "cc": 13,
           "cognitive": 26,

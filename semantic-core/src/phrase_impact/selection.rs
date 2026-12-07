@@ -125,49 +125,17 @@ pub(super) fn select_scene_title(
     topic: Option<&str>,
     stopwords: &HashSet<String>,
 ) -> (Option<String>, String, String) {
-    // A quoted authored title is the most faithful surface available. In
-    // particular, a topic that is only a suffix of that title ("la vita"
-    // against «Per tutta la vita») must not truncate it: the quote is the
-    // complete card, while the topic is a retrieval hint.
-    if let (Some(topic), Some(quoted)) = (topic, quoted_title(scene_text)) {
-        let topic_norm = topic.trim().to_lowercase();
-        let quoted_norm = quoted.to_lowercase();
-        if !topic_norm.is_empty()
-            && quoted_norm.ends_with(&topic_norm)
-            && quoted_norm.split_whitespace().count() > topic_norm.split_whitespace().count()
-        {
-            return (Some(quoted), "resolved".into(), "quoted_title".into());
-        }
+    if let Some(quoted) = quoted_title_extending_topic(scene_text, topic) {
+        return (Some(quoted), "resolved".into(), "quoted_title".into());
     }
     if let Some(raw) = topic.map(str::trim).filter(|t| !t.is_empty()) {
         let normalized = raw.replace(['-', '_'], " ");
-        let topic_tokens: Vec<String> = normalized
-            .split(|c: char| !c.is_alphanumeric())
-            .map(str::to_lowercase)
-            .filter(|t| t.chars().count() > 1)
-            .collect();
-        if !topic_tokens.is_empty() {
-            let lower_scene = scene_text.to_lowercase();
-            let overlap = topic_tokens
-                .iter()
-                .filter(|t| lower_scene.contains(t.as_str()))
-                .count();
-            let coverage = overlap as f64 / topic_tokens.len() as f64;
-            let scene_tokens: Vec<String> = lower_scene
-                .split(|c: char| !c.is_alphanumeric())
-                .filter(|token| !token.is_empty())
-                .map(str::to_string)
-                .collect();
-            let topic_is_spoken = scene_tokens
-                .windows(topic_tokens.len())
-                .any(|window| window.iter().eq(topic_tokens.iter()));
-            if coverage >= 0.34 && topic_is_spoken && !is_statistical_sentence(&normalized) {
-                return (
-                    Some(title_case_phrase(&normalized)),
-                    "resolved".into(),
-                    "topic_validated".into(),
-                );
-            }
+        if topic_is_validated_by_scene(scene_text, &normalized) {
+            return (
+                Some(title_case_phrase(&normalized)),
+                "resolved".into(),
+                "topic_validated".into(),
+            );
         }
     }
     let (title, source) = chapter_title(scene_text, &[], &[], stopwords);
@@ -180,6 +148,48 @@ pub(super) fn select_scene_title(
         return (None, "unavailable".into(), "none".into());
     }
     (Some(title), "resolved".into(), source)
+}
+
+/// A quoted authored title is the most faithful surface available. In
+/// particular, a topic that is only a suffix of that title ("la vita" against
+/// «Per tutta la vita») must not truncate it: the quote is the complete card,
+/// while the topic is a retrieval hint.
+fn quoted_title_extending_topic(scene_text: &str, topic: Option<&str>) -> Option<String> {
+    let (topic, quoted) = (topic?, quoted_title(scene_text)?);
+    let topic_norm = topic.trim().to_lowercase();
+    let quoted_norm = quoted.to_lowercase();
+    let extends_topic = !topic_norm.is_empty()
+        && quoted_norm.ends_with(&topic_norm)
+        && quoted_norm.split_whitespace().count() > topic_norm.split_whitespace().count();
+    extends_topic.then_some(quoted)
+}
+
+/// The topic becomes the card only when the scene actually speaks it: enough
+/// of its tokens must appear, and they must appear as one contiguous run.
+fn topic_is_validated_by_scene(scene_text: &str, normalized: &str) -> bool {
+    let topic_tokens: Vec<String> = normalized
+        .split(|c: char| !c.is_alphanumeric())
+        .map(str::to_lowercase)
+        .filter(|t| t.chars().count() > 1)
+        .collect();
+    if topic_tokens.is_empty() {
+        return false;
+    }
+    let lower_scene = scene_text.to_lowercase();
+    let overlap = topic_tokens
+        .iter()
+        .filter(|t| lower_scene.contains(t.as_str()))
+        .count();
+    let coverage = overlap as f64 / topic_tokens.len() as f64;
+    let scene_tokens: Vec<String> = lower_scene
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
+        .collect();
+    let topic_is_spoken = scene_tokens
+        .windows(topic_tokens.len())
+        .any(|window| window.iter().eq(topic_tokens.iter()));
+    coverage >= 0.34 && topic_is_spoken && !is_statistical_sentence(normalized)
 }
 
 /// Extract short overlay spans inside top sentences. The engine may score
