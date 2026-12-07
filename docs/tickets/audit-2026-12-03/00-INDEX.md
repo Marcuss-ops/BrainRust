@@ -5,6 +5,14 @@
 **Verifica locale:** 2026-12-03, worktree `BrainRust` sul commit `78be68d`.
 **Stato:** 8 finding corretti e coperti da test · follow-up aperti (07, 08, 09, 12).
 
+**Committato il 2026-12-07:** `1a590d9af` — corsia di encode audio a segmenti
+paralleli (8 file, incluso `render_audio_execution/segmented.rs`), misurata a
+6,87 s su un master lineare da 19m10s. `cargo test -p pipelinegen-muscles
+--test render_audio_plan -- --skip benchmark`: 8 passed. Il lavoro è tracciato
+in `refactored/docs/tickets/pipeline-speed-optimization-2026-12-02/08-*` e
+`refactored/docs/tickets/audit-lean-20261207/03-*`; è committato ma il binario
+muscles non è ancora ridistribuito, quindi non compare tra i finding chiusi qui.
+
 La verifica dei gate ha inoltre fatto emergere sei problemi che l'audit non
 copriva: **BR-NEW-06** è stato chiuso in giornata, gli altri cinque hanno un
 ticket dedicato qui sotto. Il workspace test non è quindi ancora verde: due
