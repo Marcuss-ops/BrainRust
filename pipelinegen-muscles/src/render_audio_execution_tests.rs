@@ -1,6 +1,7 @@
 use super::{
     bgm_loudness_trim_db, duck_envelope, event_filter, fade_envelope, final_mix_script,
     linear_gain, linear_plan, loudness_trim_filter, parse_volumedetect_mean, partition_stems,
+    segmented::{plan_segments, segment_chain, Segment},
     silence_bed_filter, single_pass_filter_script, source_normalize, stem_count_from,
     stem_filter_script, track_gain_expr, volume_eval_mode, Automation, ChainSpec, SourceProbe,
     BGM_SOURCE_LOUDNESS_TARGET_DB, STEM_FANOUT,
@@ -30,6 +31,70 @@ fn linear_chains(count: usize, event_ms: i64) -> Vec<ChainSpec> {
             c
         })
         .collect()
+}
+
+#[test]
+fn plan_segments_splits_a_long_master_into_contiguous_windows() {
+    let segments = plan_segments(1_050.125).expect("a 17.5-minute master must split");
+    // ceil(1050.125 / 72) = 15 windows, one ffmpeg each.
+    assert_eq!(segments.len(), 15);
+    assert_eq!(segments[0].start_us, 0);
+    assert_eq!(segments.last().unwrap().end_us, 1_050_125_000);
+    for pair in segments.windows(2) {
+        assert_eq!(
+            pair[0].end_us, pair[1].start_us,
+            "windows must be contiguous"
+        );
+    }
+    for segment in &segments {
+        assert!(segment.end_us > segment.start_us);
+        // Equal split within one microsecond.
+        assert!((segment.end_us - segment.start_us - 70_008_334).abs() <= 1);
+    }
+    // Deterministic: the same master always produces the same windows.
+    assert_eq!(segments, plan_segments(1_050.125).unwrap());
+}
+
+#[test]
+fn plan_segments_keeps_short_masters_in_one_encode() {
+    assert!(plan_segments(120.0).is_none());
+    assert!(plan_segments(179.999).is_none());
+    assert_eq!(plan_segments(180.0).map(|segments| segments.len()), Some(3));
+    // The lane is bounded: an hour-long master still uses at most 16 windows.
+    assert_eq!(
+        plan_segments(3_600.0).map(|segments| segments.len()),
+        Some(16)
+    );
+}
+
+#[test]
+fn segment_chain_clips_to_the_window_and_seeks_into_the_source() {
+    let mut chain = chain("/tmp/voice.m4a");
+    chain.delay_ms = 100_000; // starts at 100 s on the timeline
+    chain.source_in_us = 0;
+    chain.source_end_us = 50_000_000; // plays 50 s of source
+                                      // Window 120..192 s: the chain overlaps with its last 30 s, and the source
+                                      // seek must skip the 20 s the window already played.
+    let clipped = segment_chain(
+        &chain,
+        Segment {
+            start_us: 120_000_000,
+            end_us: 192_000_000,
+        },
+    )
+    .expect("overlap must clip");
+    assert_eq!(clipped.delay_ms, 0);
+    assert_eq!(clipped.seek_secs, "20.000000");
+    assert_eq!(clipped.duration_secs, "30.000000");
+    // A window outside the chain clips to nothing.
+    assert!(segment_chain(
+        &chain,
+        Segment {
+            start_us: 0,
+            end_us: 100_000_000,
+        },
+    )
+    .is_none());
 }
 
 #[test]

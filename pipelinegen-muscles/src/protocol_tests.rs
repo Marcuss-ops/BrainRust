@@ -161,6 +161,7 @@ fn fully_populated_metadata() -> MediaMetadata {
         final_audio_sha256: Some(TEST_EXTRADATA.to_string()),
         audio_copy_eligible: Some(false),
         audio_encode_passes: Some(1),
+        audio_encode_segments: None,
         decode_ms: Some(900),
         encode_ms: Some(2400),
     }
@@ -265,6 +266,7 @@ fn metadata() -> MediaMetadata {
         final_audio_sha256: None,
         audio_copy_eligible: None,
         audio_encode_passes: None,
+        audio_encode_segments: None,
         decode_ms: None,
         encode_ms: None,
         ..Default::default()

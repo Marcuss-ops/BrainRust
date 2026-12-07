@@ -513,6 +513,7 @@ pub(crate) fn probe_file(ffprobe: &str, path: &str) -> Result<MediaMetadata, Mus
         final_audio_sha256: None,
         audio_copy_eligible: None,
         audio_encode_passes: None,
+        audio_encode_segments: None,
         decode_ms: None,
         encode_ms: None,
     })

@@ -179,6 +179,11 @@ pub struct MediaMetadata {
     // None everywhere else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_encode_passes: Option<i32>,
+    /// Parallel encode windows that produced the master. Absent/1 means a
+    /// single encode command; N>1 means N windows encoded concurrently and
+    /// joined with an AAC stream copy (no sample encoded twice).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_encode_segments: Option<u32>,
     // Fine-grained render phases measured by the owning Rust boundary.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decode_ms: Option<i64>,

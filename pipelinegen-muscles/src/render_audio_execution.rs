@@ -6,12 +6,15 @@ mod event_filter;
 mod loudness;
 #[path = "render_audio_execution/loudness_cache.rs"]
 mod loudness_cache;
+#[path = "render_audio_execution/segmented.rs"]
+mod segmented;
 #[path = "render_audio_execution/sources.rs"]
 mod sources;
 use envelopes::*;
 use event_filter::*;
 use loudness::*;
 use loudness_cache::LoudnessCache;
+use segmented::plan_segments;
 use sources::SourceCaches;
 
 use crate::render_audio_plan::{track_events, validate_plan};
@@ -391,6 +394,11 @@ struct EncodeTiming {
     writer: Option<String>,
     aac_encode_ms: i64,
     mix_ms: i64,
+    /// How many parallel windows produced the master. `None` (single pass or
+    /// stem fan-out) means one encode command; the reported
+    /// `audio_encode_passes` stays 1 either way because every sample is
+    /// encoded exactly once and the join is a stream copy.
+    segments: Option<u32>,
 }
 
 fn kill_children(encode: &mut std::process::Child, writers: &mut [std::process::Child]) {
@@ -563,6 +571,7 @@ impl EncodeRun {
             writer: writer_error,
             aac_encode_ms,
             mix_ms,
+            segments: None,
         }
     }
 }

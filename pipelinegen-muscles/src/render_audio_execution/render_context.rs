@@ -17,8 +17,18 @@ impl<'a> RenderContext<'a> {
             loudness_ms,
         };
         // A linear plan has nothing to mix: skip the stem FIFOs entirely and
-        // render the identical graph in one ffmpeg process.
+        // render the identical graph in one ffmpeg process. A long linear
+        // plan is additionally split into parallel windows, because a single
+        // AAC encode is the serial floor (~29x realtime); the split only runs
+        // with static gains, since an automation expression is evaluated
+        // against the window clock.
         if linear_plan(&chains) {
+            let static_gains = chains.iter().all(|chain| chain.eval_mode == "eval=once");
+            if static_gains {
+                if let Some(segments) = plan_segments(self.master_secs) {
+                    return self.render_segmented(&chains, &segments, &part, prepare);
+                }
+            }
             return self.render_single_pass(&chains, &part, prepare);
         }
         let (jobs, stem_inputs) = self.stem_jobs(chains, &part, &mut scratch);
@@ -142,6 +152,7 @@ impl<'a> RenderContext<'a> {
                 writer: None,
                 aac_encode_ms: pass_ms,
                 mix_ms: 0,
+                segments: None,
             },
             prepare,
         )
@@ -376,7 +387,7 @@ impl<'a> RenderContext<'a> {
     /// Probe the encoded master, attach the stage timings, publish atomically
     /// and hash what was actually published. Success is reported only after
     /// all four steps; nothing here can claim `ok` for a missing file.
-    fn publish(
+    pub(super) fn publish(
         &self,
         part: &str,
         timing: EncodeTiming,
@@ -399,6 +410,10 @@ impl<'a> RenderContext<'a> {
         // future change encodes the master more than once, this constant is
         // the place that must change.
         metadata.audio_encode_passes = Some(1);
+        // Segments made the encode parallel; each sample is still encoded
+        // exactly once, and the join is a packet copy, so `passes` stays 1 and
+        // the split is reported separately.
+        metadata.audio_encode_segments = timing.segments;
         publish_output(part, self.output).map_err(|error| RenderError::new(None, error))?;
         // Hash the published final audio in its owner (Rust), so the Go
         // adapter maps hash_ms + the digest instead of re-measuring the hash

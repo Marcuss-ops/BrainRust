@@ -466,6 +466,221 @@ fn render_audio_plan_cut_clip_origin_range_narrated_then_fixed_uses_physical_win
     assert_no_temporaries(&dir);
 }
 
+/// A `voiceover_only` longform master is ONE layer of non-overlapping events:
+/// intro clip + scenes back to back, silence only where the plan leaves gaps.
+/// This is the shape the single-pass lane exists for.
+fn linear_longform_plan(master_us: i64, scene_us: i64, scenes: usize) -> Value {
+    let events: Vec<Value> = (0..scenes)
+        .map(|index| {
+            json!({
+                "event_id": format!("scene-{index:02}"),
+                "type": "VOICEOVER",
+                "asset_id": "vo-long",
+                "timeline_start_us": index as i64 * scene_us,
+                "duration_us": scene_us,
+                "source_in_us": 0,
+                "source_duration_us": scene_us,
+                "use_original_audio": false,
+                "gain_db": 0.0
+            })
+        })
+        .collect();
+    json!({
+        "audio_plan_version": "compiled-audio-plan.v2",
+        "duration_us": master_us,
+        "master_duration_us": master_us,
+        "tracks": [
+            {"track_id": "voiceover", "role": "VOICEOVER", "events": events}
+        ],
+        "canonical_audio_profile": {
+            "codec": "aac", "profile": "lc", "sample_rate": 48000,
+            "channels": 2, "channel_layout": "stereo", "bitrate": "128k"
+        }
+    })
+}
+
+/// Canonical 48 kHz stereo voiceover fixture of `secs` seconds. Real speech is
+/// never digitally silent, so the encode cost this measures is representative:
+/// AAC at 128k on this host runs at roughly 25-30x realtime.
+fn make_long_voiceover(dir: &Path, secs: u32) -> String {
+    let path = dir.join(format!("vo-{secs}s.m4a"));
+    let status = Command::new("ffmpeg")
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("sine=frequency=330:duration={secs}"),
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+            "-c:a",
+            "aac",
+            path.to_str().unwrap(),
+        ])
+        .status()
+        .expect("generate long voiceover fixture");
+    assert!(status.success());
+    path.to_string_lossy().into_owned()
+}
+
+/// The anti-regression guard for ticket 08: a linear plan must never fall back
+/// to the stem fan-out (named FIFOs + raw PCM round trip). The structural
+/// assertions are time-independent on purpose; the wall budget lives in the
+/// ignored longform benchmark below, where it is measured on an idle host.
+#[test]
+fn render_audio_plan_linear_plan_skips_the_stem_fanout() {
+    if !ffmpeg_available() {
+        return;
+    }
+    let dir = work_dir("linear-single-pass");
+    let vo = make_long_voiceover(&dir, 60);
+    let output = dir.join("master.m4a");
+    let plan = linear_longform_plan(120_000_000, 60_000_000, 2);
+    let response = response_value(&pipelinegen_muscles::process(request(
+        output.to_str().unwrap(),
+        plan,
+        json!([{"asset_id": "vo-long", "path": vo}]),
+    )));
+    assert_eq!(response["ok"], json!(true), "error: {}", response["error"]);
+    let metadata = &response["metadata"];
+    assert_eq!(metadata["audio_encode_passes"], json!(1), "{metadata}");
+    // One ffmpeg pass means there is no mix phase to report: the consumer
+    // sums mix_ms + aac_encode_ms, so a non-zero mix_ms would double-count.
+    assert_eq!(metadata["mix_ms"], json!(0), "{metadata}");
+    assert!(
+        metadata["aac_encode_ms"].as_i64().unwrap_or(0) > 0,
+        "{metadata}"
+    );
+    let duration = metadata["duration_sec"].as_f64().unwrap_or(0.0);
+    assert!((duration - 120.0).abs() <= 0.040, "duration {duration}");
+    assert_no_temporaries(&dir);
+    assert_eq!(probe_field(output.to_str().unwrap(), "codec_name"), "aac");
+}
+
+/// A long linear plan is encoded as parallel windows and joined with a stream
+/// copy: same master contract, N independent AAC encoders. This is the lane
+/// that removes the single-threaded encoder floor from `audio_compile`.
+#[test]
+fn render_audio_plan_longform_linear_plan_encodes_in_parallel_segments() {
+    if !ffmpeg_available() {
+        return;
+    }
+    let dir = work_dir("linear-segments");
+    let vo = make_long_voiceover(&dir, 60);
+    // 4 minutes: ceil(240 / 72) = 4 windows of 60 s.
+    let plan = linear_longform_plan(240_000_000, 60_000_000, 4);
+    let mut digests = Vec::new();
+    for name in ["one.m4a", "two.m4a"] {
+        let output = dir.join(name);
+        let response = response_value(&pipelinegen_muscles::process(request(
+            output.to_str().unwrap(),
+            plan.clone(),
+            json!([{"asset_id": "vo-long", "path": vo}]),
+        )));
+        assert_eq!(response["ok"], json!(true), "error: {}", response["error"]);
+        let metadata = &response["metadata"];
+        assert_eq!(metadata["audio_encode_segments"], json!(4), "{metadata}");
+        // Every sample is still encoded exactly once; the join is a packet copy.
+        assert_eq!(metadata["audio_encode_passes"], json!(1), "{metadata}");
+        assert_eq!(metadata["mix_ms"], json!(0), "{metadata}");
+        let duration = metadata["duration_sec"].as_f64().unwrap_or(0.0);
+        assert!((duration - 240.0).abs() <= 0.040, "duration {duration}");
+        assert_eq!(probe_field(output.to_str().unwrap(), "codec_name"), "aac");
+        digests.push(
+            metadata["final_audio_sha256"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+        );
+    }
+    assert_eq!(
+        digests[0], digests[1],
+        "parallel windows must replay byte-for-byte"
+    );
+    assert_eq!(digests[0].len(), 64);
+    assert_no_temporaries(&dir);
+}
+
+/// A short plan stays on the single-pass lane: the split would cost more in
+/// process startup and join than it saves.
+#[test]
+fn render_audio_plan_short_linear_plan_stays_single_pass() {
+    if !ffmpeg_available() {
+        return;
+    }
+    let dir = work_dir("linear-short-single-pass");
+    let vo = make_long_voiceover(&dir, 60);
+    let output = dir.join("master.m4a");
+    let response = response_value(&pipelinegen_muscles::process(request(
+        output.to_str().unwrap(),
+        linear_longform_plan(120_000_000, 60_000_000, 2),
+        json!([{"asset_id": "vo-long", "path": vo}]),
+    )));
+    assert_eq!(response["ok"], json!(true), "error: {}", response["error"]);
+    assert_eq!(response["metadata"]["audio_encode_segments"], Value::Null);
+    assert_eq!(response["metadata"]["audio_encode_passes"], json!(1));
+}
+
+/// Benchmark from ticket 08, run on demand:
+///
+/// ```text
+/// cargo test -p pipelinegen-muscles --test render_audio_plan \
+///   render_audio_plan_longform_linear_benchmark -- --ignored --nocapture
+/// ```
+///
+/// It renders a realistic 19m10s `voiceover_only` master (5 scenes of 230s,
+/// no BGM, no automation) and prints the measured phases. The budget asserts
+/// only what the lane controls (one pass, zero mix phase); the encoder floor
+/// is reported so a host regression is visible without failing CI.
+#[test]
+#[ignore = "longform benchmark: run with --ignored --nocapture"]
+fn render_audio_plan_longform_linear_benchmark() {
+    if !ffmpeg_available() {
+        return;
+    }
+    let dir = work_dir("longform-linear-benchmark");
+    let vo = make_long_voiceover(&dir, 230);
+    let output = dir.join("master.m4a");
+    let plan = linear_longform_plan(1_150_000_000, 230_000_000, 5);
+    let started = std::time::Instant::now();
+    let response = response_value(&pipelinegen_muscles::process(request(
+        output.to_str().unwrap(),
+        plan,
+        json!([{"asset_id": "vo-long", "path": vo}]),
+    )));
+    let wall_ms = started.elapsed().as_millis() as i64;
+    assert_eq!(response["ok"], json!(true), "error: {}", response["error"]);
+    let metadata = &response["metadata"];
+    let encode_ms = metadata["aac_encode_ms"].as_i64().unwrap_or(-1);
+    println!(
+        "19m10s linear master: wall_ms={wall_ms} aac_encode_ms={encode_ms} segments={} mix_ms={} prepare_ms={} probe_ms={} hash_ms={} speed={:.1}x",
+        metadata["audio_encode_segments"],
+        metadata["mix_ms"],
+        metadata["prepare_ms"],
+        metadata["probe_ms"],
+        metadata["hash_ms"],
+        1150.0 / (wall_ms as f64 / 1000.0),
+    );
+    assert_eq!(metadata["audio_encode_passes"], json!(1), "{metadata}");
+    // ceil(1150 / 72) = 16 windows, the lane's ceiling.
+    assert_eq!(metadata["audio_encode_segments"], json!(16), "{metadata}");
+    assert_eq!(metadata["mix_ms"], json!(0), "{metadata}");
+    assert!(encode_ms > 0, "{metadata}");
+    assert!(
+        wall_ms < 8_000,
+        "the parallel lane must keep a 19-minute master under 8 s, measured {wall_ms} ms"
+    );
+    let duration = metadata["duration_sec"].as_f64().unwrap_or(0.0);
+    assert!((duration - 1150.0).abs() <= 0.040, "duration {duration}");
+    assert_eq!(probe_field(output.to_str().unwrap(), "codec_name"), "aac");
+    assert_no_temporaries(&dir);
+}
+
 #[test]
 fn render_audio_plan_fails_closed_on_a_short_source_without_temporaries() {
     if !ffmpeg_available() {
