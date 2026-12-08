@@ -40,6 +40,12 @@ pub(super) const MIN_CHAIN_SEGMENT_US: i64 = 1_000_000;
 /// room first; this is a floor, never a reason to escape the scene window.
 const PREFERRED_CHAIN_HOLD_US: i64 = 2_500_000;
 
+/// Minimum lead a segment must have over the next one before its settled
+/// prefix becomes the next segment's backdrop. Authored overlay windows
+/// routinely overlap; what matters is that the previous overlay has finished
+/// its entrance (the certified recipes use 8 frames) when the next one starts.
+const SETTLED_BACKDROP_MIN_LEAD_US: i64 = 500_000;
+
 /// Ports `CoalesceChainedOverlaysWithSceneEnds`: nearby, same-scene overlays
 /// fuse into one sequential chain only after admission. Captioned entity cards
 /// are image-backed and fuse as one image_chain; plain photos stay standalone
@@ -75,12 +81,19 @@ pub(super) fn coalesce_chained_overlays(
     }
     let has_images = items.iter().any(|item| chain_family(&item.kind) == "image");
     if has_images {
+        // A plain photo that sits next to a different overlay family is the
+        // image that overlay is composed over, so it must join the chain
+        // instead of staying standalone. Photos inside an image run keep the
+        // historical standalone treatment (a slideshow must not interrupt a
+        // text card).
+        let bridging = transition_image_neighbors(&items, max_gap_us);
         let mut standalone_images = Vec::new();
         let mut others = Vec::new();
-        for item in items {
+        for (index, item) in items.into_iter().enumerate() {
             if !cumulative
                 && chain_family(&item.kind) == "image"
                 && !is_captioned_entity_image(&item)
+                && !bridging[index]
             {
                 // Plain photos are never fused into a chain container. The
                 // renderer lowers a chain's image segments as a simultaneous
@@ -693,6 +706,17 @@ fn coalesce_chain_subset(
             group_end = group_end.max(candidate.window_us().1);
             next += 1;
         }
+        // A run whose adjacent segments are different overlay families keeps
+        // each authored window and renders over the settled, blurred result of
+        // the previous segment (the cumulative contract). Same-family runs keep
+        // the sequential handoff.
+        let automatic_backdrop = !cumulative && group_needs_settled_backdrop(&group);
+        let group_cumulative = cumulative || automatic_backdrop;
+        if automatic_backdrop {
+            // The composition freezes the previous segment when the next one
+            // starts, so its authored tail past that point is never rendered.
+            trim_cumulative_overlaps(&mut group);
+        }
         // A run that would spill past the scene end is not dropped: the
         // segments that fit are fused and the remainder stays standalone. The
         // old all-or-nothing guard discarded the whole chain when the last
@@ -702,7 +726,7 @@ fn coalesce_chain_subset(
             &group,
             scene_ends.get(&scene_id).copied(),
             handoff_us,
-            cumulative,
+            group_cumulative,
         );
         if fitted < 2 {
             out.extend(group);
@@ -715,7 +739,7 @@ fn coalesce_chain_subset(
             handoff_us,
             image_motions,
             seed,
-            cumulative,
+            group_cumulative,
         ));
         out.extend(group[fitted..].iter().cloned());
         chain_index += 1;
@@ -741,11 +765,6 @@ fn chainable(
     }) {
         return false;
     }
-    if !cumulative
-        && item.template_id.trim() == crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD
-    {
-        return false;
-    }
     if item
         .image_layers
         .as_ref()
@@ -754,7 +773,7 @@ fn chainable(
     {
         return false;
     }
-    let family = chain_family(&item.kind);
+    let family = chain_family_of(item);
     if family.is_empty() {
         return false;
     }
@@ -796,6 +815,128 @@ fn text_motion_chainable(
     motion.is_some_and(|motion| motion.supports_chain && motion.supports_shared_canvas)
 }
 
+/// Whether a plain photo must join a chain because a different overlay family
+/// follows or precedes it within the chain gap. This is the photo side of the
+/// settled-backdrop transition: the next date/phrase is composed over this
+/// image, so keeping it standalone would drop the image from the composition.
+/// Photos whose only neighbours are other images keep the standalone run.
+fn transition_image_neighbors(items: &[PlanItemV2], max_gap_us: i64) -> Vec<bool> {
+    let mut bridging = vec![false; items.len()];
+    for (index, item) in items.iter().enumerate() {
+        if chain_family(&item.kind) != "image" || is_captioned_entity_image(item) {
+            continue;
+        }
+        let (start, end) = item.window_us();
+        if end <= start {
+            continue;
+        }
+        let mut closest_before: Option<(i64, &PlanItemV2)> = None;
+        let mut closest_after: Option<(i64, &PlanItemV2)> = None;
+        for (other_index, other) in items.iter().enumerate() {
+            if other_index == index
+                || other.scene_id != item.scene_id
+                || chain_family_of(other).is_empty()
+                || is_chart_probe(other)
+            {
+                continue;
+            }
+            let (other_start, other_end) = other.window_us();
+            if other_end <= other_start {
+                continue;
+            }
+            // An overlapping overlay is already composed at the same beat.
+            // It only pulls the photo into the run when it starts late enough
+            // for the photo's settled frame to become its backdrop.
+            if other_start < end && start < other_end {
+                if chain_family_of(other) != "image"
+                    && other_start.saturating_sub(start) >= SETTLED_BACKDROP_MIN_LEAD_US
+                {
+                    bridging[index] = true;
+                    break;
+                }
+                continue;
+            }
+            if other_end <= start && start - other_end <= max_gap_us {
+                let distance = start - other_end;
+                if closest_before.is_none_or(|(best, _)| distance < best) {
+                    closest_before = Some((distance, other));
+                }
+            } else if other_start >= end && other_start - end <= max_gap_us {
+                let distance = other_start - end;
+                if closest_after.is_none_or(|(best, _)| distance < best) {
+                    closest_after = Some((distance, other));
+                }
+            }
+        }
+        if !bridging[index] {
+            for (_, neighbor) in [closest_before, closest_after].into_iter().flatten() {
+                if chain_family_of(neighbor) != "image" {
+                    bridging[index] = true;
+                    break;
+                }
+            }
+        }
+    }
+    bridging
+}
+
+/// A chart card is never chainable (its own geometry owns the frame), so a
+/// photo next to one must not be dragged into a chain run by it.
+fn is_chart_probe(item: &PlanItemV2) -> bool {
+    item.params.as_ref().is_some_and(|params| {
+        params.get("chart_card") == Some(&Value::Bool(true))
+            || params.get("chart_bar") == Some(&Value::Bool(true))
+    })
+}
+
+/// A run needs the settled-backdrop composition when two adjacent segments are
+/// different overlay families. An entity card and the verified portrait Go
+/// promotes it into are the same editorial object, so they keep the legacy
+/// sequential choreography. Overlapping authored windows are allowed as long
+/// as the next segment starts after the previous one had time to settle: the
+/// capture is the prefix just before that start, so the incoming overlay can
+/// never leak into the backdrop.
+fn group_needs_settled_backdrop(group: &[PlanItemV2]) -> bool {
+    let mut transition = false;
+    for pair in group.windows(2) {
+        let (left_start, _) = pair[0].window_us();
+        let (right_start, _) = pair[1].window_us();
+        if right_start.saturating_sub(left_start) < SETTLED_BACKDROP_MIN_LEAD_US {
+            return false;
+        }
+        if chain_family_of(&pair[0]) != chain_family_of(&pair[1])
+            && !same_editorial_object(&pair[0], &pair[1])
+        {
+            transition = true;
+        }
+    }
+    transition
+}
+
+/// Cumulative composition freezes a segment at the next one's start and shows
+/// that prefix as a snapshot, so the authored tail past that point would never
+/// be rendered anyway. Trimming the window makes the plan agree with what the
+/// renderer shows and keeps the settled capture before the incoming overlay.
+fn trim_cumulative_overlaps(group: &mut [PlanItemV2]) {
+    for index in 0..group.len().saturating_sub(1) {
+        let (start, end) = group[index].window_us();
+        let next_start = group[index + 1].window_us().0;
+        if end <= next_start || next_start <= start {
+            continue;
+        }
+        group[index].duration_us = next_start - start;
+        group[index].end_ms = (next_start + 999) / 1000;
+    }
+}
+
+/// A pending entity card and the verified portrait it becomes share one
+/// `entity_id`: they are two stages of the same overlay, not a transition
+/// between two overlays.
+fn same_editorial_object(left: &PlanItemV2, right: &PlanItemV2) -> bool {
+    let id = left.entity_id.trim();
+    !id.is_empty() && id == right.entity_id.trim()
+}
+
 /// Automatic chain families. `map` is intentionally not a family: maps stay
 /// standalone and `map_chain` is accepted only as an explicitly authored wire
 /// item, never emitted by the Rust compiler.
@@ -819,6 +960,22 @@ pub(super) fn chain_family(kind: &str) -> &'static str {
     }
 }
 
+/// The chain family of a concrete item. The producer emits a timeline date as
+/// `kind: "number"` with `template_id: TIMELINE_DATE_CARD`, so the kind alone
+/// would file it under "text" and let a date join a phrase chain. The template
+/// is the discriminator: a bare `number` is a metric (text family), a
+/// `TIMELINE_DATE_CARD` is a card and fuses with the same preferred hold and
+/// handoff as every other card segment.
+///
+/// `chain_family` stays the pure kind mapping used by the attachment owner
+/// check, which must never treat a date as a card to hang a value from.
+pub(super) fn chain_family_of(item: &PlanItemV2) -> &'static str {
+    if item.template_id.trim() == crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD {
+        return "card";
+    }
+    chain_family(&item.kind)
+}
+
 /// Mirrors `projectedChainEndUS`: the first segment keeps the group start,
 /// later segments follow after the handoff gap, and card segments get the same
 /// 2.5s minimum hold as the fused output.
@@ -836,7 +993,7 @@ pub(super) fn projected_chain_end_us(group: &[PlanItemV2], handoff_us: i64) -> i
     for (index, item) in group.iter().enumerate() {
         let (item_start, item_end) = item.window_us();
         let mut duration = item_end.saturating_sub(item_start);
-        if chain_family(&item.kind) != "text" && duration < PREFERRED_CHAIN_HOLD_US {
+        if chain_family_of(item) != "text" && duration < PREFERRED_CHAIN_HOLD_US {
             duration = PREFERRED_CHAIN_HOLD_US;
         }
         if index > 0 {

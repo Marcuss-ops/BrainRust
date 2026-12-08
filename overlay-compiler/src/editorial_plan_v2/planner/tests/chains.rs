@@ -446,8 +446,150 @@ fn cumulative_chain_keeps_a_plain_photo_and_a_date_in_one_sequence() {
         &chain_request(&[("chain_gap_ms", 5_000), ("chain_max_segments", 5)]),
         &ends,
     );
-    assert_eq!(3, default.len());
-    assert!(default.iter().all(|item| item.kind != "mixed_chain"));
+    // Without the explicit knob, an image followed by a different overlay
+    // family still fuses: the photo introduces the date, so the run keeps each
+    // authored window and composes the date over the settled photo.
+    assert_eq!(1, default.len());
+    assert_eq!("mixed_chain", default[0].kind);
+    assert_eq!((100_000_000, 111_000_000), default[0].window_us());
+    let automatic = default[0].params.as_ref().expect("params");
+    assert_eq!("cumulative", automatic["chain_mode"].as_str().unwrap());
+    assert_eq!(
+        "previous_settled_png_blurred",
+        automatic["chain_background"].as_str().unwrap()
+    );
+    let automatic_segments = automatic["chain_segments"].as_array().expect("segments");
+    assert_eq!(3, automatic_segments.len());
+    assert_eq!(
+        100_000_000,
+        automatic_segments[0]["start_us"].as_i64().unwrap()
+    );
+    assert_eq!(
+        104_000_000,
+        automatic_segments[1]["start_us"].as_i64().unwrap()
+    );
+    assert_eq!(
+        108_000_000,
+        automatic_segments[2]["start_us"].as_i64().unwrap()
+    );
+}
+
+#[test]
+fn general_chain_composes_an_image_with_the_text_that_follows_it() {
+    let items = vec![
+        chain_image("img", 100_000, 500_000, "image_focus_reveal"),
+        chain_phrase("a", "alpha", 700_000, 500_000, "motion_a"),
+        chain_phrase("b", "beta", 1_300_000, 500_000, "motion_b"),
+    ];
+    let fused = super::coalesce_chained_overlays(
+        items,
+        &chain_request(&[("chain_enabled", 1)]),
+        &chain_ends(10_000_000),
+    );
+    assert_eq!(1, fused.len());
+    assert_eq!("mixed_chain", fused[0].kind);
+    let params = fused[0].params.as_ref().expect("params");
+    assert_eq!("cumulative", params["chain_mode"].as_str().unwrap());
+    assert_eq!(
+        "previous_settled_png_blurred",
+        params["chain_background"].as_str().unwrap()
+    );
+    let segments = params["chain_segments"].as_array().expect("segments");
+    assert_eq!(3, segments.len());
+    assert_eq!("image", segments[0]["kind"].as_str().unwrap());
+    assert_eq!("alpha", segments[1]["text"].as_str().unwrap());
+    assert_eq!("beta", segments[2]["text"].as_str().unwrap());
+    assert_eq!(100_000, segments[0]["start_us"].as_i64().unwrap());
+    assert_eq!(700_000, segments[1]["start_us"].as_i64().unwrap());
+    assert_eq!(1_300_000, segments[2]["start_us"].as_i64().unwrap());
+}
+
+#[test]
+fn automatic_settled_backdrop_trims_the_previous_segment_at_the_next_start() {
+    let image = chain_image("img", 100_000_000, 3_000_000, "image_focus_reveal");
+    let mut date = chain_phrase("date", "1992", 102_000_000, 3_000_000, "date_slide_in");
+    date.kind = "timeline_date".to_string();
+    date.template_id = "TIMELINE_DATE_CARD".to_string();
+
+    let fused = super::coalesce_chained_overlays(
+        vec![image, date],
+        &chain_request(&[("chain_enabled", 1)]),
+        &chain_ends(120_000_000),
+    );
+    assert_eq!(1, fused.len());
+    let params = fused[0].params.as_ref().expect("params");
+    assert_eq!(
+        "cumulative",
+        params["chain_mode"].as_str().unwrap(),
+        "overlapping authored windows still compose over the settled prefix"
+    );
+    let segments = params["chain_segments"].as_array().expect("segments");
+    assert_eq!(2, segments.len());
+    assert_eq!(100_000_000, segments[0]["start_us"].as_i64().unwrap());
+    assert_eq!(
+        2_000_000,
+        segments[0]["duration_us"].as_i64().unwrap(),
+        "the image tail past the date's start is never rendered"
+    );
+    assert_eq!(102_000_000, segments[1]["start_us"].as_i64().unwrap());
+    assert_eq!(105_000_000, fused[0].window_us().1);
+}
+
+#[test]
+fn automatic_settled_backdrop_waits_for_the_previous_entrance() {
+    let image = chain_image("img", 100_000_000, 3_000_000, "image_focus_reveal");
+    let phrase = chain_phrase("phrase", "alpha", 100_300_000, 1_000_000, "motion_a");
+
+    let fused = super::coalesce_chained_overlays(
+        vec![image, phrase],
+        &chain_request(&[("chain_enabled", 1)]),
+        &chain_ends(120_000_000),
+    );
+    assert_eq!(2, fused.len(), "a photo that is still entering keeps its own window");
+    assert!(
+        fused.iter().all(|item| item
+            .params
+            .as_ref()
+            .is_none_or(|params| params.get("chain_mode").is_none())),
+        "no settled prefix exists when the next overlay enters immediately"
+    );
+    assert_eq!((100_000_000, 103_000_000), fused[0].window_us());
+    assert_eq!((100_300_000, 101_300_000), fused[1].window_us());
+}
+
+#[test]
+fn general_chain_keeps_one_entitys_card_and_portrait_sequential() {
+    let portrait = super::AssetRefV2 {
+        asset_id: "portrait-ada".to_string(),
+        url: "https://example.test/ada.jpg".to_string(),
+        sha256: "a".repeat(64),
+        media_type: "image/jpeg".to_string(),
+    };
+    let mut image = chain_image("ada", 0, 2_000_000, "image_focus_reveal");
+    image.kind = "entity_image".to_string();
+    image.template_id = "image_popup".to_string();
+    image.entity_id = "ent_ada".to_string();
+    image.entity_caption = "Ada".to_string();
+    image.caption_layout = "below".to_string();
+    image.asset_refs = vec![portrait];
+    let mut card = chain_phrase("ada-card", "", 2_400_000, 2_000_000, "card_motion");
+    card.kind = "entity_card".to_string();
+    card.template_id = "person_default".to_string();
+    card.entity_id = "ent_ada".to_string();
+    card.entity_caption = "Ada".to_string();
+
+    let fused = super::coalesce_chained_overlays(
+        vec![image, card],
+        &chain_request(&[("chain_enabled", 1)]),
+        &chain_ends(10_000_000),
+    );
+    assert_eq!(1, fused.len());
+    let params = fused[0].params.as_ref().expect("params");
+    assert!(
+        params.get("chain_mode").is_none(),
+        "one entity's card and portrait are the same overlay, not a transition"
+    );
+    assert_eq!(400_000, params["chain_gap_us"].as_i64().unwrap());
 }
 
 #[test]
@@ -733,28 +875,6 @@ fn general_chain_fuses_pending_entity_cards_with_verified_entity_images() {
 }
 
 #[test]
-fn general_chain_keeps_image_runs_separate_from_text() {
-    let items = vec![
-        chain_image("img", 100_000, 500_000, "image_focus_reveal"),
-        chain_phrase("a", "alpha", 700_000, 500_000, "motion_a"),
-        chain_phrase("b", "beta", 1_300_000, 500_000, "motion_b"),
-    ];
-    let fused = super::coalesce_chained_overlays(
-        items,
-        &chain_request(&[("chain_enabled", 1)]),
-        &chain_ends(10_000_000),
-    );
-    assert_eq!(2, fused.len());
-    assert_eq!("image", fused[0].kind);
-    assert_eq!("phrase_chain", fused[1].kind);
-    let segments = fused[1].params.as_ref().unwrap()["chain_segments"]
-        .as_array()
-        .unwrap();
-    assert_eq!("alpha", segments[0]["text"].as_str().unwrap());
-    assert!(fused.iter().all(|item| item.kind != "image_chain"));
-}
-
-#[test]
 fn general_chain_keeps_plain_image_runs_standalone() {
     let items = (0..4)
         .map(|index| {
@@ -989,7 +1109,7 @@ fn general_chain_honors_max_segments_and_clamps_the_gap() {
 }
 
 #[test]
-fn general_chain_keeps_date_cards_standalone_but_metric_numbers_chain() {
+fn general_chain_fuses_date_cards_like_image_cards_and_metric_numbers_chain() {
     let mut date_a = chain_phrase(
         "date-0",
         "3 giugno 2007",
@@ -1013,8 +1133,21 @@ fn general_chain_keeps_date_cards_standalone_but_metric_numbers_chain() {
         &chain_request(&[("chain_enabled", 1)]),
         &chain_ends(20_000_000),
     );
-    assert_eq!(2, dates.len());
-    assert!(dates.iter().all(|item| item.kind == "number"));
+    assert_eq!(1, dates.len(), "nearby date cards fuse into one chain");
+    assert_eq!("mixed_chain", dates[0].kind);
+    assert_eq!((1_600_000, 8_400_000), dates[0].window_us());
+    let date_segments = dates[0].params.as_ref().expect("params")["chain_segments"]
+        .as_array()
+        .expect("segments");
+    assert_eq!(2, date_segments.len());
+    assert_eq!("TIMELINE_DATE_CARD", date_segments[0]["template_id"].as_str().unwrap());
+    assert_eq!("number", date_segments[0]["kind"].as_str().unwrap());
+    assert_eq!("date_fade_rise", date_segments[0]["motion_id"].as_str().unwrap());
+    // The first card keeps its authored start, the second follows the 400 ms
+    // handoff exactly like a captioned image run.
+    assert_eq!(1_600_000, date_segments[0]["start_us"].as_i64().unwrap());
+    assert_eq!(5_200_000, date_segments[1]["start_us"].as_i64().unwrap());
+    assert_eq!("date_timeline_tick", date_segments[1]["motion_id"].as_str().unwrap());
 
     let mut metric_a = chain_phrase("metric-0", "42", 0, 2_000_000, "metric_counter_rise");
     metric_a.kind = "number".to_string();

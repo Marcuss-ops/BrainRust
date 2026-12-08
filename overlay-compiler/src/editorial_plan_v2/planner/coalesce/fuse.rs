@@ -174,7 +174,7 @@ impl ChainLayout {
 fn group_family(group: &[PlanItemV2]) -> &'static str {
     let mut families = BTreeSet::new();
     for item in group {
-        families.insert(chain_family(&item.kind));
+        families.insert(chain_family_of(item));
     }
     if families.len() == 1 {
         families.iter().next().copied().unwrap_or("mixed")
@@ -195,7 +195,7 @@ fn chain_kind_and_template(family: &str) -> (&'static str, &'static str) {
 /// never a hardcoded id (ANIMRAND-04); an empty pool stays empty and the seal
 /// rejects the segment rather than hide a broken catalog.
 fn segment_motion_id(item: &PlanItemV2, image_motions: &[String], seed: &str) -> String {
-    if !item.motion_id.trim().is_empty() || chain_family(&item.kind) != "image" {
+    if !item.motion_id.trim().is_empty() || chain_family_of(item) != "image" {
         return item.motion_id.clone();
     }
     let pool: Vec<&str> = image_motions.iter().map(String::as_str).collect();
@@ -207,7 +207,7 @@ fn segment_motion_id(item: &PlanItemV2, image_motions: &[String], seed: &str) ->
 fn segment_duration(item: &PlanItemV2, cumulative: bool) -> i64 {
     let (item_start, item_end) = item.window_us();
     let mut duration_us = item_end.saturating_sub(item_start);
-    if chain_family(&item.kind) != "text" && duration_us < PREFERRED_CHAIN_HOLD_US {
+    if chain_family_of(item) != "text" && duration_us < PREFERRED_CHAIN_HOLD_US {
         duration_us = PREFERRED_CHAIN_HOLD_US;
     }
     cumulative::segment_duration(cumulative, item_start, item_end, duration_us)

@@ -73,7 +73,7 @@ fn fit_sequential_group_to_scene_end(
     for (index, item) in group.iter().enumerate() {
         let (item_start, item_end) = item.window_us();
         let mut duration = item_end.saturating_sub(item_start);
-        if chain_family(&item.kind) != "text" && duration < PREFERRED_CHAIN_HOLD_US {
+        if chain_family_of(item) != "text" && duration < PREFERRED_CHAIN_HOLD_US {
             duration = PREFERRED_CHAIN_HOLD_US;
         }
         let segment_start = if index == 0 {
