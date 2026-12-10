@@ -76,10 +76,11 @@ fn configure_transform(
 ) -> ConfigResult<Option<MediaMetadata>> {
     match operation {
         Operation::Normalize => {
-            configure_normalize(request, input, command)?;
+            configure_normalize(request, ffmpeg, input, command)?;
             Ok(None)
         }
         Operation::ExtractFrame => {
+            command.args(crate::gpu::request_decode_preamble(request, ffmpeg));
             command.args([
                 "-ss",
                 &request.timestamp_sec.unwrap_or(0.0).to_string(),
@@ -92,19 +93,19 @@ fn configure_transform(
             Ok(None)
         }
         Operation::CutCopy => {
-            configure_cut_copy(request, input, command);
+            configure_cut_copy(request, ffmpeg, input, command);
             Ok(None)
         }
         Operation::CutAndNormalize => {
-            configure_cut_and_normalize(request, input, command)?;
+            configure_cut_and_normalize(request, ffmpeg, input, command)?;
             Ok(None)
         }
         Operation::GenerateProxy => {
-            configure_generate_proxy(request, input, command)?;
+            configure_generate_proxy(request, ffmpeg, input, command)?;
             Ok(None)
         }
         Operation::GenerateStoryboard => {
-            configure_storyboard(request, input, command);
+            configure_storyboard(request, ffmpeg, input, command);
             Ok(None)
         }
         Operation::RemuxHls => {
@@ -113,7 +114,7 @@ fn configure_transform(
         }
         Operation::RemoveSilence => configure_remove_silence(ffmpeg, input, command),
         Operation::Trim => {
-            configure_trim(request, input, command)?;
+            configure_trim(request, ffmpeg, input, command)?;
             Ok(None)
         }
         _ => Err(config_failure(
@@ -126,6 +127,7 @@ fn configure_transform(
 
 fn configure_normalize(
     request: &Request,
+    ffmpeg: &str,
     input: &str,
     command: &mut ProcessCommand,
 ) -> ConfigResult<()> {
@@ -133,8 +135,16 @@ fn configure_normalize(
         .media
         .profile()
         .map_err(|error| config_failure(Operation::Normalize, input, error))?;
+    command.args(crate::gpu::request_decode_preamble(request, ffmpeg));
     command.args(["-i", input, "-vf"]);
-    command.arg(format!("scale={}:{}:force_original_aspect_ratio=decrease,pad={}:{}:(ow-iw)/2:(oh-ih)/2,fps={}/{},setsar=1", profile.width, profile.height, profile.width, profile.height, profile.fps_num, profile.fps_den));
+    // fps first, setsar last: scale/pad only the frames that survive the
+    // delivery rate (canonical order lives in config::delivery_filter).
+    command.arg(crate::config::delivery_filter(
+        profile.fps_num,
+        profile.fps_den,
+        profile.width,
+        profile.height,
+    ));
     append_video_options(command, request)
         .map_err(|error| config_failure(Operation::Normalize, input, error))?;
     if request.keep_audio.unwrap_or(false) {
@@ -152,7 +162,8 @@ fn configure_normalize(
     Ok(())
 }
 
-fn configure_cut_copy(request: &Request, input: &str, command: &mut ProcessCommand) {
+fn configure_cut_copy(request: &Request, ffmpeg: &str, input: &str, command: &mut ProcessCommand) {
+    command.args(crate::gpu::request_decode_preamble(request, ffmpeg));
     command.args([
         "-ss",
         &request.start_sec.unwrap_or(0.0).to_string(),
@@ -170,6 +181,7 @@ fn configure_cut_copy(request: &Request, input: &str, command: &mut ProcessComma
 
 fn configure_cut_and_normalize(
     request: &Request,
+    ffmpeg: &str,
     input: &str,
     command: &mut ProcessCommand,
 ) -> ConfigResult<()> {
@@ -179,6 +191,7 @@ fn configure_cut_and_normalize(
         .map_err(|error| config_failure(Operation::CutAndNormalize, input, error))?;
     let start = request.start_sec.unwrap_or(0.0);
     let end = request.end_sec.unwrap_or(start);
+    command.args(crate::gpu::request_decode_preamble(request, ffmpeg));
     command.args([
         "-ss",
         &start.to_string(),
@@ -188,7 +201,14 @@ fn configure_cut_and_normalize(
         &(end - start).to_string(),
         "-vf",
     ]);
-    command.arg(format!("scale={}:{}:force_original_aspect_ratio=decrease,pad={}:{}:(ow-iw)/2:(oh-ih)/2,fps={}/{},setsar=1", profile.width, profile.height, profile.width, profile.height, profile.fps_num, profile.fps_den));
+    // fps first, setsar last: scale/pad only the frames that survive the
+    // delivery rate (canonical order lives in config::delivery_filter).
+    command.arg(crate::config::delivery_filter(
+        profile.fps_num,
+        profile.fps_den,
+        profile.width,
+        profile.height,
+    ));
     append_video_options(command, request)
         .map_err(|error| config_failure(Operation::CutAndNormalize, input, error))?;
     if request.no_audio.unwrap_or(false) {
@@ -208,9 +228,11 @@ fn configure_cut_and_normalize(
 
 fn configure_generate_proxy(
     request: &Request,
+    ffmpeg: &str,
     input: &str,
     command: &mut ProcessCommand,
 ) -> ConfigResult<()> {
+    command.args(crate::gpu::request_decode_preamble(request, ffmpeg));
     command.args(["-i", input, "-vf", "scale=-2:720"]);
     append_video_options(command, request)
         .map_err(|error| config_failure(Operation::GenerateProxy, input, error))?;
@@ -229,10 +251,16 @@ fn configure_generate_proxy(
     Ok(())
 }
 
-fn configure_storyboard(request: &Request, input: &str, command: &mut ProcessCommand) {
+fn configure_storyboard(
+    request: &Request,
+    ffmpeg: &str,
+    input: &str,
+    command: &mut ProcessCommand,
+) {
     let interval = request.interval_frames.unwrap_or(10).max(1);
     let columns = request.columns.unwrap_or(5).max(1);
     let rows = request.rows.unwrap_or(5).max(1);
+    command.args(crate::gpu::request_decode_preamble(request, ffmpeg));
     command.args(["-i", input, "-vf"]);
     command.arg(format!(
         "select=not(mod(n\\,{interval})),scale=320:-1,tile={columns}x{rows}"
@@ -274,6 +302,7 @@ fn configure_remove_silence(
 
 fn configure_trim(
     request: &Request,
+    ffmpeg: &str,
     input: &str,
     command: &mut ProcessCommand,
 ) -> ConfigResult<()> {
@@ -285,6 +314,7 @@ fn configure_trim(
             "max_duration_sec must be positive".to_string(),
         ));
     }
+    command.args(crate::gpu::request_decode_preamble(request, ffmpeg));
     command.args(["-i", input, "-t", &max_duration.to_string()]);
     let extension = Path::new(input)
         .extension()

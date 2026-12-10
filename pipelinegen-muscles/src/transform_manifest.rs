@@ -104,10 +104,15 @@ pub(super) fn execute_projection(request: Request) -> Response {
     // master audio stream stays in sync.
     let segments = coverage_segments(&runs, master_frames);
     let part = part_path(&output);
-    let mut command = FFmpegRunner::from_ffmpeg_path(ffmpeg).ffmpeg();
+    	let mut command = FFmpegRunner::from_ffmpeg_path(ffmpeg).ffmpeg();
     command.args(["-hide_banner", "-loglevel", "error", "-y"]);
+    // The projection decodes every input; the Go-owned decode policy must
+    // apply to each of them, not only to cut_batch. `-hwaccel` is an input
+    // option, so it precedes the `-i` it applies to.
+    command.args(crate::gpu::request_decode_preamble(&request, ffmpeg));
     command.args(["-i", &master]);
     for artifact in &artifacts {
+        command.args(crate::gpu::request_decode_preamble(&request, ffmpeg));
         command.args(["-i", artifact]);
     }
     let filter = match projection_filter(&segments, &profile) {
@@ -334,9 +339,11 @@ pub(super) fn execute_window(request: Request) -> Response {
         Err(error) => return Response::failure(operation, Some(artifact.clone()), error),
     };
 
-    let part = part_path(&output);
+    	let part = part_path(&output);
     let mut command = FFmpegRunner::from_ffmpeg_path(ffmpeg).ffmpeg();
-    command.args(["-hide_banner", "-loglevel", "error", "-y", "-i", &artifact]);
+    command.args(["-hide_banner", "-loglevel", "error", "-y"]);
+    command.args(crate::gpu::request_decode_preamble(&request, ffmpeg));
+    command.args(["-i", &artifact]);
     let filter = window_filter(plan.start, plan.end, &plan.profile);
     command.args(["-filter_complex", &filter, "-map", "[vout]", "-an"]);
     if let Err(error) = append_video_options(&mut command, &request) {

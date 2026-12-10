@@ -224,6 +224,25 @@ pub(crate) fn decode_preamble_args(accelerator: Option<DecodeAccelerator>) -> Ve
     }
 }
 
+/// Resolves the decode preamble for a request's media policy. It is the one
+/// entry point every video-decoding capability uses, so `decode_accelerator`
+/// cannot be honoured by `cut_batch` while normalize/trim/proxy/render_stock
+/// silently decode on the CPU. The policy is Go-owned; an invalid wire token
+/// has already failed request validation, so an unresolvable policy here
+/// degrades to no preamble rather than inventing a backend.
+pub(crate) fn request_decode_preamble(
+    request: &crate::protocol::Request,
+    ffmpeg: &str,
+) -> Vec<&'static str> {
+    let policy = match request.media.decode_policy() {
+        Ok(policy) => policy,
+        Err(_) => return Vec::new(),
+    };
+    let codec = request.media.codec.as_deref().unwrap_or("");
+    let (accelerator, _note) = resolve_decode_for(codec, ffmpeg, &policy);
+    decode_preamble_args(accelerator)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

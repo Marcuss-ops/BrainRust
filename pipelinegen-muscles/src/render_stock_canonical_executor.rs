@@ -85,7 +85,8 @@ pub(super) fn execute_canonical_render(
         Ok(encoder) => encoder,
         Err(error) => return Response::failure(Operation::RenderStock, None, error.to_string()),
     };
-    let runner = FFmpegRunner::from_ffmpeg_path(ffmpeg);
+    	let runner = FFmpegRunner::from_ffmpeg_path(ffmpeg);
+    let decode_preamble = crate::gpu::request_decode_preamble(&request, ffmpeg);
     let scratch = match ScratchDir::create(PathBuf::from(format!("{part}.segments"))) {
         Ok(scratch) => scratch,
         Err(error) => {
@@ -97,8 +98,8 @@ pub(super) fn execute_canonical_render(
         }
     };
     let temp_dir = scratch.path();
-    let jobs = match build_part_jobs(
-        &runner, &encoder, profile, plan, temp_dir, &manifest, &segments,
+    	let jobs = match build_part_jobs(
+        &runner, &encoder, profile, plan, temp_dir, &manifest, &segments, &decode_preamble,
     ) {
         Ok(jobs) => jobs,
         Err(error) => return Response::failure(Operation::RenderStock, None, error),
@@ -132,6 +133,7 @@ fn build_part_jobs(
     temp_dir: &Path,
     manifest: &HashMap<String, (String, i64)>,
     segments: &[&CanonicalVideoSegment],
+    decode_preamble: &[&'static str],
 ) -> Result<Vec<PartJob>, String> {
     let mut jobs: Vec<PartJob> = Vec::new();
     // An audio-only intro may precede the first visual segment; validation
@@ -175,10 +177,10 @@ fn build_part_jobs(
                 runner, encoder, profile, plan, gap_frames, temp_dir, index,
             )?);
         }
-        let index = jobs.len();
+        		let index = jobs.len();
         let part_path = temp_dir.join(format!("part_{index:05}.mp4"));
         jobs.push(segment_part(
-            runner, encoder, profile, plan, segment, path, &part_path,
+            runner, encoder, profile, plan, segment, path, &part_path, decode_preamble,
         )?);
         cursor_frame = segment.timeline.start_frame + segment.timeline.frame_count;
     }
@@ -222,6 +224,7 @@ fn segment_part(
     segment: &CanonicalVideoSegment,
     path: &str,
     part_path: &Path,
+    decode_preamble: &[&'static str],
 ) -> Result<PartJob, String> {
     // Input seek: decode from just before the segment instead of from frame 0
     // of the asset. `-ss` before `-i` with accurate seeking leaves the first
@@ -236,13 +239,16 @@ fn segment_part(
     let trim_end = trim_start + segment.source.frame_count;
 
     let mut filter = format!(
-        "trim=start_frame={trim_start}:end_frame={trim_end},setpts=PTS-STARTPTS,scale={}:{}:force_original_aspect_ratio=decrease,pad={}:{}:(ow-iw)/2:(oh-ih)/2,fps={}/{},setsar=1",
-        profile.width,
-        profile.height,
-        profile.width,
-        profile.height,
-        plan.fps_numerator,
-        plan.fps_denominator
+        "trim=start_frame={trim_start}:end_frame={trim_end},setpts=PTS-STARTPTS,{}",
+        // The compiled plan carries i64 FPS; delivery_filter takes the
+        // u32 profile domain. Both are validated positive before a plan is
+        // compiled, so the narrowing is exact.
+        crate::config::delivery_filter(
+            plan.fps_numerator as u32,
+            plan.fps_denominator as u32,
+            profile.width,
+            profile.height
+        )
     );
     if segment.freeze {
         // Hold the clip's final frame across the tail's timeline frames.
@@ -256,8 +262,11 @@ fn segment_part(
         ));
     }
 
-    let mut command = runner.ffmpeg();
+    	let mut command = runner.ffmpeg();
     command.args(["-hide_banner", "-loglevel", "error", "-y"]);
+    // Render stock decodes the source exactly like cut_batch; honour the
+    // Go-owned decode policy computed once for this request.
+    command.args(decode_preamble.iter().copied());
     if seek_frames > 0 {
         command.args(["-ss", &seek_seconds(seek_frames, plan)]);
     }
