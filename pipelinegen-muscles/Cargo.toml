@@ -16,6 +16,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 ndjson-stdio = { workspace = true }
+# In-process SHA-256. The crate used to fork `sha256sum` for every file and
+# even for ~40 bytes of extradata; the audit measured that as a per-call
+# execution spike on a hot path.
+sha2 = "0.10"
 
 [lints]
 workspace = true
