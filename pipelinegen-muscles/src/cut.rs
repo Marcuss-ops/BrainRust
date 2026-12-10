@@ -62,54 +62,101 @@ fn cut_batch(request: Request) -> Response {
         }
     };
     let ffprobe = ffprobe_path(&ffmpeg);
-    // Decode acceleration is policy-driven AND capability-aware: the encoder
-    // family picks the hwaccel device, the local ffmpeg -hwaccels listing may
+    // Decode acceleration is policy-driven AND capability-aware: the Go-owned
+    // decode policy decides WHAT is wanted (auto from the encoder family, CPU
+    // only, or one explicit backend), the local ffmpeg -hwaccels listing may
     // veto it (observable CPU fallback), and the geometry probe below keeps
-    // the GPU path to already-conformant sources.
+    // the GPU path to already-conformant sources. Validation happens before
+    // any work so a typo fails the batch instead of silently changing lanes.
+    let decode_policy = match request.media.decode_policy() {
+        Ok(value) => value,
+        Err(error) => {
+            return Response::failure(Operation::CutBatch, source_path, error.to_string())
+        }
+    };
     let (decode_accelerator, _) =
-        crate::gpu::resolve_decode_accelerator(encoder.codec.trim(), &ffmpeg);
+        crate::gpu::resolve_decode_for(encoder.codec.trim(), &ffmpeg, &decode_policy);
     let gpu_cut = gpu_cut_eligibility(decode_accelerator, &profile, source, &ffprobe);
 
-    // Run small bounded waves instead of serially spawning one FFmpeg process
-    // after another. The wave join preserves request order, which is part of
-    // the stock publication contract and keeps clip ordinals deterministic.
-    for wave in jobs.chunks(max_parallel) {
-        let wave_items = thread::scope(|scope| {
-            let handles = wave
-                .iter()
-                .map(|job| {
-                    scope.spawn(|| {
-                        cut_one(CutOneRequest {
-                            ffmpeg: &ffmpeg,
-                            source,
-                            job,
-                            encoder: &encoder,
-                            profile: profile.clone(),
-                            no_audio: request.no_audio.unwrap_or(false),
-                            ffprobe: &ffprobe,
-                            gpu_cut,
-                            decode_accelerator,
-                        })
+    // Continuous bounded worker pool. A wave join stalls every slot until the
+    // slowest cut of the wave finishes, so a batch that mixes a 10 s clip with
+    // a 180 s clip runs at the slow clip's rate. Here each worker claims the
+    // next pending job the moment it is free, while the ORIGINAL index of every
+    // result is preserved — request order is part of the stock publication
+    // contract and keeps clip ordinals deterministic.
+    let no_audio = request.no_audio.unwrap_or(false);
+    let total = jobs.len();
+    let cursor = std::sync::Mutex::new(0usize);
+    let collected: std::sync::Mutex<Vec<Option<CutItem>>> =
+        std::sync::Mutex::new((0..total).map(|_| None).collect());
+    let workers = max_parallel.min(total);
+    thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                let index = {
+                    // The counter is a plain integer, so recovering a
+                    // poisoned lock is safe and keeps the batch progressing
+                    // even after another worker panicked.
+                    let mut next = cursor
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    if *next >= total {
+                        break;
+                    }
+                    let index = *next;
+                    *next += 1;
+                    index
+                };
+                // Containment is per job: a panic must neither unwind through
+                // the persistent media worker nor hide which clip failed.
+                let item = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    cut_one(CutOneRequest {
+                        ffmpeg: &ffmpeg,
+                        source,
+                        job: &jobs[index],
+                        encoder: &encoder,
+                        profile: profile.clone(),
+                        no_audio,
+                        ffprobe: &ffprobe,
+                        gpu_cut,
+                        decode_accelerator,
                     })
-                })
-                .collect::<Vec<_>>();
-            handles
-                .into_iter()
-                .map(|handle| {
-                    handle.join().unwrap_or_else(|_| CutItem {
-                        job_id: String::new(),
-                        output_path: None,
-                        status: "failed".to_string(),
-                        size_bytes: 0,
-                        duration_sec: 0.0,
-                        sha256: None,
-                        video_extradata_sha256: None,
-                        error: Some("cut worker thread panicked".to_string()),
-                    })
-                })
-                .collect::<Vec<_>>()
-        });
-        items.extend(wave_items);
+                }))
+                .unwrap_or_else(|_| CutItem {
+                    job_id: jobs[index].job_id.clone(),
+                    output_path: None,
+                    status: "failed".to_string(),
+                    size_bytes: 0,
+                    duration_sec: 0.0,
+                    sha256: None,
+                    video_extradata_sha256: None,
+                    error: Some("cut worker thread panicked".to_string()),
+                });
+                collected
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())[index] = Some(item);
+            });
+        }
+    });
+
+    let mut slots = collected
+        .into_inner()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    for (index, slot) in slots.iter_mut().enumerate() {
+        // A missing slot means the pool never ran that index. Reporting it as
+        // failed (instead of dropping it) keeps the result list aligned with
+        // the request, so the caller can never mistake a skipped clip for a
+        // successful one.
+        items.push(slot.take().unwrap_or_else(|| CutItem {
+            job_id: jobs[index].job_id.clone(),
+            output_path: None,
+            status: "failed".to_string(),
+            size_bytes: 0,
+            duration_sec: 0.0,
+            sha256: None,
+            video_extradata_sha256: None,
+            error: Some("cut job was never executed".to_string()),
+        }));
     }
 
     let all_failed = !items.is_empty() && items.iter().all(|item| item.status == "failed");
@@ -229,7 +276,20 @@ fn cut_one(request: CutOneRequest<'_>) -> CutItem {
     // on the delivery grid. Non-square source pixels otherwise survive the
     // cut and the assembly gate rejects the clip after it was published.
     if !gpu_cut {
-        command.args(["-vf", &format!("scale={}:{:}:force_original_aspect_ratio=decrease,pad={}:{}:(ow-iw)/2:(oh-ih)/2,fps={}/{},setsar=1", profile.width, profile.height, profile.width, profile.height, profile.fps_num, profile.fps_den)]);
+        // fps first: a 1080p60 source must be reduced to the delivery rate
+        // BEFORE scale/pad, otherwise every discarded frame pays the spatial
+        // filters. The retained frames are identical, so the certified avcC
+        // does not change; only the wasted work disappears. The chain (with
+        // setsar=1 last) is owned by config::delivery_filter.
+        command.args([
+            "-vf",
+            &crate::config::delivery_filter(
+                profile.fps_num,
+                profile.fps_den,
+                profile.width,
+                profile.height,
+            ),
+        ]);
     } else {
         command.args(["-vf", "setsar=1"]);
     }
@@ -379,6 +439,7 @@ mod tests {
             codec: "h264_nvenc".to_string(),
             preset: "p1".to_string(),
             crf: 23,
+            threads: None,
         }
     }
 

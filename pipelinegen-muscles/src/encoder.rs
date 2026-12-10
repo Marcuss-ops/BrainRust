@@ -68,6 +68,8 @@ fn build_video_args(
 
     let codec = canonical_codec(&requested_codec)?;
     let nvenc = is_nvenc_codec(&codec);
+    // Resolved before `codec` is moved into the argv vector below.
+    let hardware_codec = is_hardware_codec(&codec);
     let preset = normalize_preset(&codec, &policy.preset)?;
     let gop = keyframe_interval
         .filter(|value| *value > 0)
@@ -115,6 +117,17 @@ fn build_video_args(
         "-video_track_timescale".to_string(),
         CANONICAL_VIDEO_TIMESCALE.to_string(),
     ];
+    // Encoder thread budget (Go-owned, opt-in). Emitted only for software
+    // encoders: the hardware families ignore `-threads` (NVENC owns its own
+    // session concurrency), and emitting it there would advertise a control
+    // that does not exist. Absent keeps FFmpeg's own heuristic, which is also
+    // what preserves bit-reproducibility across hosts with different CPU
+    // counts — a batch must not silently change its bytes when it moves.
+    if let Some(threads) = policy.threads.filter(|value| *value > 0) {
+        if !hardware_codec {
+            args.extend(["-threads".to_string(), threads.to_string()]);
+        }
+    }
     if nvenc {
         // NVENC quality is controlled by CQ under VBR. CRF is a libx264
         // concept and must never be emitted for an NVENC codec.
@@ -166,6 +179,12 @@ fn is_nvenc_codec(codec: &str) -> bool {
     codec.ends_with("_nvenc")
 }
 
+/// Hardware encoder families. They decide their own threading from the device
+/// session, so a software `-threads` budget is never emitted for them.
+fn is_hardware_codec(codec: &str) -> bool {
+    codec.ends_with("_nvenc") || codec.ends_with("_qsv") || codec.ends_with("_vaapi")
+}
+
 fn normalize_preset(codec: &str, preset: &str) -> Result<String, MuscleError> {
     let preset = preset.trim().to_ascii_lowercase();
     if !is_nvenc_codec(codec) {
@@ -214,6 +233,7 @@ mod tests {
             codec: codec.to_string(),
             preset: preset.to_string(),
             crf: quality,
+            threads: None,
         }
     }
 
@@ -349,6 +369,31 @@ mod tests {
             let error = build_video_args(&policy, &profile(), None, "yuv420p").unwrap_err();
             assert!(error.contains("ENCODER_POLICY_REQUIRED"));
         }
+    }
+
+    #[test]
+    fn encoder_threads_are_emitted_for_software_encoders_only() {
+        let mut budgeted = policy("libx264", "veryfast", 23);
+        budgeted.threads = Some(4);
+        let args = build_video_args(&budgeted, &profile(), None, "yuv420p").unwrap();
+        assert!(pair(&args, "-threads", "4"));
+
+        // Unset budget keeps the historical argv: no -threads at all.
+        let args = build_video_args(
+            &policy("libx264", "veryfast", 23),
+            &profile(),
+            None,
+            "yuv420p",
+        )
+        .unwrap();
+        assert!(!args.iter().any(|arg| arg == "-threads"));
+
+        // A hardware encoder ignores the software budget instead of pretending
+        // to honour it.
+        let mut nvenc = policy("h264_nvenc", "p1", 23);
+        nvenc.threads = Some(4);
+        let args = build_video_args(&nvenc, &profile(), None, "yuv420p").unwrap();
+        assert!(!args.iter().any(|arg| arg == "-threads"));
     }
 
     #[test]

@@ -17,6 +17,53 @@ pub const CANONICAL_CODEC: &str = "aac";
 pub const CANONICAL_SAMPLE_RATE: i64 = 48000;
 pub const CANONICAL_CHANNELS: i64 = 2;
 
+/// Canonical delivery filter chain shared by every encode lane (stock
+/// `cut_batch`, `normalize`, `cut_and_normalize` and the stock canonical
+/// renderer).
+///
+/// Order is part of the contract:
+///   1. `fps` first — a 1080p60 source is reduced to the delivery rate BEFORE
+///      the spatial filters, so the ~60% frames that are dropped never pay
+///      `scale`/`pad`. The retained frames are identical, which is why the
+///      certified avcC does not change.
+///   2. `scale`/`pad` on the surviving frames only.
+///   3. `setsar=1` LAST — it normalizes the SAR of the filtered result.
+///
+/// Keep this as ONE function: four executors used to carry four copies of the
+/// string, so an ordering change had to be repeated (and could drift) per site.
+pub fn delivery_filter(fps_num: u32, fps_den: u32, width: u32, height: u32) -> String {
+    format!(
+        "fps={fps_num}/{fps_den},scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    )
+}
+
+#[cfg(test)]
+mod delivery_filter_tests {
+    use super::*;
+
+    #[test]
+    fn fps_runs_before_spatial_filters_and_setsar_is_last() {
+        let filter = delivery_filter(24, 1, 1920, 1080);
+        assert!(filter.starts_with("fps=24/1,"), "filter = {filter}");
+        let fps = filter.find("fps=").expect("fps present");
+        let scale = filter.find("scale=").expect("scale present");
+        let pad = filter.find("pad=").expect("pad present");
+        let setsar = filter.find("setsar=1").expect("setsar present");
+        assert!(fps < scale, "fps must precede scale: {filter}");
+        assert!(scale < pad, "scale must precede pad: {filter}");
+        assert!(pad < setsar, "setsar must close the chain: {filter}");
+        assert!(filter.ends_with("setsar=1"), "filter = {filter}");
+    }
+
+    #[test]
+    fn template_renders_every_geometry_from_the_profile() {
+        assert_eq!(
+            delivery_filter(24, 1, 1920, 1080),
+            "fps=24/1,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1"
+        );
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct MediaConfig {
     pub codec: Option<String>,
@@ -36,6 +83,15 @@ pub struct MediaConfig {
     /// historical bound; 0 or above the ceiling fails closed (see
     /// [`MediaConfig::parallel_cuts`]).
     pub max_parallel_cuts: Option<u32>,
+    /// Decode-acceleration policy (Go-owned). Absent/`auto` keeps the
+    /// historical coupling where the encoder codec family selects the hwaccel
+    /// backend; `none` pins CPU decode; `cuda`/`qsv`/`vaapi` request one
+    /// backend independently of the encoder (see [`MediaConfig::decode_policy`]).
+    pub decode_accelerator: Option<String>,
+    /// Encoder thread budget (Go-owned) emitted as `-threads`. Absent/0 leaves
+    /// the value to FFmpeg's own heuristic, which is the historical behaviour
+    /// and keeps bit-reproducibility across hosts with different CPU counts.
+    pub encoder_threads: Option<u32>,
 }
 
 /// Historical cut fanout bound. Default when the Go policy omits
@@ -46,6 +102,10 @@ pub(crate) const DEFAULT_MAX_PARALLEL_CUTS: usize = 3;
 /// more concurrent FFmpeg processes than any shared worker survives, so the
 /// mistake fails closed instead of hammering the box.
 pub(crate) const MAX_PARALLEL_CUTS_CEILING: usize = 64;
+
+/// Hard ceiling on the encoder thread budget. Above this the value is not a
+/// budget but a mistake (FFmpeg also caps internally), so it fails closed.
+pub(crate) const ENCODER_THREADS_CEILING: u32 = 64;
 
 #[derive(Clone, Debug)]
 pub struct VideoProfile {
@@ -80,6 +140,9 @@ pub struct EncoderPolicy {
     pub codec: String,
     pub preset: String,
     pub crf: i32,
+    /// Encoder thread budget. `None` leaves the choice to FFmpeg's heuristic
+    /// and keeps the historical argv byte-for-byte identical.
+    pub threads: Option<u32>,
 }
 
 impl MediaConfig {
@@ -112,7 +175,32 @@ impl MediaConfig {
         let crf = self.crf.filter(|value| *value > 0).ok_or_else(|| {
             "ENCODER_POLICY_REQUIRED: quality is required for encoded media".to_string()
         })?;
-        Ok(EncoderPolicy { codec, preset, crf })
+        Ok(EncoderPolicy {
+            codec,
+            preset,
+            crf,
+            threads: self.encoder_threads()?,
+        })
+    }
+
+    /// Decode-acceleration policy. `None`/empty is [`crate::gpu::DecodePolicy::Auto`];
+    /// any unknown token fails closed instead of silently disabling the GPU
+    /// path (see [`crate::gpu::parse_decode_policy`]).
+    pub(crate) fn decode_policy(&self) -> Result<crate::gpu::DecodePolicy, MuscleError> {
+        crate::gpu::parse_decode_policy(self.decode_accelerator.as_deref())
+            .map_err(MuscleError::generic)
+    }
+
+    /// Encoder thread budget. `None`/0 means "let FFmpeg decide"; a value above
+    /// [`ENCODER_THREADS_CEILING`] fails closed.
+    pub(crate) fn encoder_threads(&self) -> Result<Option<u32>, MuscleError> {
+        match self.encoder_threads {
+            None | Some(0) => Ok(None),
+            Some(value) if value > ENCODER_THREADS_CEILING => Err(MuscleError::generic(format!(
+                "ENCODER_POLICY_REQUIRED: encoder_threads exceeds the {ENCODER_THREADS_CEILING} ceiling"
+            ))),
+            Some(value) => Ok(Some(value)),
+        }
     }
 
     /// Parallel cut wave fanout. `None` keeps the historical
@@ -187,6 +275,8 @@ mod tests {
             channels: Some(2),
             duration_sec: None,
             max_parallel_cuts: None,
+            decode_accelerator: None,
+            encoder_threads: None,
         }
     }
 
@@ -226,6 +316,45 @@ mod tests {
         let mut media = complete();
         media.max_parallel_cuts = Some(8);
         assert_eq!(media.parallel_cuts().unwrap(), 8);
+    }
+
+    #[test]
+    fn decode_policy_defaults_to_auto_and_rejects_unknown_tokens() {
+        assert!(matches!(
+            complete().decode_policy().unwrap(),
+            crate::gpu::DecodePolicy::Auto
+        ));
+
+        let mut media = complete();
+        media.decode_accelerator = Some("cuda".to_string());
+        assert!(matches!(
+            media.decode_policy().unwrap(),
+            crate::gpu::DecodePolicy::Explicit(crate::gpu::DecodeAccelerator::Cuda)
+        ));
+
+        media.decode_accelerator = Some("nvdec".to_string());
+        assert!(media
+            .decode_policy()
+            .unwrap_err()
+            .contains("INVALID_DECODE_ACCELERATOR"));
+    }
+
+    #[test]
+    fn encoder_threads_are_opt_in_and_bounded() {
+        assert_eq!(complete().encoder_threads().unwrap(), None);
+
+        let mut media = complete();
+        media.encoder_threads = Some(0);
+        assert_eq!(media.encoder_threads().unwrap(), None);
+
+        media.encoder_threads = Some(4);
+        assert_eq!(media.encoder_threads().unwrap(), Some(4));
+
+        media.encoder_threads = Some(super::ENCODER_THREADS_CEILING + 1);
+        assert!(media
+            .encoder_threads()
+            .unwrap_err()
+            .contains("ENCODER_POLICY_REQUIRED: encoder_threads"));
     }
 
     #[test]
