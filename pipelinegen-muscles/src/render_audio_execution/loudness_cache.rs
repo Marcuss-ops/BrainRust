@@ -7,11 +7,10 @@
 //! again under the same content-addressed name, so the measurement is repeated
 //! for nothing.
 //!
-//! The cache key is the file identity — path, size and mtime in nanoseconds —
-//! and every entry repeats that identity, so a hit is only served when the file
-//! on disk is bit-for-bit the one that was measured as far as the filesystem
-//! can tell us. A collision in the (non-cryptographic) name hash is therefore a
-//! miss, never a wrong value: the entry is validated after parsing.
+//! The cache key is the SHA-256 of the file contents, not its path/size/mtime.
+//! The same BGM staged under a new run directory (or copied between paths) is
+//! the same bytes and must hit; a path+metadata key missed every time. Every
+//! entry repeats the digest, so a hit is only served for bit-identical content.
 //!
 //! Disabled by setting `PIPELINE_MUSCLES_CACHE_DIR=` (empty). Otherwise the
 //! directory is `PIPELINE_MUSCLES_CACHE_DIR` or `<tmp>/pipelinegen-muscles`.
@@ -25,27 +24,23 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
-const ENTRY_VERSION: u32 = 1;
+const ENTRY_VERSION: u32 = 2;
 
 #[derive(Serialize, Deserialize)]
 struct Entry {
     version: u32,
+    /// Diagnostic only: the path the measurement was taken from. Identity is
+    /// `sha256`, so the same bytes at another path still hit.
     path: String,
-    size: u64,
-    mtime_ns: u64,
+    sha256: String,
     mean_db: f64,
 }
 
-/// File identity the cached measurement belongs to.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Fingerprint {
-    size: u64,
-    mtime_ns: u64,
-}
+/// Content identity the cached measurement belongs to.
+type Fingerprint = String;
 
 pub(super) struct LoudnessCache {
     dir: Option<PathBuf>,
@@ -76,9 +71,7 @@ impl LoudnessCache {
         let raw = fs::read_to_string(entry_path).ok()?;
         let entry: Entry = serde_json::from_str(&raw).ok()?;
         if entry.version != ENTRY_VERSION
-            || entry.path != path
-            || entry.size != fingerprint.size
-            || entry.mtime_ns != fingerprint.mtime_ns
+            || entry.sha256 != fingerprint
             || !entry.mean_db.is_finite()
         {
             return None;
@@ -101,8 +94,7 @@ impl LoudnessCache {
         let entry = Entry {
             version: ENTRY_VERSION,
             path: path.to_owned(),
-            size: fingerprint.size,
-            mtime_ns: fingerprint.mtime_ns,
+            sha256: fingerprint,
             mean_db,
         };
         let Ok(body) = serde_json::to_vec(&entry) else {
@@ -124,16 +116,10 @@ impl LoudnessCache {
     }
 }
 
-/// Entry file name: a non-cryptographic 64-bit hash keeps the name short while
-/// the identity inside the entry keeps a collision harmless.
+/// Entry file name: the content digest itself. The digest is repeated inside
+/// the entry and validated on read, so a renamed/corrupt file is a miss.
 fn entry_name(path: &str) -> Option<String> {
-    let fingerprint = fingerprint(path)?;
-    Some(format!(
-        "{:016x}-{}-{}.json",
-        fnv1a64(path.as_bytes()),
-        fingerprint.size,
-        fingerprint.mtime_ns
-    ))
+    Some(format!("{}.json", fingerprint(path)?))
 }
 
 fn fingerprint(path: &str) -> Option<Fingerprint> {
@@ -141,21 +127,7 @@ fn fingerprint(path: &str) -> Option<Fingerprint> {
     if !metadata.is_file() {
         return None;
     }
-    let modified = metadata.modified().ok()?;
-    let since_epoch = modified.duration_since(UNIX_EPOCH).ok()?;
-    Some(Fingerprint {
-        size: metadata.len(),
-        mtime_ns: u64::try_from(since_epoch.as_nanos()).ok()?,
-    })
-}
-
-fn fnv1a64(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
+    crate::hash::sha256_file(path).ok()
 }
 
 fn unique_suffix() -> u64 {
@@ -224,21 +196,25 @@ mod tests {
     }
 
     #[test]
-    fn a_different_size_or_mtime_is_a_miss() {
+    fn same_bytes_at_another_path_hit_and_changed_bytes_miss() {
         let temp = TempDir::new();
-        let path = temp.asset("bgm.mp3", b"first version");
+        let first = temp.asset("bgm.mp3", b"first version");
         let cache = LoudnessCache::at(temp.0.join("cache"));
-        cache.store(&path, -18.0);
-        assert_eq!(cache.load(&path), Some(-18.0));
+        cache.store(&first, -18.0);
+        assert_eq!(cache.load(&first), Some(-18.0));
 
-        // Same length, new mtime: the identity changed.
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        fs::write(&path, b"second versio").expect("rewrite same length");
-        assert_eq!(cache.load(&path), None, "mtime change must invalidate");
+        // The identical track staged under a new name/run directory is the
+        // same content and must hit without a second volumedetect pass.
+        let copy = temp.asset("staged-copy.mp3", b"first version");
+        assert_eq!(
+            cache.load(&copy),
+            Some(-18.0),
+            "content identity must survive a path change"
+        );
 
-        // New length, mtime irrelevant.
-        fs::write(&path, b"third").expect("rewrite shorter");
-        assert_eq!(cache.load(&path), None, "size change must invalidate");
+        // Different bytes at the same path are a miss.
+        fs::write(&first, b"second version").expect("rewrite with new content");
+        assert_eq!(cache.load(&first), None, "content change must invalidate");
     }
 
     #[test]

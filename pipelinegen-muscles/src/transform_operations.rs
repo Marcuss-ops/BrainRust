@@ -284,6 +284,11 @@ fn configure_remove_silence(
     // mono; without this the mix graph upmixed and resampled each event on
     // every render. The fingerprint bump (voiceover-content-v2) ensures
     // pre-canonicalization cache rows are never reused.
+    //
+    // The intermediate is AAC-LC in an .m4a, not MP3: the cleaned voiceover is
+    // decoded again by render_audio_plan, so an MP3 here was a second lossy
+    // generation before the final AAC master. The caller names the canonical
+    // .m4a output path; an AAC stream in an MP3 container would not mux.
     let edits = detect_silence_edits(ffmpeg, input).map_err(|error| {
         config_failure(
             Operation::RemoveSilence,
@@ -296,7 +301,7 @@ fn configure_remove_silence(
         ..Default::default()
     };
     let canonical_rate = crate::config::CANONICAL_SAMPLE_RATE.to_string();
-    command.args(["-i", input, "-af", "silenceremove=start_periods=1:start_threshold=-40dB:start_silence=0.12:stop_periods=-1:stop_threshold=-40dB:stop_silence=0.12", "-c:a", "libmp3lame", "-q:a", "2", "-ar", canonical_rate.as_str(), "-ac", "2"]);
+    command.args(["-i", input, "-af", "silenceremove=start_periods=1:start_threshold=-40dB:start_silence=0.12:stop_periods=-1:stop_threshold=-40dB:stop_silence=0.12", "-c:a", "aac", "-b:a", "192k", "-ar", canonical_rate.as_str(), "-ac", "2"]);
     Ok(Some(metadata))
 }
 
