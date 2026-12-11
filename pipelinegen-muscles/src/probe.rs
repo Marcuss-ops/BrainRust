@@ -46,33 +46,10 @@ struct ProbeStream {
     field_order: Option<String>,
     gop_size: Option<u32>,
     has_b_frames: Option<u32>,
-    #[serde(default, deserialize_with = "deserialize_boolish")]
-    closed_captions: Option<bool>,
     bit_rate: Option<String>,
     extradata: Option<String>,
     channel_layout: Option<String>,
     start_time: Option<String>,
-}
-
-// ffprobe emits some boolean-ish stream flags as numeric 0/1 values on
-// common builds, while other builds emit JSON booleans. Accept both forms so
-// the media contract is stable across ffprobe versions.
-fn deserialize_boolish<'de, D>(deserializer: D) -> Result<Option<bool>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(match value {
-        serde_json::Value::Bool(value) => Some(value),
-        serde_json::Value::Number(value) => value.as_i64().map(|value| value != 0),
-        serde_json::Value::String(value) => match value.as_str() {
-            "1" | "true" => Some(true),
-            "0" | "false" => Some(false),
-            _ => None,
-        },
-        serde_json::Value::Null => None,
-        _ => None,
-    })
 }
 
 pub(crate) fn ffprobe_path(ffmpeg: &str) -> String {
@@ -465,7 +442,12 @@ pub(crate) fn probe_file(ffprobe: &str, path: &str) -> Result<MediaMetadata, Mus
         field_order: video.and_then(|stream| stream.field_order.clone()),
         keyframe_interval: video.and_then(|stream| stream.gop_size),
         b_frames: video.and_then(|stream| stream.has_b_frames),
-        closed_gop: video.and_then(|stream| stream.closed_captions),
+        // ffprobe's stream section has no closed-GOP fact. `closed_captions`
+        // (the old mapping) is an accessibility flag, not a GOP property, and
+        // silently certifying every stream as closed-GOP defeated the gate.
+        // An absent fact is fail-closed: callers that require closed GOP must
+        // verify keyframe placement at frame/packet level.
+        closed_gop: None,
         video_extradata_sha256: video
             .and_then(|stream| stream.extradata.as_deref())
             .and_then(hash_ffprobe_extradata),
@@ -495,9 +477,12 @@ pub(crate) fn probe_file(ffprobe: &str, path: &str) -> Result<MediaMetadata, Mus
         channels: audio.and_then(|stream| stream.channels),
         channel_layout: audio.and_then(|stream| stream.channel_layout.clone()),
         audio_bitrate: audio.and_then(|stream| stream.bit_rate.as_deref()?.parse().ok()),
+        // Hash the DECODED AudioSpecificConfig bytes, exactly like the video
+        // extradata. Hashing ffprobe's ASCII hex dump produced a different
+        // identity from the Go producer and rejected every correct master.
         audio_extradata_sha256: audio
             .and_then(|stream| stream.extradata.as_deref())
-            .and_then(|value| crate::hash::sha256_bytes(value.as_bytes()).ok()),
+            .and_then(hash_ffprobe_extradata),
         start_pts: audio
             .and_then(|stream| stream.start_time.as_deref()?.parse::<f64>().ok())
             .map(|value| value.round() as i64),
