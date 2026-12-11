@@ -63,3 +63,84 @@ pub(crate) fn sha256_bytes(bytes: &[u8]) -> Result<String, MuscleError> {
     hasher.update(bytes);
     encode_digest(&hasher.finalize())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp_file(name: &str, bytes: &[u8]) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock before epoch")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "pipelinegen-hash-{}-{nanos}-{name}",
+            std::process::id()
+        ));
+        std::fs::write(&path, bytes).expect("write hash fixture");
+        path
+    }
+
+    #[test]
+    fn sha256_bytes_matches_known_vectors() {
+        assert_eq!(
+            sha256_bytes(b"").expect("empty digest"),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256_bytes(b"abc").expect("abc digest"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn sha256_file_streams_empty_small_and_multichunk_files() {
+        let empty = temp_file("empty", b"");
+        let small = temp_file("small", b"abc");
+        // 300_000 bytes crosses the 64 KiB read buffer several times; the
+        // expected digest is the published SHA-256 of 300000 zero bytes.
+        let multichunk = temp_file("multichunk", &vec![0u8; 300_000]);
+
+        assert_eq!(
+            sha256_file(empty.to_str().unwrap()).expect("empty file digest"),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256_file(small.to_str().unwrap()).expect("small file digest"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            sha256_file(multichunk.to_str().unwrap()).expect("multichunk digest"),
+            "886715e4051e827f4fe215df3053af3f85ad0d352db2c829c7487af6d78efe30"
+        );
+        assert_eq!(
+            sha256_file(multichunk.to_str().unwrap()).expect("multichunk digest"),
+            sha256_bytes(&vec![0u8; 300_000]).expect("in-memory digest")
+        );
+
+        for path in [empty, small, multichunk] {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    #[test]
+    fn sha256_file_reports_a_missing_path() {
+        let missing = std::env::temp_dir().join(format!(
+            "pipelinegen-hash-missing-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&missing);
+        assert!(sha256_file(missing.to_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn is_lower_sha256_is_strict() {
+        let valid = "a".repeat(64);
+        assert!(is_lower_sha256(&valid));
+        assert!(!is_lower_sha256(&"A".repeat(64)));
+        assert!(!is_lower_sha256(&"a".repeat(63)));
+        assert!(!is_lower_sha256(&"a".repeat(65)));
+        assert!(!is_lower_sha256(&format!("{}g", "a".repeat(63))));
+    }
+}
