@@ -1,10 +1,8 @@
 use serde::Deserialize;
 
-use crate::config;
 use crate::error::MuscleError;
 
 use super::response::MediaMetadata;
-use super::VELOX_ASSEMBLY_READY_V2;
 
 /// CopyCertification is the copy-only certification of an overlay artifact:
 /// it declares that the artifact is a self-contained, correctly-encoded video
@@ -83,35 +81,6 @@ impl CopyCertification {
                 "video_extradata_sha256 is required for every copy certification",
             ));
         }
-        if self.contract_id.as_deref() == Some(VELOX_ASSEMBLY_READY_V2) {
-            if self.width != Some(1920) || self.height != Some(1080) {
-                return Err(MuscleError::output_contract_mismatch(
-                    "V2 requires 1920x1080",
-                ));
-            }
-            if self.fps_num != Some(24) || self.fps_den != Some(1) {
-                return Err(MuscleError::output_contract_mismatch(
-                    "V2 requires fps=24/1",
-                ));
-            }
-            if self.codec.as_deref() != Some("h264")
-                || self.codec_profile.as_deref() != Some("high")
-            {
-                return Err(MuscleError::output_contract_mismatch(
-                    "V2 requires h264 High",
-                ));
-            }
-            if self
-                .audio_extradata_sha256
-                .as_deref()
-                .unwrap_or("")
-                .is_empty()
-            {
-                return Err(MuscleError::certification_required(
-                    "V2 requires an audio extradata hash",
-                ));
-            }
-        }
         if !self.closed_gop.unwrap_or(false) {
             return Err(MuscleError::certification_required(
                 "closed_gop must be true",
@@ -158,56 +127,6 @@ impl CopyCertification {
                 "video extradata {:?} != certified {:?}",
                 metadata.video_extradata_sha256, self.video_extradata_sha256
             )));
-        }
-        if self.contract_id.as_deref() == Some(VELOX_ASSEMBLY_READY_V2) {
-            let checks = [
-                (
-                    metadata.video_profile.as_deref(),
-                    Some("high"),
-                    "video profile",
-                ),
-                (metadata.video_level.as_deref(), Some("4.1"), "video level"),
-                (
-                    metadata.pixel_format.as_deref(),
-                    Some("yuv420p"),
-                    "pixel format",
-                ),
-            ];
-            for (actual, expected, label) in checks {
-                if actual != expected {
-                    return Err(MuscleError::output_contract_mismatch(label));
-                }
-            }
-            if metadata.video_time_base_num != Some(1)
-                || metadata.video_time_base_den != Some(90000)
-                || metadata.sar_num != Some(1)
-                || metadata.sar_den != Some(1)
-                || metadata.field_order.as_deref() != Some("progressive")
-                || metadata.keyframe_interval != Some(48)
-                || metadata.b_frames != Some(0)
-                || metadata.closed_gop != Some(true)
-            {
-                return Err(MuscleError::output_contract_mismatch(
-                    "V2 video timing/GOP properties",
-                ));
-            }
-            if metadata.audio_codec.as_deref() != Some("aac")
-                || metadata.audio_profile.as_deref() != Some("LC")
-                || metadata.audio_time_base_num != Some(1)
-                || metadata.audio_time_base_den != Some(config::CANONICAL_SAMPLE_RATE as u32)
-                || metadata.sample_rate != Some(config::CANONICAL_SAMPLE_RATE as u32)
-                || metadata.channels != Some(2)
-                || metadata.channel_layout.as_deref() != Some("stereo")
-                || metadata.audio_bitrate != Some(192000)
-            {
-                return Err(MuscleError::output_contract_mismatch("V2 audio properties"));
-            }
-            if metadata.audio_extradata_sha256.as_deref() != self.audio_extradata_sha256.as_deref()
-            {
-                return Err(MuscleError::output_contract_mismatch(
-                    "V2 audio extradata hash",
-                ));
-            }
         }
         if !copy_codec_matches(
             metadata.video_codec.as_deref(),

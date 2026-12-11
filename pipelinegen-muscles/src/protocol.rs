@@ -17,11 +17,6 @@ pub const PROTOCOL_VERSION: &str = "mediaexec.v2";
 /// cannot land in one language and not the others.
 pub const VELOX_ASSEMBLY_READY_V1: &str = "VELOX_ASSEMBLY_READY_V1";
 
-/// Assembly-ready output contract identity, V2: the canonical contract for
-/// newly produced assembly-ready clips, and the id that gates the stricter
-/// extradata/level checks.
-pub const VELOX_ASSEMBLY_READY_V2: &str = "VELOX_ASSEMBLY_READY_V2";
-
 pub const OVERLAY_MANIFEST_SCHEMA_V1: &str = "pipelinegen.overlay-manifest.v1";
 
 mod certification;

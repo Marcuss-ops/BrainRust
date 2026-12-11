@@ -211,7 +211,10 @@ fn black_part(
     ]);
     command.args(["-frames:v", &frames.to_string(), "-an"]);
     append_video_args(&mut command, encoder, profile, None).map_err(|error| error.to_string())?;
-    command.args(["-video_track_timescale", "90000", &path.to_string_lossy()]);
+    // The encoder argument builder already emits -video_track_timescale 90000;
+    // a second copy is ignored by ffmpeg but makes the argv contract lie about
+    // which layer owns the timescale.
+    command.arg(path.to_string_lossy().to_string());
     Ok(PartJob { index, command })
 }
 
@@ -278,11 +281,8 @@ fn segment_part(
         "-an",
     ]);
     append_video_args(&mut command, encoder, profile, None).map_err(|error| error.to_string())?;
-    command.args([
-        "-video_track_timescale",
-        "90000",
-        &part_path.to_string_lossy(),
-    ]);
+    // See part(): the encoder builder owns the canonical timescale.
+    command.arg(part_path.to_string_lossy().to_string());
     Ok(PartJob { index: 0, command })
 }
 
@@ -341,6 +341,25 @@ fn certify_and_publish(
             Operation::RenderStock,
             None,
             format!("canonical render output failed certification: {error}"),
+        );
+    }
+    // The assembler certifies a bitstream identity, not just a nominal
+    // profile. Run the exact same gate here so the stock cutter cannot publish
+    // an output the assembly path would reject (level, refs, B-frames,
+    // timebase, SAR, color VUI and avcC bytes included).
+    if let Err(error) = crate::probe::validate_output(
+        &ffprobe,
+        part,
+        true,
+        expected_duration,
+        profile,
+        encoder,
+    ) {
+        let _ = fs::remove_file(part);
+        return Response::failure(
+            Operation::RenderStock,
+            None,
+            format!("canonical render output failed bitstream certification: {error}"),
         );
     }
     // One ffmpeg process, one measurement: this executor has no separate
