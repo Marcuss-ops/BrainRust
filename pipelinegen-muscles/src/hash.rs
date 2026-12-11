@@ -126,10 +126,8 @@ mod tests {
 
     #[test]
     fn sha256_file_reports_a_missing_path() {
-        let missing = std::env::temp_dir().join(format!(
-            "pipelinegen-hash-missing-{}",
-            std::process::id()
-        ));
+        let missing =
+            std::env::temp_dir().join(format!("pipelinegen-hash-missing-{}", std::process::id()));
         let _ = std::fs::remove_file(&missing);
         assert!(sha256_file(missing.to_str().unwrap()).is_err());
     }

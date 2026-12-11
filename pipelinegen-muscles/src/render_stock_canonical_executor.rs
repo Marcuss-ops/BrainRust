@@ -85,7 +85,7 @@ pub(super) fn execute_canonical_render(
         Ok(encoder) => encoder,
         Err(error) => return Response::failure(Operation::RenderStock, None, error.to_string()),
     };
-        let runner = FFmpegRunner::from_ffmpeg_path(ffmpeg);
+    let runner = FFmpegRunner::from_ffmpeg_path(ffmpeg);
     let decode_preamble = crate::gpu::request_decode_preamble(&request, ffmpeg);
     let scratch = match ScratchDir::create(PathBuf::from(format!("{part}.segments"))) {
         Ok(scratch) => scratch,
@@ -98,8 +98,15 @@ pub(super) fn execute_canonical_render(
         }
     };
     let temp_dir = scratch.path();
-        let jobs = match build_part_jobs(
-        &runner, &encoder, profile, plan, temp_dir, &manifest, &segments, &decode_preamble,
+    let jobs = match build_part_jobs(
+        &runner,
+        &encoder,
+        profile,
+        plan,
+        temp_dir,
+        &manifest,
+        &segments,
+        &decode_preamble,
     ) {
         Ok(jobs) => jobs,
         Err(error) => return Response::failure(Operation::RenderStock, None, error),
@@ -177,10 +184,17 @@ fn build_part_jobs(
                 runner, encoder, profile, plan, gap_frames, temp_dir, index,
             )?);
         }
-                let index = jobs.len();
+        let index = jobs.len();
         let part_path = temp_dir.join(format!("part_{index:05}.mp4"));
         jobs.push(segment_part(
-            runner, encoder, profile, plan, segment, path, &part_path, decode_preamble,
+            runner,
+            encoder,
+            profile,
+            plan,
+            segment,
+            path,
+            &part_path,
+            decode_preamble,
         )?);
         cursor_frame = segment.timeline.start_frame + segment.timeline.frame_count;
     }
@@ -265,7 +279,7 @@ fn segment_part(
         ));
     }
 
-        let mut command = runner.ffmpeg();
+    let mut command = runner.ffmpeg();
     command.args(["-hide_banner", "-loglevel", "error", "-y"]);
     // Render stock decodes the source exactly like cut_batch; honour the
     // Go-owned decode policy computed once for this request.
@@ -347,14 +361,9 @@ fn certify_and_publish(
     // profile. Run the exact same gate here so the stock cutter cannot publish
     // an output the assembly path would reject (level, refs, B-frames,
     // timebase, SAR, color VUI and avcC bytes included).
-    if let Err(error) = crate::probe::validate_output(
-        &ffprobe,
-        part,
-        true,
-        expected_duration,
-        profile,
-        encoder,
-    ) {
+    if let Err(error) =
+        crate::probe::validate_output(&ffprobe, part, true, expected_duration, profile, encoder)
+    {
         let _ = fs::remove_file(part);
         return Response::failure(
             Operation::RenderStock,
