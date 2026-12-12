@@ -488,6 +488,13 @@ pub(crate) fn quote_candidates(
         .enumerate()
         .filter_map(|(index, (start, end))| {
             let evidence = source.get(start..end)?;
+            // Quote cards are a short visual accent. A full sentence or an
+            // article excerpt cannot be read in the card's fixed window, so
+            // keep those passages in the source transcript without projecting
+            // them into the overlay plan.
+            if evidence.chars().count() > 140 || evidence.split_whitespace().count() > 24 {
+                return None;
+            }
             (check_span(source, start, end, evidence) == Grounding::Grounded).then(|| Candidate {
                 id: format!("quote_{:04}", index + 1),
                 text: evidence.to_string(),

@@ -31,3 +31,15 @@ fn single_apostrophes_are_not_quote_delimiters() {
         "apostrophes/single quotes must never delimit a QUOTE candidate: {quotes:?}"
     );
 }
+
+#[test]
+fn long_delimited_passages_are_not_overlay_quotes() {
+    let long_quote = format!("\"{}\"", vec!["parola"; 30].join(" "));
+    let source = format!("La fonte riporta {long_quote}.");
+    let sentences = semantic_core::split_sentences(&source, "it", None);
+    let quotes = quote_candidates(&source, &sentences);
+    assert!(
+        quotes.is_empty(),
+        "long passages must remain transcript material, not quote cards: {quotes:?}"
+    );
+}
