@@ -192,17 +192,310 @@ pub(super) fn split_organization_person_appositions(
 
 pub(super) fn extraction_identity_key(entity: &VisualEntity, context: &ScriptContext) -> String {
     if entity.r#type == "PERSON" && entity.text.split_whitespace().count() == 1 {
-        if let Some(canonical) = context.person_surnames.get(&entity.text.to_lowercase()) {
+        let lower = entity.text.to_lowercase();
+        if let Some(canonical) = context
+            .person_surnames
+            .get(&lower)
+            .or_else(|| context.person_given_names.get(&lower))
+        {
             return format!("PERSON:{}", canonical.to_lowercase());
         }
     }
     entity_identity_key(entity)
 }
 
+/// Relabels a bare given name or surname as PERSON when the script itself tied
+/// that token to a full personal name in another scene. The evidence is the
+/// script's own name, never a global alias list: "Ilary" after "Ilary Blasi"
+/// is that person, while a capitalized common noun is left alone.
+pub(super) fn promote_person_alias_entities(
+    entities: Vec<VisualEntity>,
+    context: &ScriptContext,
+    tokens: &[Token],
+    language: &str,
+) -> Vec<VisualEntity> {
+    let capitalized_nouns = semantic_core::lexicon::lexicon()
+        .language_profiles
+        .capitalized_nouns(language);
+    entities
+        .into_iter()
+        .map(|mut entity| {
+            if !matches!(entity.r#type.as_str(), "VISUAL_CONCEPT" | "LOCATION") {
+                return entity;
+            }
+            if entity.text.split_whitespace().count() != 1 {
+                return entity;
+            }
+            let lower = entity.text.to_lowercase();
+            // Only the LEADING token is promoted. The trailing token of a
+            // two-word run is too often a common noun ("Historische
+            // Fahrzeuge" -> "fahrzeuge") and would invent a person.
+            // A bare surname the script already tied to one full name
+            // ("Armstrong" after "Neil Armstrong") is that person too.
+            // German capitalizes every noun, so a script run can seed a common
+            // noun as a pseudo given name ("Marken", "Fahrzeuge"). There the
+            // promotion needs the curated given-name list as well.
+            if entity.r#type == "VISUAL_CONCEPT"
+                && capitalized_nouns
+                && !tokens.iter().any(|token| {
+                    token.start == entity.start && token.upos.as_deref() == Some("PROPN")
+                })
+            {
+                return entity;
+            }
+            let known = context.person_given_names.contains_key(&lower)
+                || context.person_surnames.contains_key(&lower);
+            if !known {
+                return entity;
+            }
+            if values::curated_typed_entity(&entity.text).is_some_and(|kind| kind != "PERSON") {
+                return entity;
+            }
+            // German capitalizes every noun, so a GeoNames homograph
+            // ("Marken", "Fahrzeuge") is no evidence of a person there.
+            if entity.r#type == "LOCATION" && capitalized_nouns {
+                return entity;
+            }
+            // A curated place seed is explicit knowledge and outranks a
+            // same-spelled surname. Only the GeoNames homograph ("Armstrong"
+            // is also a town in Iowa) yields to the script's own name evidence.
+            if entity.r#type == "LOCATION"
+                && semantic_core::lexicon::lexicon()
+                    .gazetteer
+                    .locations
+                    .iter()
+                    .any(|name| name.eq_ignore_ascii_case(&entity.text))
+            {
+                return entity;
+            }
+            entity.r#type = "PERSON".to_string();
+            entity
+        })
+        .collect()
+}
+
+/// Promotes a one-token proper noun that is the `nsubj` of a personal verb.
+///
+/// A mononym such as "Shakira nació en Barranquilla" carries no second token
+/// and no gazetteer entry, so the capitalized-run rules cannot see a person.
+/// Subject position of a lexical verb is the evidence: copulas and auxiliaries
+/// are excluded, and every curated type (place, brand, organization, work)
+/// keeps its curated type.
+pub(super) fn mark_contextual_persons(
+    candidates: &mut [Candidate],
+    tokens: &[Token],
+    language: &str,
+) {
+    let lexicon = semantic_core::lexicon::lexicon();
+    // German capitalizes every noun, so a capitalized one-token subject is no
+    // name evidence ("Marken verkaufen", "Fahrzeuge bleiben"): the rule stays
+    // out of that language instead of inventing people out of common nouns.
+    if lexicon.language_profiles.capitalized_nouns(language) {
+        return;
+    }
+    for candidate in candidates.iter_mut() {
+        if !matches!(
+            candidate.entity_type.as_deref(),
+            None | Some("VISUAL_CONCEPT")
+        ) {
+            continue;
+        }
+        let span: Vec<&Token> = tokens
+            .iter()
+            .filter(|token| token.start >= candidate.start && token.end <= candidate.end)
+            .collect();
+        let [token] = span.as_slice() else {
+            continue;
+        };
+        if token.upos.as_deref() != Some("PROPN") {
+            continue;
+        }
+        if token.dependency.as_deref() != Some("nsubj") {
+            continue;
+        }
+        let lower = token.text.to_lowercase();
+        if semantic_core::language_packs::get(language)
+            .is_some_and(|pack| pack.is_function_word(&lower))
+        {
+            continue;
+        }
+        if values::curated_typed_entity(&token.text).is_some() {
+            continue;
+        }
+        // An office is an organization, never a person: "La Procura ha
+        // aperto" has a personal verb but a curated institutional head.
+        if values::institution_cue_kind(&token.text, language).is_some() {
+            continue;
+        }
+        if has_elided_article(&token.text) {
+            continue;
+        }
+        if lexicon.is_place(&token.text, language) {
+            continue;
+        }
+        let letters: Vec<char> = token.text.chars().filter(|ch| ch.is_alphabetic()).collect();
+        if (2..=5).contains(&letters.len()) && letters.iter().all(|ch| ch.is_uppercase()) {
+            continue;
+        }
+        let Some(head) = token.head else {
+            continue;
+        };
+        let personal_verb = tokens.iter().any(|verb| {
+            verb.id == Some(head)
+                && verb.sentence_id == token.sentence_id
+                && verb.upos.as_deref() == Some("VERB")
+        });
+        if personal_verb {
+            candidate.entity_type = Some("PERSON".to_string());
+        }
+    }
+}
+
+/// Emits the person mentions the script itself introduced.
+///
+/// A bare surname, given name, nickname or possessive of a name the script
+/// already stated is that person: "Rodríguez", "Belén", "Money", "Floyd’s".
+/// The entity is a verbatim slice of the source, and it exists only when the
+/// script gave the name first, so no common word becomes a person.
+pub(super) fn context_person_mentions(
+    entities: Vec<VisualEntity>,
+    tokens: &[Token],
+    context: &ScriptContext,
+    language: &str,
+) -> Vec<VisualEntity> {
+    if context.person_names.is_empty() {
+        return entities;
+    }
+    let known = |key: &str| {
+        context.person_given_names.contains_key(key)
+            || context.person_surnames.contains_key(key)
+            || context.person_aliases.contains_key(key)
+            || context.person_names.contains(key)
+            // The first and last token of a stated name are mentions of that
+            // person even when the alias map refused them: a surname that is
+            // also a town ("Buster Douglas") and a given name that is also a
+            // town ("Belén") never enter the map.
+            || context.person_names.iter().any(|name| {
+                name.split_whitespace()
+                    .next()
+                    .is_some_and(|first| first == key)
+                    || name
+                        .split_whitespace()
+                        .last()
+                        .is_some_and(|last| last == key)
+            })
+    };
+    let mut out = entities;
+    for token in tokens {
+        if token.text.chars().filter(|character| character.is_alphabetic()).count() < 2 {
+            continue;
+        }
+        // A tagger that calls a known surname a common noun ("Holyfield") is
+        // still naming the person the script introduced. In German, where every
+        // noun is capitalized, only the PROPN tag counts.
+        let capitalized_nouns = semantic_core::lexicon::lexicon()
+            .language_profiles
+            .capitalized_nouns(language);
+        let key_before_case = token.text.to_lowercase();
+        if capitalized_nouns {
+            // In German every noun is capitalised, so the tag alone proves
+            // nothing. Only the genitive the script stated is a mention:
+            // "Merkels Amtszeit" names Merkel in "Merkels".
+            let genitive = key_before_case.ends_with('s')
+                && (context.person_surnames.contains_key(&key_before_case)
+                    // The run that stated the name may not have yielded a
+                    // surname map entry ("Der Rückblick auf Angela Merkel"),
+                    // but the stem is still one of the name's tokens.
+                    || key_before_case
+                        .strip_suffix('s')
+                        .is_some_and(|stem| {
+                            stem.len() >= 3 && context.person_name_tokens.contains(stem)
+                        }));
+            if !genitive {
+                continue;
+            }
+        }
+        // A mention that opens with an elided article is a common phrase
+        // ("L’ambiente", "L’Anfiteatro Flavio"), never a person.
+        if has_elided_article(&token.text) {
+            continue;
+        }
+        // Outside German the capital plus the script's own name evidence is
+        // enough; a tagger calls real surnames NOUN or X often enough that the
+        // tag cannot veto a name the script already stated. The German genitive
+        // above is its own evidence.
+
+        if !token.text.chars().next().is_some_and(char::is_uppercase) {
+            continue;
+        }
+        // An English possessive is not part of the name: "Floyd’s" mentions
+        // Floyd, and the span stops before the suffix.
+        let surface = token
+            .text
+            .strip_suffix("’s")
+            .or_else(|| token.text.strip_suffix("'s"))
+            .filter(|rest| rest.chars().count() >= 2)
+            .unwrap_or(&token.text);
+        let key = surface.to_lowercase();
+        // A German genitive names the person whose name is its stem
+        // ("Merkels" → "Merkel").
+        let genitive_stem_known = capitalized_nouns
+            && key.ends_with('s')
+            && (known(&key[..key.len() - 1])
+                // The run that stated the name can be longer than a name
+                // ("Der Rückblick auf Angela Merkel"): the stem is still one
+                // of its tokens.
+                || (key.len() > 4 && context.person_name_tokens.contains(&key[..key.len() - 1])));
+        if !known(&key) && !genitive_stem_known {
+            continue;
+        }
+        let end = token.start + surface.len();
+        // A typed name already covers the mention ("L’Anfiteatro Flavio" is a
+        // WORK). A concept phrase that swallowed the token ("Merkels
+        // Amtszeit") does not: the mention is the person.
+        if out.iter().any(|entity| {
+            !matches!(entity.r#type.as_str(), "VISUAL_CONCEPT" | "OBJECT")
+                && entity.start <= token.start
+                && end <= entity.end
+        }) {
+            continue;
+        }
+        let text = surface.to_string();
+        let mut entity = VisualEntity {
+            text: text.clone(),
+            r#type: "PERSON".to_string(),
+            score: 0.0,
+            start: token.start,
+            end,
+            evidence: text,
+        };
+        entity = crate::extractor::ranking::score_entity(entity);
+        out.push(entity);
+    }
+    out
+}
+
+/// True when the surface opens with an elided article ("l’ambiente",
+/// "d’accordo"). Such a surface is a common phrase, not a name.
+fn has_elided_article(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let Some((leading, rest)) = lower.split_once(['\'', '’']) else {
+        return false;
+    };
+    !rest.is_empty()
+        && matches!(
+            leading,
+            "l" | "d" | "qu" | "un" | "all" | "dell" | "nell" | "sull" | "j" | "t" | "m" | "s" | "c" | "n"
+        )
+}
+
 pub(super) fn is_canonical_person_surface(entity: &VisualEntity, context: &ScriptContext) -> bool {
     entity.r#type == "PERSON"
         && !context
             .person_surnames
+            .contains_key(&entity.text.to_lowercase())
+        && !context
+            .person_given_names
             .contains_key(&entity.text.to_lowercase())
 }
 
@@ -458,6 +751,7 @@ pub(super) fn structurally_specific_visual_concept(
 pub fn script_person_tokens(source_texts: &[&str], language: &str) -> ScriptContext {
     let mut context = ScriptContext::default();
     let mut surnames: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut given_names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     if !semantic_core::lexicon::lexicon()
         .language_profiles
         .is_cased(language)
@@ -488,7 +782,7 @@ pub fn script_person_tokens(source_texts: &[&str], language: &str) -> ScriptCont
                         .iter()
                         .any(|byte| is_phrase_breaking_byte(*byte))
                     {
-                        flush_name_run(&mut run, &mut context, &mut surnames, language);
+                        flush_name_run(&mut run, &mut context, &mut surnames, &mut given_names, language);
                         if particle {
                             // A particle cannot open a name run.
                             continue;
@@ -498,16 +792,36 @@ pub fn script_person_tokens(source_texts: &[&str], language: &str) -> ScriptCont
                 run.push(token);
                 continue;
             }
-            flush_name_run(&mut run, &mut context, &mut surnames, language);
+            flush_name_run(&mut run, &mut context, &mut surnames, &mut given_names, language);
         }
-        flush_name_run(&mut run, &mut context, &mut surnames, language);
+        flush_name_run(&mut run, &mut context, &mut surnames, &mut given_names, language);
     }
     // Only a surname that resolves to exactly one full name is an alias; two
     // people sharing it stay two people.
     for (surname, names) in surnames {
         if names.len() == 1 {
             if let Some(name) = names.into_iter().next() {
+                // German marks possession on the name itself ("Merkels
+                // Amtszeit"), so the genitive form names the same person.
+                if semantic_core::lexicon::lexicon()
+                    .language_profiles
+                    .capitalized_nouns(language)
+                {
+                    context
+                        .person_surnames
+                        .insert(format!("{surname}s"), name.clone());
+                }
                 context.person_surnames.insert(surname, name);
+            }
+        }
+    }
+    // The same rule for the leading token: "Ilary" is Ilary Blasi, and
+    // "Francesco" is Francesco Totti. A given name shared by two people, a
+    // place or a curated institution contributes nothing.
+    for (given, names) in given_names {
+        if names.len() == 1 {
+            if let Some(name) = names.into_iter().next() {
+                context.person_given_names.insert(given, name);
             }
         }
     }
@@ -569,6 +883,79 @@ fn collect_explicit_person_aliases(
             }
         }
     }
+    // A nickname cue names the token right after it: "The nickname Money became
+    // part of Floyd's public persona." The person is the nearest full name in
+    // the text, or the only full name of the script.
+    for (index, word) in lower.iter().enumerate() {
+        if !matches!(
+            word.as_str(),
+            "nickname"
+                | "nicknamed"
+                | "soprannome"
+                | "soprannominato"
+                | "apodo"
+                | "apodado"
+                | "spitzname"
+                | "surnom"
+                | "alcunha"
+                | "apelido"
+        ) {
+            continue;
+        }
+        let Some(alias_token) = tokens.get(index + 1) else {
+            continue;
+        };
+        if !alias_token
+            .text
+            .chars()
+            .next()
+            .is_some_and(char::is_uppercase)
+        {
+            continue;
+        }
+        let canonical = nearest_name_run(&lower, index + 1, names, true)
+            .or_else(|| nearest_name_run(&lower, index + 1, names, false))
+            .or_else(|| {
+                if names.len() == 1 {
+                    names.first().cloned()
+                } else {
+                    None
+                }
+            })
+            // The same sentence can name the person only in the possessive:
+            // "part of Floyd’s public persona".
+            .or_else(|| {
+                tokens.iter().enumerate().find_map(|(index, token)| {
+                    // The tokenizer either keeps "Floyd’s" as one token or
+                    // splits it into "Floyd" and the clitic "’s".
+                    let clitic = tokens
+                        .get(index + 1)
+                        .is_some_and(|next| matches!(next.text.as_str(), "’s" | "'s"));
+                    let surface = if clitic {
+                        token.text.as_str()
+                    } else {
+                        token
+                            .text
+                            .strip_suffix("’s")
+                            .or_else(|| token.text.strip_suffix("'s"))?
+                    };
+                    let key = surface.to_lowercase();
+                    names
+                        .iter()
+                        .find(|name| {
+                            name.split_whitespace().next() == Some(key.as_str())
+                                || name.split_whitespace().last() == Some(key.as_str())
+                        })
+                        .cloned()
+                })
+            });
+        if let Some(canonical) = canonical {
+            let alias = alias_token.text.to_lowercase();
+            if alias != canonical {
+                aliases.insert(alias, canonical);
+            }
+        }
+    }
 }
 
 fn nearest_name_run(
@@ -614,6 +1001,7 @@ pub(super) fn flush_name_run(
     run: &mut Vec<&Token>,
     context: &mut ScriptContext,
     surnames: &mut BTreeMap<String, BTreeSet<String>>,
+    given_names: &mut BTreeMap<String, BTreeSet<String>>,
     language: &str,
 ) {
     // Two *significant* tokens make a name. "Garlasco La" is a place followed
@@ -669,6 +1057,19 @@ pub(super) fn flush_name_run(
             run.clear();
             return;
         }
+        // German marks possession on the name, and a capitalised noun follows
+        // it: "Merkels Amtszeit" is a person plus a common noun, not a name.
+        // Seeding it as a name would make "Amtszeit" a person mention.
+        let german_possessive = semantic_core::lexicon::lexicon()
+            .language_profiles
+            .capitalized_nouns(language)
+            && run.len() == 2
+            && run[1].upos.as_deref() == Some("NOUN")
+            && run[0].text.to_lowercase().ends_with('s');
+        if german_possessive {
+            run.clear();
+            return;
+        }
         context.person_names.insert(
             run.iter()
                 .map(|token| token.text.as_str())
@@ -710,10 +1111,14 @@ pub(super) fn flush_name_run(
             .iter()
             .filter(|token| !is_stop_token(token, language))
             .collect();
-        // Only a true two-token name contributes a surname alias. Counting
-        // substantive tokens alone let a sentence-initial common noun plus a
-        // particle (for example, "Immagini di Trump") compete with "Donald Trump".
-        if run.len() == 2 && significant_tokens.len() == 2 {
+        // Only a true name contributes a surname alias: two tokens, or three
+        // when the middle one is a nobiliary particle ("Stefano De Martino").
+        // Counting substantive tokens alone let a sentence-initial common noun
+        // plus a particle ("Immagini di Trump") compete with "Donald Trump".
+        let particle_name = run.len() == 3
+            && significant_tokens.len() == 3
+            && is_name_particle(&run[1].text, language);
+        if (run.len() == 2 || particle_name) && significant_tokens.len() == run.len() {
             let first = significant_tokens[0].text.as_str();
             let last = significant_tokens[1].text.as_str();
             let surface = run
@@ -728,11 +1133,148 @@ pub(super) fn flush_name_run(
                 surnames
                     .entry(last.to_lowercase())
                     .or_default()
+                    .insert(surface.clone());
+                // The leading token of an unambiguous two-word name is the
+                // same person, but only when the tagger calls it a proper
+                // noun: German capitalizes every noun, so "Historische
+                // Fahrzeuge" must not make "fahrzeuge" a person alias.
+                given_names
+                    .entry(first.to_lowercase())
+                    .or_default()
                     .insert(surface);
             }
         }
     }
     run.clear();
+}
+
+/// Demotes a two-token PERSON whose tokens are not a personal name.
+///
+/// The capitalized-run fallback turns any two title-case tokens into a person,
+/// and that invents people out of a description: "Grande Prêmio" (adjective +
+/// noun), "América Latina" (name + adjective), "Merkels Amtszeit" (possessive
+/// + noun) and "L’Anfiteatro Flavio" (elided article + noun). The token tags
+/// and the elided article are the evidence that decides it.
+/// Splits a German possessive compound into the person it names.
+///
+/// German marks possession on the name ("Merkels Amtszeit", "Merkels
+/// Nachfolger"), and the run then looks like a two-token person. The genitive
+/// token is the mention of the person the script already introduced, and the
+/// noun after it is not part of the name.
+pub(super) fn split_german_genitive_persons(
+    entities: Vec<VisualEntity>,
+    tokens: &[Token],
+    context: &ScriptContext,
+    language: &str,
+) -> Vec<VisualEntity> {
+    if !semantic_core::lexicon::lexicon()
+        .language_profiles
+        .capitalized_nouns(language)
+    {
+        return entities;
+    }
+    let mut out = Vec::with_capacity(entities.len());
+    for entity in entities {
+        if entity.r#type == "PERSON" && entity.text.split_whitespace().count() >= 2 {
+            if let Some(first) = tokens
+                .iter()
+                .find(|token| token.start >= entity.start && token.end <= entity.end)
+            {
+                let lower = first.text.to_lowercase();
+                if context.person_surnames.contains_key(&lower) {
+                    out.push(VisualEntity {
+                        text: first.text.clone(),
+                        start: first.start,
+                        end: first.end,
+                        ..entity
+                    });
+                    continue;
+                }
+            }
+        }
+        out.push(entity);
+    }
+    out
+}
+
+pub(super) fn demote_compound_persons(
+    entities: Vec<VisualEntity>,
+    tokens: &[Token],
+    language: &str,
+) -> Vec<VisualEntity> {
+    let lexicon = semantic_core::lexicon::lexicon();
+    let capitalized_nouns = lexicon.language_profiles.capitalized_nouns(language);
+    let pack = semantic_core::language_packs::get(language);
+    entities
+        .into_iter()
+        .map(|mut entity| {
+            if entity.r#type != "PERSON" {
+                return entity;
+            }
+            // Curated knowledge outranks the person heuristic: "América Latina"
+            // is a curated region, whatever capitalization suggested.
+            if let Some(kind) = values::curated_typed_entity(&entity.text) {
+                if kind != "PERSON" {
+                    entity.r#type = kind;
+                }
+                return entity;
+            }
+            let lower = entity.text.to_lowercase();
+            // "L’Anfiteatro Flavio": the article is glued to the noun, so the
+            // tokenizer can report one leading token and the run still looks
+            // like a name. The elided article is the counter-evidence, and the
+            // curated type of the bare name wins over a generic concept.
+            if let Some((leading, rest)) = lower.split_once(['\'', '\u{2019}']) {
+                let article = pack.is_some_and(|pack| pack.is_function_word(leading))
+                    || matches!(leading, "l" | "d" | "qu" | "un");
+                // A surname such as "D’Amato" keeps its capital after the
+                // apostrophe; a real article is followed by a lowercase noun.
+                let noun_follows = entity
+                    .text
+                    .split_once(['\'', '\u{2019}'])
+                    .and_then(|(_, after)| after.chars().next())
+                    .is_some_and(char::is_lowercase);
+                if !leading.is_empty() && article && !rest.is_empty() {
+                    // The article can hide a curated name ("L’Anfiteatro
+                    // Flavio" is the Colosseum); otherwise a lowercase noun
+                    // after the article settles it, and a capital keeps the
+                    // mention as the surname it is ("D’Amato").
+                    if let Some(kind) = values::curated_typed_entity(rest) {
+                        entity.r#type = kind;
+                        return entity;
+                    }
+                    if noun_follows {
+                        entity.r#type = "VISUAL_CONCEPT".to_string();
+                        return entity;
+                    }
+                }
+            }
+            if entity.text.split_whitespace().count() < 2 {
+                return entity;
+            }
+            let span: Vec<&Token> = tokens
+                .iter()
+                .filter(|token| token.start >= entity.start && token.end <= entity.end)
+                .collect();
+            if span.len() < 2 {
+                return entity;
+            }
+            let first = span[0];
+            // A name does not open with a determiner. Adjectives are allowed:
+            // taggers label real given names ADJ in several languages.
+            let opens_with_modifier = first.upos.as_deref() == Some("DET");
+            // In German every noun is capitalized, so the two-token fallback
+            // needs the tagger to call every token a proper noun.
+            let not_every_token_proper = capitalized_nouns
+                && span
+                    .iter()
+                    .any(|token| token.upos.as_deref().is_some_and(|upos| upos != "PROPN"));
+            if opens_with_modifier || not_every_token_proper {
+                entity.r#type = "VISUAL_CONCEPT".to_string();
+            }
+            entity
+        })
+        .collect()
 }
 
 /// Drops two kinds of fragment, both derived from the script's own names:
@@ -775,6 +1317,19 @@ pub(super) fn drop_name_fragments(
         })
         .map(|entity| (entity.start, entity.end))
         .collect();
+    // A multi-token work, event, product or facility owns its bytes: a single
+    // token inside it ("L’Anfiteatro" in "L’Anfiteatro Flavio") is a fragment.
+    let named_work_spans: Vec<(usize, usize)> = entities
+        .iter()
+        .filter(|entity| {
+            entity.text.split_whitespace().count() > 1
+                && matches!(
+                    entity.r#type.as_str(),
+                    "WORK" | "EVENT" | "PRODUCT" | "FACILITY" | "STRUCTURE" | "AWARD"
+                )
+        })
+        .map(|entity| (entity.start, entity.end))
+        .collect();
     entities
         .into_iter()
         .filter(|entity| {
@@ -800,6 +1355,19 @@ pub(super) fn drop_name_fragments(
                     },
                 );
                 return !inside;
+            }
+            // A one-token fragment inside a longer named work or event is part
+            // of that name ("L’Anfiteatro" and "Flavio" inside the Colosseum
+            // mention), never an entity of its own.
+            if !matches!(entity.r#type.as_str(), "NUMBER" | "DATE")
+                && !entity.text.contains(char::is_whitespace)
+                && named_work_spans.iter().any(|(owner_start, owner_end)| {
+                    (*owner_start, *owner_end) != (entity.start, entity.end)
+                        && entity.start >= *owner_start
+                        && entity.end <= *owner_end
+                })
+            {
+                return false;
             }
             if !matches!(
                 entity.r#type.as_str(),

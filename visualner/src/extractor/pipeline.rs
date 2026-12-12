@@ -7,6 +7,7 @@ use crate::types::{ExtractOptions, VisualEntity};
 
 use super::location::{is_phrase_breaking_byte, mark_contextual_locations, starts_uppercase};
 use super::names::{is_heading_surface, is_known_place, is_name_particle, opens_organization_name};
+use self::names::context_person_mentions;
 use super::phrases::{
     delimited_work_candidates, keeps_as_visual_candidate, noun_phrase_candidates,
     object_lexicon_candidates, type_object_head_nouns, type_relation_introduced_people,
@@ -52,6 +53,11 @@ pub struct ScriptContext {
     /// institution ("Corte d'Assise") or a surname shared by two people
     /// contributes nothing, so a common phrase never becomes a person.
     pub person_surnames: BTreeMap<String, String>,
+    /// Given name -> full name for the two-word person names the script states
+    /// ("Ilary Blasi" -> "ilary" -> "Ilary Blasi"). A later bare given name is
+    /// that person, not a visual concept. Only unambiguous runs qualify: a
+    /// shared given name, a place or a curated institution contributes nothing.
+    pub person_given_names: BTreeMap<String, String>,
 }
 
 /// `extract` with script-wide context. The engine builds the context once per
@@ -191,6 +197,7 @@ fn build_candidate_pool(stage: &ExtractionStage<'_>) -> Result<CandidatePool, St
         mark_contextual_locations(&mut candidates, tokens, source_text, language);
         mark_contextual_organizations(&mut candidates, tokens, language);
         mark_subject_organizations(&mut candidates, tokens, source_text, language);
+        mark_contextual_persons(&mut candidates, tokens, language);
         split_organization_person_appositions(&mut candidates, tokens, source_text, language);
         // A proper-name run can claim a facility before the facility classifier
         // sees it ("Стадион Северный" is two `nsubj` tokens). Promote the run
@@ -340,7 +347,32 @@ fn validate_and_score(
         .into_iter()
         .filter(|entity| !appositional_location_fusions.contains(&(entity.start, entity.end)))
         .collect();
-    drop_name_fragments(scored, context, source_text)
+    // Curated knowledge outranks a value reading: "Apollo 11" and "Fórmula 1"
+    // are named missions and competitions, not bare numbers, and the value
+    // lane sees only the digit run.
+    let scored: Vec<VisualEntity> = scored
+        .into_iter()
+        .map(|mut entity| {
+            if !matches!(entity.r#type.as_str(), "NUMBER" | "DATE") {
+                return entity;
+            }
+            if let Some(kind) = values::curated_typed_entity(&entity.text) {
+                entity.r#type = kind;
+            }
+            entity
+        })
+        .collect();
+    // The German possessive split runs before the demotion: "Merkels Amtszeit"
+    // is a person plus a noun, and the demotion would see only the noun.
+    let scored = split_german_genitive_persons(scored, tokens, context, language);
+    let scored = demote_compound_persons(scored, tokens, language);
+    // A bare given name or surname the script already tied to a full name is
+    // that person, not a visual concept. The promotion runs before the
+    // fragment filter: that filter drops a one-token place that is a token of
+    // a person name ("Douglas"), which is exactly the mention to keep.
+    let scored = promote_person_alias_entities(scored, context, tokens, language);
+    let entities = drop_name_fragments(scored, context, source_text);
+    context_person_mentions(entities, tokens, context, language)
 }
 
 /// Keeps a typed candidate when the model confirms it, or when the candidate

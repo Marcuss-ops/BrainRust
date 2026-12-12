@@ -1,6 +1,11 @@
 {
-  "remove_brands": ["nasa"],
-  "product_names": ["macintosh", "ipad"],
+  "remove_brands": [
+    "nasa"
+  ],
+  "product_names": [
+    "macintosh",
+    "ipad"
+  ],
   "event_head_words": [
     "expo",
     "festival",
@@ -35,13 +40,69 @@
     "texas",
     "allen",
     "atlanta",
-    "dallas"
+    "dallas",
+    "mónaco",
+    "sudáfrica",
+    "moon",
+    "mônaco"
   ],
   "typed_entities": {
-    "ORG": ["NASA", "ESA", "CERN", "ANSA", "l’ansa", "l’esa", "Chicago Bulls", "SpaceX", "Apple Music", "Booking.com", "Chuck E. Cheese"],
-    "BRAND": ["Air Jordan", "Adidas", "Richard Mille", "Audemars Piguet"],
-    "PRODUCT": ["Dodge Charger"],
-    "EVENT": ["Miss Black America", "Miss America", "Miss Universe", "Miss World", "Miss Italia", "World Series"],
-    "PERSON": ["Key Glock"]
+    "ORG": [
+      "NASA",
+      "ESA",
+      "CERN",
+      "ANSA",
+      "l’ansa",
+      "l’esa",
+      "Chicago Bulls",
+      "SpaceX",
+      "Apple Music",
+      "Booking.com",
+      "Chuck E. Cheese",
+      "BMW",
+      "Mercedes-Benz",
+      "LVMH",
+      "Louis Vuitton",
+      "Christian Dior",
+      "McLaren",
+      "CDU",
+      "DDR",
+      "Europäische Union",
+      "Mayweather Promotions"
+    ],
+    "BRAND": [
+      "Air Jordan",
+      "Adidas",
+      "Richard Mille",
+      "Audemars Piguet"
+    ],
+    "PRODUCT": [
+      "Dodge Charger",
+      "Eagle"
+    ],
+    "EVENT": [
+      "Miss Black America",
+      "Miss America",
+      "Miss Universe",
+      "Miss World",
+      "Miss Italia",
+      "World Series",
+      "Fórmula 1",
+      "Apollo 11",
+      "Grande Prêmio"
+    ],
+    "PERSON": [
+      "Key Glock"
+    ],
+    "WORK": [
+      "Amici",
+      "Domenica In",
+      "Waka Waka",
+      "Pies descalzos",
+      "Anfiteatro Flavio"
+    ],
+    "LOCATION": [
+      "América Latina"
+    ]
   }
 }

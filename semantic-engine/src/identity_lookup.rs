@@ -45,20 +45,44 @@ impl IdentityLookup {
                     }
                 }
                 if entity.r#type == "PERSON" && lower.split_whitespace().count() == 1 {
-                    let canonical = context.person_surnames.get(&lower).or_else(|| {
-                        let matches: Vec<&String> = context
-                            .person_names
-                            .iter()
-                            .filter(|name| {
-                                name.split_whitespace().any(|token| token == lower.as_str())
-                            })
-                            .collect();
-                        (matches.len() == 1).then(|| matches[0])
-                    });
+                    // German marks possession on the name (\"Merkels Amtszeit\"),
+                    // and the genitive token mentions that same person.
+                    let genitive = lower
+                        .strip_suffix('s')
+                        .filter(|stem| stem.len() >= 3)
+                        .filter(|stem| {
+                            context.person_surnames.contains_key(*stem)
+                                || context.person_names.iter().any(|name| {
+                                    name.split_whitespace().last() == Some(*stem)
+                                })
+                        });
+                    let canonical: Option<String> = context
+                        .person_surnames
+                        .get(&lower)
+                        .cloned()
+                        .or_else(|| {
+                            genitive
+                                .and_then(|stem| context.person_surnames.get(stem))
+                                .cloned()
+                        })
+                        .or_else(|| {
+                            let matches: Vec<&String> = context
+                                .person_names
+                                .iter()
+                                .filter(|name| {
+                                    name.split_whitespace().any(|token| token == lower.as_str())
+                                        || genitive.is_some_and(|stem| {
+                                            name.split_whitespace().last() == Some(stem)
+                                                || name.split_whitespace().next() == Some(stem)
+                                        })
+                                })
+                                .collect();
+                            (matches.len() == 1).then(|| matches[0].clone())
+                        });
                     if let Some(canonical) = canonical {
                         return registry.register_mention(
                             "PERSON",
-                            canonical,
+                            &canonical,
                             &entity.text,
                             scene_id,
                             entity.start,
