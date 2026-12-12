@@ -165,6 +165,43 @@ fn metric_card_gets_a_readable_floor() {
 }
 
 #[test]
+fn late_date_card_moves_earlier_instead_of_being_dropped() {
+    let mut request = request();
+    let scene_duration_us = 20_000_000_i64;
+    request.seal.as_mut().expect("seal").audio_duration_us = scene_duration_us;
+    request.scenes[0].duration_us = scene_duration_us;
+    request.scenes[0].duration_ms = scene_duration_us / 1_000;
+    request
+        .scene_windows
+        .insert("scene-1".to_string(), [0, scene_duration_us]);
+    // The date is spoken 500 ms before the scene end: the old path dropped it
+    // because fewer than two readable seconds remained.
+    request.scenes[0].annotations = Some(
+        serde_json::from_value(serde_json::json!({
+            "numbers": [
+                {"text": "1970", "type": "DATE", "start_us": 19_500_000, "duration_us": 400_000}
+            ]
+        }))
+        .expect("annotations"),
+    );
+    request.budgets.as_mut().expect("budgets").max_per_scene = 10;
+
+    let compiled = compile_plan(&request).expect("plan");
+    let date = compiled
+        .plan
+        .items
+        .iter()
+        .find(|item| item.template_id == "TIMELINE_DATE_CARD")
+        .expect("late date card must survive");
+    assert_eq!(
+        18_000_000, date.start_us,
+        "the card moves to the last readable two seconds"
+    );
+    assert_eq!(2_000_000, date.duration_us);
+    assert!(date.start_us + date.duration_us <= scene_duration_us);
+}
+
+#[test]
 fn three_tightly_spoken_metrics_keep_separate_non_overlapping_cards() {
     let mut request = request();
     let scene_duration_us = 20_000_000_i64;

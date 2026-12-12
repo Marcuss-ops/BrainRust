@@ -233,6 +233,16 @@ impl NumericLane {
 /// not overlap after each is stretched to a generic 1.5-second hold.
 const METRIC_MIN_HOLD_US: i64 = 600_000;
 
+/// A date card needs at least this much screen time to be read. A date spoken
+/// closer to the scene end is moved earlier inside the same scene instead of
+/// being dropped: the audience has just heard the date, so hiding it loses the
+/// fact. The move never crosses the scene boundary, so it cannot bleed into a
+/// post-segment coda.
+const DATE_CARD_MIN_HOLD_US: i64 = 2_000_000;
+
+/// The preferred hold for a date card; the card is clamped to the scene end.
+const DATE_CARD_TARGET_HOLD_US: i64 = 5_000_000;
+
 /// Bare number words carry no quantitative context: the Italian "due" was
 /// admitted as METRIC_STAT_CARD for 125 ms (ITCLOSE-05). A numeral with a unit
 /// ("due milioni") or a digit is still a metric.
@@ -312,9 +322,20 @@ pub(crate) fn number_item(
 ) -> Option<PlanItemV2> {
     let lane = NumericLane::classify(&annotation.annotation_type);
     let scene_end = scene.timeline_start_us.saturating_add(scene.duration_us);
-    let start_us = annotation.start_us.max(scene.timeline_start_us);
-    if lane == NumericLane::Date && scene_end.saturating_sub(start_us) < 2_000_000 {
-        return None;
+    let mut start_us = annotation.start_us.max(scene.timeline_start_us);
+    if lane == NumericLane::Date {
+        // A date spoken in the last two seconds of a scene used to be dropped
+        // before admission, so the fact disappeared from the video even though
+        // the audience had just heard it. Move the card earlier inside the
+        // same scene instead: it keeps a readable hold and never crosses the
+        // scene boundary (where a post-segment coda may start).
+        if scene_end.saturating_sub(start_us) < DATE_CARD_MIN_HOLD_US {
+            let shifted = scene_end.saturating_sub(DATE_CARD_MIN_HOLD_US);
+            if shifted < scene.timeline_start_us {
+                return None;
+            }
+            start_us = shifted;
+        }
     }
     if lane == NumericLane::Metric {
         if isolated_lexical_numeral(&annotation.text) {
@@ -346,7 +367,7 @@ pub(crate) fn number_item(
     if lane == NumericLane::Date {
         item.duration_us = item
             .duration_us
-            .max(5_000_000)
+            .max(DATE_CARD_TARGET_HOLD_US)
             .min(scene_end.saturating_sub(item.start_us));
         item.end_ms = (item.start_us + item.duration_us + 999) / 1000;
     } else if lane == NumericLane::Metric {
