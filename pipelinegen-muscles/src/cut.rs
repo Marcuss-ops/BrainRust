@@ -120,6 +120,7 @@ fn cut_batch(request: Request) -> Response {
                         ffprobe: &ffprobe,
                         gpu_cut,
                         decode_accelerator,
+                        copyright: request.copyright.as_ref(),
                     })
                 }))
                 .unwrap_or_else(|_| CutItem {
@@ -190,6 +191,7 @@ struct CutOneRequest<'a> {
     ffprobe: &'a str,
     gpu_cut: bool,
     decode_accelerator: Option<crate::gpu::DecodeAccelerator>,
+    copyright: Option<&'a crate::config::CopyrightTransform>,
 }
 
 fn cut_one(request: CutOneRequest<'_>) -> CutItem {
@@ -203,6 +205,7 @@ fn cut_one(request: CutOneRequest<'_>) -> CutItem {
         ffprobe,
         gpu_cut,
         decode_accelerator,
+        copyright,
     } = request;
     let failed = |message: String| CutItem {
         job_id: job.job_id.clone(),
@@ -275,26 +278,40 @@ fn cut_one(request: CutOneRequest<'_>) -> CutItem {
     // 1:1 like every other fragment, even when the source pixels are already
     // on the delivery grid. Non-square source pixels otherwise survive the
     // cut and the assembly gate rejects the clip after it was published.
-    if !gpu_cut {
+    let mut video_filter = if !gpu_cut {
         // fps first: a 1080p60 source must be reduced to the delivery rate
         // BEFORE scale/pad, otherwise every discarded frame pays the spatial
         // filters. The retained frames are identical, so the certified avcC
         // does not change; only the wasted work disappears. The chain (with
         // setsar=1 last) is owned by config::delivery_filter.
-        command.args([
-            "-vf",
-            &crate::config::delivery_filter(
-                profile.fps_num,
-                profile.fps_den,
-                profile.width,
-                profile.height,
-            ),
-        ]);
+        crate::config::delivery_filter(
+            profile.fps_num,
+            profile.fps_den,
+            profile.width,
+            profile.height,
+        )
     } else {
-        command.args(["-vf", "setsar=1"]);
+        "setsar=1".to_string()
+    };
+    if let Some(copyright) = copyright {
+        video_filter = crate::config::copyright_video_filter(
+            &video_filter,
+            copyright,
+            duration,
+            profile.fps_num,
+            profile.fps_den,
+            profile.width,
+            profile.height,
+        );
     }
+    command.args(["-vf", &video_filter]);
     if !no_audio {
         command.args(["-map", "0:a:0?"]);
+        if let Some(copyright) = copyright {
+            if copyright.old_tv_audio {
+                command.args(["-af", crate::config::copyright_audio_filter()]);
+            }
+        }
     }
     if let Err(error) = encoder::append_video_args(&mut command, encoder, &profile, None) {
         return failed(error.to_string());

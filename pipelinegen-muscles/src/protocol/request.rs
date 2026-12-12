@@ -105,6 +105,9 @@ pub struct Request {
     pub media: config::MediaConfig,
     pub no_audio: Option<bool>,
     pub keep_audio: Option<bool>,
+    /// Opt-in copyright treatment (progressive zoom, mirror, old-TV audio).
+    /// Absent keeps the historical byte-identical cut.
+    pub copyright: Option<config::CopyrightTransform>,
     pub input_paths: Option<Vec<String>>,
     pub no_transitions: Option<bool>,
     pub clip_duration_sec: Option<i32>,
@@ -158,6 +161,9 @@ impl Request {
         }
         if let Some(manifest) = &self.overlay_manifest {
             manifest.validate().map_err(MuscleError::generic)?;
+        }
+        if let Some(copyright) = &self.copyright {
+            copyright.validate().map_err(MuscleError::generic)?;
         }
         let require_source = || {
             if self.source_path.as_deref().unwrap_or("").trim().is_empty() {

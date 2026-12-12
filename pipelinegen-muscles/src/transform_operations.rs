@@ -93,7 +93,7 @@ fn configure_transform(
             Ok(None)
         }
         Operation::CutCopy => {
-            configure_cut_copy(request, ffmpeg, input, command);
+            configure_cut_copy(request, ffmpeg, input, command)?;
             Ok(None)
         }
         Operation::CutAndNormalize => {
@@ -162,7 +162,21 @@ fn configure_normalize(
     Ok(())
 }
 
-fn configure_cut_copy(request: &Request, ffmpeg: &str, input: &str, command: &mut ProcessCommand) {
+fn configure_cut_copy(
+    request: &Request,
+    ffmpeg: &str,
+    input: &str,
+    command: &mut ProcessCommand,
+) -> ConfigResult<()> {
+    // A stream copy cannot alter pixels or audio. Refuse the combination
+    // instead of publishing a clip that silently ignored the transform.
+    if request.copyright.is_some() {
+        return Err(config_failure(
+            Operation::CutCopy,
+            input,
+            "copyright transform requires re-encoding; cut_copy cannot apply it",
+        ));
+    }
     command.args(crate::gpu::request_decode_preamble(request, ffmpeg));
     command.args([
         "-ss",
@@ -177,6 +191,7 @@ fn configure_cut_copy(request: &Request, ffmpeg: &str, input: &str, command: &mu
     if request.no_audio.unwrap_or(false) {
         command.arg("-an");
     }
+    Ok(())
 }
 
 fn configure_cut_and_normalize(
@@ -203,17 +218,34 @@ fn configure_cut_and_normalize(
     ]);
     // fps first, setsar last: scale/pad only the frames that survive the
     // delivery rate (canonical order lives in config::delivery_filter).
-    command.arg(crate::config::delivery_filter(
+    let mut filter = crate::config::delivery_filter(
         profile.fps_num,
         profile.fps_den,
         profile.width,
         profile.height,
-    ));
+    );
+    if let Some(copyright) = request.copyright.as_ref() {
+        filter = crate::config::copyright_video_filter(
+            &filter,
+            copyright,
+            end - start,
+            profile.fps_num,
+            profile.fps_den,
+            profile.width,
+            profile.height,
+        );
+    }
+    command.arg(filter);
     append_video_options(command, request)
         .map_err(|error| config_failure(Operation::CutAndNormalize, input, error))?;
     if request.no_audio.unwrap_or(false) {
         command.arg("-an");
     } else {
+        if let Some(copyright) = request.copyright.as_ref() {
+            if copyright.old_tv_audio {
+                command.args(["-af", crate::config::copyright_audio_filter()]);
+            }
+        }
         command.args([
             "-c:a",
             profile.audio_codec.as_str(),

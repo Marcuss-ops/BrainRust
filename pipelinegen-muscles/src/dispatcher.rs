@@ -103,6 +103,7 @@ mod tests {
             media: crate::config::MediaConfig::default(),
             no_audio: None,
             keep_audio: None,
+            copyright: None,
             overlay_manifest: None,
             timeline_window: None,
             input_paths: Some(vec!["/tmp/in.mp4".to_string()]),

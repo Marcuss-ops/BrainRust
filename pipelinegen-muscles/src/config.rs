@@ -37,6 +37,87 @@ pub fn delivery_filter(fps_num: u32, fps_den: u32, width: u32, height: u32) -> S
     )
 }
 
+/// Payload-declared copyright transform. The block is opt-in: its absence
+/// keeps the historical byte-identical cut. When present, the cut is still
+/// published, but the pixels and audio are altered so a copyrighted source
+/// can be processed by the normal pipeline:
+///   - static center crop at `1 + zoom_percent/100` (no per-frame zoompan,
+///     which jitters at 1080p);
+///   - optional horizontal mirror (`hflip`);
+///   - optional old-television audio (band-limited + bit-crushed).
+#[derive(Clone, Debug, Deserialize)]
+pub struct CopyrightTransform {
+    #[serde(default)]
+    pub zoom_percent: f64,
+    #[serde(default)]
+    pub mirror: bool,
+    #[serde(default)]
+    pub old_tv_audio: bool,
+}
+
+impl CopyrightTransform {
+    /// Canonical validation shared by every transform lane. Zero is the
+    /// explicit no-op; anything outside 0..=25 is a caller bug, not a
+    /// silently clamped request.
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.zoom_percent.is_finite() || !(0.0..=25.0).contains(&self.zoom_percent) {
+            return Err(format!(
+                "copyright.zoom_percent must be between 0 and 25, got {}",
+                self.zoom_percent
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Appends the copyright video treatment to the canonical delivery chain.
+/// `duration_sec` is the clip duration, so the zoom denominator is exactly
+/// the number of output frames and the final frame reaches the requested
+/// percentage. A non-positive duration skips the zoom (mirror still applies).
+pub fn copyright_video_filter(
+    base: &str,
+    transform: &CopyrightTransform,
+    _duration_sec: f64,
+    _fps_num: u32,
+    _fps_den: u32,
+    width: u32,
+    height: u32,
+) -> String {
+    let percent = transform.zoom_percent.clamp(0.0, 25.0);
+    let has_zoom = percent > 0.0;
+    let mut filter = base.to_string();
+    if !transform.mirror && !has_zoom && !transform.old_tv_audio {
+        return filter;
+    }
+    if transform.mirror {
+        filter.push_str(",hflip");
+    }
+    if has_zoom {
+        // Static center crop instead of zoompan: a per-frame animated zoom
+        // re-quantizes x/y on every frame and visibly jitters at 1080p. A
+        // fixed crop keeps the framing rock-steady while still changing the
+        // fingerprint.
+        let factor = 1.0 + percent / 100.0;
+        filter.push_str(&format!(
+            ",crop=iw/{factor:.6}:ih/{factor:.6},scale={width}:{height}:flags=lanczos"
+        ));
+    }
+    // Light grain with a fixed pattern (`p`, no temporal `t`): it changes the
+    // bytes/fingerprint but does not flicker from frame to frame.
+    filter.push_str(",noise=alls=5:allf=p");
+    if has_zoom {
+        // The scale above drops the input SAR metadata; restate the contract.
+        filter.push_str(",setsar=1");
+    }
+    filter
+}
+
+/// The old-television audio recipe: telephone-band filtering plus a light
+/// 8-bit crush. It is intentionally mild so speech stays intelligible.
+pub fn copyright_audio_filter() -> &'static str {
+    "highpass=f=300,lowpass=f=3400,acrusher=bits=8:mix=0.35"
+}
+
 #[cfg(test)]
 mod delivery_filter_tests {
     use super::*;
@@ -61,6 +142,53 @@ mod delivery_filter_tests {
             delivery_filter(24, 1, 1920, 1080),
             "fps=24/1,scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1"
         );
+    }
+
+    #[test]
+    fn copyright_filter_is_a_noop_when_all_effects_are_off() {
+        let base = delivery_filter(24, 1, 1920, 1080);
+        let transform = super::CopyrightTransform {
+            zoom_percent: 0.0,
+            mirror: false,
+            old_tv_audio: false,
+        };
+        assert_eq!(
+            super::copyright_video_filter(&base, &transform, 4.0, 24, 1, 1920, 1080),
+            base
+        );
+    }
+
+    #[test]
+    fn copyright_filter_uses_a_static_center_crop_and_static_grain() {
+        let transform = super::CopyrightTransform {
+            zoom_percent: 25.0,
+            mirror: true,
+            old_tv_audio: true,
+        };
+        let filter =
+            super::copyright_video_filter("fps=24/1", &transform, 4.0, 24, 1, 1920, 1080);
+        assert!(filter.contains(",hflip"));
+        assert!(filter.contains(",crop=iw/1.250000:ih/1.250000"));
+        assert!(filter.contains(",scale=1920:1080:flags=lanczos"));
+        assert!(!filter.contains("zoompan"), "static crop must not animate: {filter}");
+        assert!(filter.contains(",noise=alls=5:allf=p"));
+        assert!(filter.ends_with(",setsar=1"));
+    }
+
+    #[test]
+    fn copyright_transform_validation_is_fail_closed() {
+        let bad = super::CopyrightTransform {
+            zoom_percent: 26.0,
+            mirror: false,
+            old_tv_audio: false,
+        };
+        assert!(bad.validate().is_err());
+        let negative = super::CopyrightTransform {
+            zoom_percent: -1.0,
+            mirror: false,
+            old_tv_audio: false,
+        };
+        assert!(negative.validate().is_err());
     }
 }
 

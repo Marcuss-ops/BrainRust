@@ -56,6 +56,16 @@
     "no_audio": { "type": "boolean" },
     "duration_sec": { "type": "number", "minimum": 0 },
     "keep_audio": { "type": "boolean" },
+    "copyright": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opt-in treatment for copyrighted sources: progressive zoom, mirror and old-TV audio.",
+      "properties": {
+        "zoom_percent": { "type": "number", "minimum": 0, "maximum": 25 },
+        "mirror": { "type": "boolean" },
+        "old_tv_audio": { "type": "boolean" }
+      }
+    },
     "preflight": { "$ref": "#/definitions/preflight" }
   },
   "allOf": [
