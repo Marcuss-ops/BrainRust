@@ -185,7 +185,19 @@ pub(crate) fn validate_output(
         || video.color_primaries.as_deref() != Some("bt709")
     {
         return Err(MuscleError::generic(
-            "canonical H.264 bitstream violation (High 4.0, refs 1, no B-frames, 1/90000, 1:1 SAR, bt709/tv required)",
+            format!(
+                "canonical H.264 bitstream violation (High 4.0, refs 1, no B-frames, 1/90000, 1:1 SAR, bt709/tv required); actual profile={:?} level={:?} refs={:?} b_frames={:?} time_base={:?} sar={:?} range={:?} space={:?} transfer={:?} primaries={:?}",
+                video.profile,
+                video.level,
+                video.refs,
+                video.has_b_frames,
+                video.time_base,
+                video.sample_aspect_ratio,
+                video.color_range,
+                video.color_space,
+                video.color_transfer,
+                video.color_primaries,
+            ),
         ));
     }
     let audio = probe

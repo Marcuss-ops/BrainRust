@@ -255,6 +255,10 @@ fn subject_for(
     unit_head: &AnalyzedToken,
     predicate: &PredicateHit<'_>,
 ) -> SubjectResolution {
+    // A nominal attribute can be a predicate-adjective attached to its
+    // owner (`Berat Marco ...` in Indonesian). In that shape the dependency
+    // head is the grammatical owner, while the adjective itself may be
+    // spuriously classified as a person by the entity model.
     if predicate
         .token
         .features
@@ -322,7 +326,7 @@ fn subject_for(
         .token
         .dependency
         .as_deref()
-        .is_some_and(|dependency| dependency.starts_with("acl"))
+        .is_some_and(|dependency| dependency.starts_with("acl") || dependency == "amod")
     {
         if let Some(head) = token_by_id(tokens, predicate.token.head) {
             if let Some(index) =
@@ -479,9 +483,16 @@ fn unique_subtree_entity(
         if token.id.is_some_and(|id| !seen.insert(id)) || depth > 3 {
             continue;
         }
-        if let Some(index) = entity_for_token(entities, sentence_entities, token, subject_kinds) {
-            if !found.contains(&index) {
-                found.push(index);
+        // The root is the attribute predicate, not its owner. This matters
+        // for nominal constructions such as Russian "Рост Марко ...": the
+        // entity model can label the capitalized predicate noun "Рост" as a
+        // person, but its nmod child carries the actual owner.
+        if depth > 0 {
+            if let Some(index) = entity_for_token(entities, sentence_entities, token, subject_kinds)
+            {
+                if !found.contains(&index) {
+                    found.push(index);
+                }
             }
         }
         for child in children(tokens, token) {

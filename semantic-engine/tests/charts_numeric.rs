@@ -266,7 +266,11 @@ fn percentage_labels_keep_the_attached_population_or_group() {
         .iter()
         .map(|item| item["label"].as_str().unwrap())
         .collect();
-    assert_eq!(labels, ["dei tecnici", "del gruppo di controllo"]);
+    assert_eq!(
+        labels,
+        ["dei tecnici", "del gruppo di controllo"],
+        "manifest: {value}"
+    );
 }
 
 #[test]

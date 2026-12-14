@@ -95,7 +95,7 @@ fn request(fixture: &Path, output: &Path, segments: Value, duration_frames: i64)
         "input_paths": [fixture],
         "output_path": output.to_string_lossy(),
         "codec": "libx264",
-        "preset": "ultrafast",
+        "preset": "superfast",
         "crf": 18,
         "width": WIDTH,
         "height": HEIGHT,
@@ -361,7 +361,7 @@ fn multi_manifest_projection_matches_single_artifact_projection() {
         render(
             json!({"version":"mediaexec.v2", "operation":"project_overlay_manifest",
             "source_path": fixture, "input_paths": inputs, "output_path": output,
-            "overlay_manifest": wire, "codec":"libx264", "preset":"ultrafast", "crf":18,
+            "overlay_manifest": wire, "codec":"libx264", "preset":"superfast", "crf":18,
             "width":WIDTH, "height":HEIGHT, "fps_num":FPS, "fps_den":1,
             "keyframe_interval":15, "audio_codec":"aac", "audio_bitrate":"128k",
             "sample_rate":48000, "channels":2 }),

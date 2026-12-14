@@ -289,6 +289,37 @@ pub(super) fn chart_subject_label(
                     source.get(point_end..end)
                 })
                 .map(str::trim)
+                .or_else(|| {
+                    // Visualner does not always emit a noun entity for a
+                    // grounded population phrase (for example, "del gruppo
+                    // di controllo"). In that case the short, complete
+                    // suffix is itself source evidence. Accept it only when
+                    // it is a prepositional phrase of at most five words;
+                    // this excludes following predicates and clause text.
+                    let suffix = source.get(point_end..scope_end)?.trim();
+                    let clean = suffix.trim_end_matches([',', ';', '.', ':']);
+                    let mut words = clean.split_whitespace();
+                    let connector = words.next()?.to_lowercase();
+                    if !matches!(
+                        connector.as_str(),
+                        "di" | "dei"
+                            | "del"
+                            | "della"
+                            | "delle"
+                            | "degli"
+                            | "de"
+                            | "du"
+                            | "des"
+                            | "of"
+                            | "the"
+                            | "van"
+                            | "von"
+                    ) {
+                        return None;
+                    }
+                    let count = clean.split_whitespace().count();
+                    (count >= 2).then_some(clean)
+                })
                 .filter(|label| {
                     let words = label.split_whitespace().count();
                     (2..=5).contains(&words)
