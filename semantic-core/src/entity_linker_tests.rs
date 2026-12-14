@@ -59,6 +59,50 @@ fn another_language_alias_matches_the_same_entry() {
 }
 
 #[test]
+fn lexical_given_name_is_never_linked_as_the_real_person_identity() {
+    let source = "Il figlio Santiago nacque in aprile.";
+    let mut person = identity("person_01", "Santiago", "PERSON", "s1");
+    person.mentions[0].start_byte = source.find("Santiago").unwrap();
+    person.mentions[0].end_byte = person.mentions[0].start_byte + "Santiago".len();
+    let linked = link_all("it", &[("s1", source)], &[person]);
+    assert_eq!(linked[0].entity_type, "PERSON");
+    assert_ne!(linked[0].canonical_id.as_deref(), Some("wd:Q13422956"));
+    assert_ne!(linked[0].link_status, LinkStatus::Linked);
+}
+
+#[test]
+fn person_surface_is_not_linked_to_a_same_spelled_city() {
+    let text = "Paris, the capital city of France, welcomed visitors.";
+    let entity = link_one(text, "Paris", "PERSON");
+    assert_ne!(entity.canonical_id.as_deref(), Some("wd:Q90"));
+    assert_eq!(entity.entity_type, "PERSON");
+    assert_ne!(entity.link_status, LinkStatus::Linked);
+}
+
+#[test]
+fn organization_surface_is_not_linked_to_a_city_without_matching_local_type_cues() {
+    let text = "Roma è la squadra di calcio della capitale d'Italia.";
+    let entity = link_one(text, "Roma", "ORG");
+    assert_ne!(entity.canonical_id.as_deref(), Some("wd:Q220"));
+    assert_eq!(entity.entity_type, "ORG");
+    assert_ne!(entity.link_status, LinkStatus::Linked);
+}
+
+#[test]
+fn common_prepositions_are_not_standalone_location_type_evidence() {
+    for (language, phrase) in [
+        ("it", "il viaggio in Santiago"),
+        ("es", "el viaje a Santiago"),
+        ("en", "the trip from Santiago"),
+    ] {
+        assert!(
+            matching_type_cues(language, "LOCATION", phrase).is_empty(),
+            "weak preposition counted as location evidence for {language}: {phrase}"
+        );
+    }
+}
+
+#[test]
 fn canonical_surface_falls_back_to_the_grounded_first_mention() {
     // A surname alias can promote a one-token mention to a full name the
     // script never states ("Leggere Augias" for a bare "Augias"). The

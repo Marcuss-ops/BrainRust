@@ -184,6 +184,17 @@ pub fn extract(
     entities: &[VisualEntity],
     entity_ids: &[String],
 ) -> Vec<Place> {
+    extract_with_tokens(source, language, sentences, entities, entity_ids, &[])
+}
+
+pub fn extract_with_tokens(
+    source: &str,
+    language: &str,
+    sentences: &[SentenceSpan],
+    entities: &[VisualEntity],
+    entity_ids: &[String],
+    tokens: &[visualner::AnalyzedToken],
+) -> Vec<Place> {
     if entities.len() != entity_ids.len() {
         return Vec::new();
     }
@@ -192,6 +203,7 @@ pub fn extract(
     for (i, entity) in entities.iter().enumerate() {
         if entity.r#type != "LOCATION"
             || source.get(entity.start..entity.end) != Some(entity.text.as_str())
+            || !location_span_is_grounded(source, entity, tokens, language)
         {
             continue;
         }
@@ -311,9 +323,78 @@ pub fn extract(
     output
 }
 
+/// Reject a phrase whose syntactic head is narrative prose rather than a name
+/// ("L'arrivo di Santiago"). A geographic class noun can still head a valid
+/// place phrase ("city of Santiago"). Without POS/dependencies, preserve the
+/// existing conservative linker behavior.
+fn location_span_is_grounded(
+    source: &str,
+    entity: &VisualEntity,
+    tokens: &[visualner::AnalyzedToken],
+    language: &str,
+) -> bool {
+    let Some(_span) = source.get(entity.start..entity.end) else {
+        return false;
+    };
+    let inside: Vec<_> = tokens
+        .iter()
+        .filter(|token| token.start >= entity.start && token.end <= entity.end)
+        .collect();
+    let inside_ids: std::collections::BTreeSet<i32> =
+        inside.iter().filter_map(|token| token.id).collect();
+    let Some(head) = inside.iter().find(|token| {
+        token
+            .head
+            .is_none_or(|head_id| !inside_ids.contains(&head_id))
+    }) else {
+        return true;
+    };
+    let Some(upos) = head.upos.as_deref() else {
+        return true;
+    };
+    if upos == "PROPN" {
+        return true;
+    }
+    let location_head_terms = semantic_core::lexicon::lexicon()
+        .language_profiles
+        .location_head_terms(language);
+    if location_head_terms.iter().any(|term| {
+        head.lemma
+            .as_deref()
+            .unwrap_or(&head.text)
+            .eq_ignore_ascii_case(term)
+    }) {
+        return true;
+    }
+    let prefix = source.get(..entity.start).unwrap_or("");
+    place_kind_cue(prefix, language).is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn token(
+        text: &str,
+        start: usize,
+        end: usize,
+        upos: &str,
+        id: i32,
+        head: i32,
+    ) -> visualner::AnalyzedToken {
+        visualner::AnalyzedToken {
+            text: text.to_string(),
+            lemma: None,
+            upos: Some(upos.to_string()),
+            features: None,
+            dependency: None,
+            id: Some(id),
+            head: Some(head),
+            sentence_id: Some(1),
+            start,
+            end,
+        }
+    }
 
     fn entity(source: &str, surface: &str, kind: &str) -> VisualEntity {
         let start = source.find(surface).unwrap();
@@ -343,6 +424,55 @@ mod tests {
         assert_eq!(places[0].kind, "country");
         assert!(places[0].lat.is_some() && places[0].lon.is_some());
         assert_eq!(&source[places[0].start_byte..places[0].end_byte], "France");
+    }
+
+    #[test]
+    fn narrative_noun_phrase_is_not_emitted_as_a_place_card() {
+        let source = "L'arrivo di Santiago non cambiò il contesto.";
+        let span = entity(source, "L'arrivo di Santiago", "LOCATION");
+        let tokens = vec![
+            token("arrivo", 2, 8, "NOUN", 1, 5),
+            token("di", 9, 11, "ADP", 2, 3),
+            token("Santiago", 12, 20, "PROPN", 3, 1),
+        ];
+        let places = extract_with_tokens(
+            source,
+            "it",
+            &semantic_core::split_sentences(source, "it", None),
+            &[span],
+            &["loc_bad_span".into()],
+            &tokens,
+        );
+        assert!(
+            places.is_empty(),
+            "narrative phrase became a place: {places:?}"
+        );
+    }
+
+    #[test]
+    fn geographic_class_noun_can_head_an_unlinked_place_phrase() {
+        let source = "La città di Santiago è famosa.";
+        let span = entity(source, "città di Santiago", "LOCATION");
+        let tokens = vec![
+            token("città", 3, 9, "NOUN", 2, 6),
+            token("di", 10, 12, "ADP", 3, 4),
+            token("Santiago", 13, 21, "PROPN", 4, 2),
+        ];
+        let places = extract_with_tokens(
+            source,
+            "it",
+            &semantic_core::split_sentences(source, "it", None),
+            &[span],
+            &["loc_city_phrase".into()],
+            &tokens,
+        );
+        assert_eq!(
+            places.len(),
+            1,
+            "geographic class phrase was lost: {places:?}"
+        );
+        assert_eq!(places[0].link_status, "unlinked");
+        assert!(places[0].lat.is_none() && places[0].lon.is_none());
     }
 
     #[test]

@@ -1,0 +1,620 @@
+{
+  "schema": "entity_ambiguity_benchmark.v1",
+  "description": "Input texts and expected labels are stored in separate fields; expected values are benchmark-only and are never passed into the analyzer.",
+  "case_count": 48,
+  "ambiguity_count": 12,
+  "cases": [
+    {
+      "id": "santiago.sense_a",
+      "ambiguity": "Santiago",
+      "scenario": "sense_a",
+      "language": "en",
+      "input": "Santiago was born in April.",
+      "expected": {
+        "type": "PERSON",
+        "global_identity": "none",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "santiago.sense_b",
+      "ambiguity": "Santiago",
+      "scenario": "sense_b",
+      "language": "en",
+      "input": "Santiago is the capital of Chile.",
+      "expected": {
+        "type": "LOCATION",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "santiago.both_in_document",
+      "ambiguity": "Santiago",
+      "scenario": "both_in_document",
+      "language": "en",
+      "input": "Santiago was born in April. The family travelled to Santiago, Chile.",
+      "expected": {
+        "type": [
+          "PERSON",
+          "LOCATION"
+        ],
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "santiago.insufficient_context",
+      "ambiguity": "Santiago",
+      "scenario": "insufficient_context",
+      "language": "en",
+      "input": "Santiago appeared.",
+      "expected": {
+        "type": "AMBIGUOUS",
+        "global_identity": "none",
+        "ambiguous_linking": true
+      }
+    },
+    {
+      "id": "paris.sense_a",
+      "ambiguity": "Paris",
+      "scenario": "sense_a",
+      "language": "en",
+      "input": "Paris Hilton attended the event.",
+      "expected": {
+        "type": "PERSON",
+        "global_identity": "none",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "paris.sense_b",
+      "ambiguity": "Paris",
+      "scenario": "sense_b",
+      "language": "en",
+      "input": "Paris is the capital of France.",
+      "expected": {
+        "type": "LOCATION",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "paris.both_in_document",
+      "ambiguity": "Paris",
+      "scenario": "both_in_document",
+      "language": "en",
+      "input": "Paris Hilton attended the event. They later travelled to Paris, France.",
+      "expected": {
+        "type": [
+          "PERSON",
+          "LOCATION"
+        ],
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "paris.insufficient_context",
+      "ambiguity": "Paris",
+      "scenario": "insufficient_context",
+      "language": "en",
+      "input": "Paris appeared.",
+      "expected": {
+        "type": "AMBIGUOUS",
+        "global_identity": "none",
+        "ambiguous_linking": true
+      }
+    },
+    {
+      "id": "victoria.sense_a",
+      "ambiguity": "Victoria",
+      "scenario": "sense_a",
+      "language": "en",
+      "input": "Victoria told her story.",
+      "expected": {
+        "type": "PERSON",
+        "global_identity": "none",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "victoria.sense_b",
+      "ambiguity": "Victoria",
+      "scenario": "sense_b",
+      "language": "en",
+      "input": "Victoria is the capital of the Seychelles.",
+      "expected": {
+        "type": "LOCATION",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "victoria.both_in_document",
+      "ambiguity": "Victoria",
+      "scenario": "both_in_document",
+      "language": "en",
+      "input": "Victoria told her story. They later travelled to Victoria, Seychelles.",
+      "expected": {
+        "type": [
+          "PERSON",
+          "LOCATION"
+        ],
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "victoria.insufficient_context",
+      "ambiguity": "Victoria",
+      "scenario": "insufficient_context",
+      "language": "en",
+      "input": "Victoria appeared.",
+      "expected": {
+        "type": "AMBIGUOUS",
+        "global_identity": "none",
+        "ambiguous_linking": true
+      }
+    },
+    {
+      "id": "milan.sense_a",
+      "ambiguity": "Milan",
+      "scenario": "sense_a",
+      "language": "en",
+      "input": "Milan won the match.",
+      "expected": {
+        "type": "ORG",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "milan.sense_b",
+      "ambiguity": "Milan",
+      "scenario": "sense_b",
+      "language": "en",
+      "input": "Milan is a city in Italy.",
+      "expected": {
+        "type": "LOCATION",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "milan.both_in_document",
+      "ambiguity": "Milan",
+      "scenario": "both_in_document",
+      "language": "en",
+      "input": "Milan won the match. The team travelled through Milan, Italy.",
+      "expected": {
+        "type": [
+          "ORG",
+          "LOCATION"
+        ],
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "milan.insufficient_context",
+      "ambiguity": "Milan",
+      "scenario": "insufficient_context",
+      "language": "en",
+      "input": "Milan appeared.",
+      "expected": {
+        "type": "AMBIGUOUS",
+        "global_identity": "none",
+        "ambiguous_linking": true
+      }
+    },
+    {
+      "id": "washington.sense_a",
+      "ambiguity": "Washington",
+      "scenario": "sense_a",
+      "language": "en",
+      "input": "Washington signed the letter.",
+      "expected": {
+        "type": "PERSON",
+        "global_identity": "none",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "washington.sense_b",
+      "ambiguity": "Washington",
+      "scenario": "sense_b",
+      "language": "en",
+      "input": "Washington is a city in the United States.",
+      "expected": {
+        "type": "LOCATION",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "washington.both_in_document",
+      "ambiguity": "Washington",
+      "scenario": "both_in_document",
+      "language": "en",
+      "input": "Washington signed the letter. They later travelled to Washington, D.C.",
+      "expected": {
+        "type": [
+          "PERSON",
+          "LOCATION"
+        ],
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "washington.insufficient_context",
+      "ambiguity": "Washington",
+      "scenario": "insufficient_context",
+      "language": "en",
+      "input": "Washington appeared.",
+      "expected": {
+        "type": "AMBIGUOUS",
+        "global_identity": "none",
+        "ambiguous_linking": true
+      }
+    },
+    {
+      "id": "jordan.sense_a",
+      "ambiguity": "Jordan",
+      "scenario": "sense_a",
+      "language": "en",
+      "input": "Jordan told the reporter a story.",
+      "expected": {
+        "type": "PERSON",
+        "global_identity": "none",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "jordan.sense_b",
+      "ambiguity": "Jordan",
+      "scenario": "sense_b",
+      "language": "en",
+      "input": "Jordan is a country in the Middle East.",
+      "expected": {
+        "type": "LOCATION",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "jordan.both_in_document",
+      "ambiguity": "Jordan",
+      "scenario": "both_in_document",
+      "language": "en",
+      "input": "Jordan told the reporter a story. They later travelled to Jordan.",
+      "expected": {
+        "type": [
+          "PERSON",
+          "LOCATION"
+        ],
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "jordan.insufficient_context",
+      "ambiguity": "Jordan",
+      "scenario": "insufficient_context",
+      "language": "en",
+      "input": "Jordan appeared.",
+      "expected": {
+        "type": "AMBIGUOUS",
+        "global_identity": "none",
+        "ambiguous_linking": true
+      }
+    },
+    {
+      "id": "amazon.sense_a",
+      "ambiguity": "Amazon",
+      "scenario": "sense_a",
+      "language": "en",
+      "input": "Amazon announced its quarterly results.",
+      "expected": {
+        "type": "ORG",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "amazon.sense_b",
+      "ambiguity": "Amazon",
+      "scenario": "sense_b",
+      "language": "en",
+      "input": "The Amazon is a river in South America.",
+      "expected": {
+        "type": "LOCATION",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "amazon.both_in_document",
+      "ambiguity": "Amazon",
+      "scenario": "both_in_document",
+      "language": "en",
+      "input": "Amazon announced its quarterly results. The expedition crossed the Amazon river.",
+      "expected": {
+        "type": [
+          "ORG",
+          "LOCATION"
+        ],
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "amazon.insufficient_context",
+      "ambiguity": "Amazon",
+      "scenario": "insufficient_context",
+      "language": "en",
+      "input": "Amazon appeared.",
+      "expected": {
+        "type": "AMBIGUOUS",
+        "global_identity": "none",
+        "ambiguous_linking": true
+      }
+    },
+    {
+      "id": "apple.sense_a",
+      "ambiguity": "Apple",
+      "scenario": "sense_a",
+      "language": "en",
+      "input": "Apple announced a new device.",
+      "expected": {
+        "type": "ORG",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "apple.sense_b",
+      "ambiguity": "Apple",
+      "scenario": "sense_b",
+      "language": "en",
+      "input": "She ate an apple after lunch.",
+      "expected": {
+        "type": "OBJECT",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "apple.both_in_document",
+      "ambiguity": "Apple",
+      "scenario": "both_in_document",
+      "language": "en",
+      "input": "Apple announced a new device. She ate an apple after lunch.",
+      "expected": {
+        "type": [
+          "ORG",
+          "OBJECT"
+        ],
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "apple.insufficient_context",
+      "ambiguity": "Apple",
+      "scenario": "insufficient_context",
+      "language": "en",
+      "input": "Apple appeared.",
+      "expected": {
+        "type": "AMBIGUOUS",
+        "global_identity": "none",
+        "ambiguous_linking": true
+      }
+    },
+    {
+      "id": "mercury.sense_a",
+      "ambiguity": "Mercury",
+      "scenario": "sense_a",
+      "language": "en",
+      "input": "Mercury is the closest planet to the Sun.",
+      "expected": {
+        "type": "LOCATION",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "mercury.sense_b",
+      "ambiguity": "Mercury",
+      "scenario": "sense_b",
+      "language": "en",
+      "input": "Mercury is a chemical element.",
+      "expected": {
+        "type": "OBJECT",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "mercury.both_in_document",
+      "ambiguity": "Mercury",
+      "scenario": "both_in_document",
+      "language": "en",
+      "input": "Mercury is the closest planet to the Sun. The thermometer contained mercury.",
+      "expected": {
+        "type": [
+          "LOCATION",
+          "OBJECT"
+        ],
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "mercury.insufficient_context",
+      "ambiguity": "Mercury",
+      "scenario": "insufficient_context",
+      "language": "en",
+      "input": "Mercury appeared.",
+      "expected": {
+        "type": "AMBIGUOUS",
+        "global_identity": "none",
+        "ambiguous_linking": true
+      }
+    },
+    {
+      "id": "jaguar.sense_a",
+      "ambiguity": "Jaguar",
+      "scenario": "sense_a",
+      "language": "en",
+      "input": "Jaguar introduced a new car.",
+      "expected": {
+        "type": "ORG",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "jaguar.sense_b",
+      "ambiguity": "Jaguar",
+      "scenario": "sense_b",
+      "language": "en",
+      "input": "A jaguar crossed the forest trail.",
+      "expected": {
+        "type": "ANIMAL",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "jaguar.both_in_document",
+      "ambiguity": "Jaguar",
+      "scenario": "both_in_document",
+      "language": "en",
+      "input": "Jaguar introduced a new car. A jaguar crossed the forest trail.",
+      "expected": {
+        "type": [
+          "ORG",
+          "ANIMAL"
+        ],
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "jaguar.insufficient_context",
+      "ambiguity": "Jaguar",
+      "scenario": "insufficient_context",
+      "language": "en",
+      "input": "Jaguar appeared.",
+      "expected": {
+        "type": "AMBIGUOUS",
+        "global_identity": "none",
+        "ambiguous_linking": true
+      }
+    },
+    {
+      "id": "georgia.sense_a",
+      "ambiguity": "Georgia",
+      "scenario": "sense_a",
+      "language": "en",
+      "input": "Georgia told her story.",
+      "expected": {
+        "type": "PERSON",
+        "global_identity": "none",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "georgia.sense_b",
+      "ambiguity": "Georgia",
+      "scenario": "sense_b",
+      "language": "en",
+      "input": "Georgia is a country in the Caucasus.",
+      "expected": {
+        "type": "LOCATION",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "georgia.both_in_document",
+      "ambiguity": "Georgia",
+      "scenario": "both_in_document",
+      "language": "en",
+      "input": "Georgia told her story. They later travelled to Georgia.",
+      "expected": {
+        "type": [
+          "PERSON",
+          "LOCATION"
+        ],
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "georgia.insufficient_context",
+      "ambiguity": "Georgia",
+      "scenario": "insufficient_context",
+      "language": "en",
+      "input": "Georgia appeared.",
+      "expected": {
+        "type": "AMBIGUOUS",
+        "global_identity": "none",
+        "ambiguous_linking": true
+      }
+    },
+    {
+      "id": "sanremo.sense_a",
+      "ambiguity": "Sanremo",
+      "scenario": "sense_a",
+      "language": "en",
+      "input": "Sanremo is a coastal city in Italy.",
+      "expected": {
+        "type": "LOCATION",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "sanremo.sense_b",
+      "ambiguity": "Sanremo",
+      "scenario": "sense_b",
+      "language": "en",
+      "input": "The Sanremo Festival takes place every year.",
+      "expected": {
+        "type": "EVENT",
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "sanremo.both_in_document",
+      "ambiguity": "Sanremo",
+      "scenario": "both_in_document",
+      "language": "en",
+      "input": "Sanremo is a coastal city in Italy. The Sanremo Festival takes place every year.",
+      "expected": {
+        "type": [
+          "LOCATION",
+          "EVENT"
+        ],
+        "global_identity": "sense_verified_only",
+        "ambiguous_linking": false
+      }
+    },
+    {
+      "id": "sanremo.insufficient_context",
+      "ambiguity": "Sanremo",
+      "scenario": "insufficient_context",
+      "language": "en",
+      "input": "Sanremo appeared.",
+      "expected": {
+        "type": "AMBIGUOUS",
+        "global_identity": "none",
+        "ambiguous_linking": true
+      }
+    }
+  ]
+}

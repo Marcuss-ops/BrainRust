@@ -12,85 +12,329 @@ pub(crate) fn work_title_candidates(
     source: &str,
     language: &str,
 ) -> Vec<Candidate> {
-    let base_language = semantic_core::text::base_language(language);
-    if !base_language.eq_ignore_ascii_case("it") {
+    let heads = semantic_core::lexicon::lexicon()
+        .language_profiles
+        .work_head_terms(language);
+    let release_verbs = semantic_core::lexicon::lexicon()
+        .language_profiles
+        .work_release_verbs(language);
+    if heads.is_empty() && release_verbs.is_empty() {
         return Vec::new();
     }
-    const CUE_HEADS: &[&str] = &["inchiesta", "libro", "saggio", "viaggio"];
     let mut out = Vec::new();
-    for index in 0..tokens.len().saturating_sub(2) {
+    for index in 0..tokens.len() {
         let head = &tokens[index];
-        if !starts_uppercase(&head.text)
-            || !CUE_HEADS
-                .iter()
-                .any(|cue| head.text.eq_ignore_ascii_case(cue))
-            || !tokens[index + 1].text.eq_ignore_ascii_case("su")
-        {
-            continue;
-        }
-        let mut last = index + 1;
-        let mut title_words = 0usize;
-        let mut cursor = index + 2;
-        while cursor < tokens.len() {
-            let token = &tokens[cursor];
-            let gap = &source[tokens[cursor - 1].end..token.start];
-            if gap
-                .chars()
-                .any(|ch| matches!(ch, '.' | '!' | '?' | ';' | ':' | '\n'))
-            {
-                break;
+        let head_lemma = head.lemma.as_deref().unwrap_or(&head.text);
+        let is_work_head = heads.iter().any(|cue| {
+            cue.eq_ignore_ascii_case(head_lemma) || cue.eq_ignore_ascii_case(&head.text)
+        });
+        if is_work_head {
+            if let Some(candidate) = title_after_work_head(tokens, source, index, language) {
+                out.push(candidate);
             }
-            // Keep title-case words and the lowercase connectors that hold a
-            // title together. A lowercase verb/preposition such as "nel" or
-            // "pubblicò" ends the title instead of absorbing the next clause.
-            let connector = matches!(
-                token.text.to_lowercase().as_str(),
-                "di" | "del"
-                    | "dello"
-                    | "della"
-                    | "dei"
-                    | "degli"
-                    | "delle"
-                    | "da"
-                    | "dal"
-                    | "dalla"
-                    | "e"
-                    | "ed"
-                    | "la"
-                    | "il"
-                    | "lo"
-                    | "l'"
-                    | "i"
-                    | "gli"
-                    | "le"
-            );
-            if !starts_uppercase(&token.text) && !connector {
-                break;
+        }
+
+        // A trailing work head can itself close a title, as in "The Eras
+        // Tour". Require at least two contiguous title-case tokens before it
+        // so an ordinary lowercase phrase like "the world tour" is not
+        // invented as a named work.
+        if is_work_head && starts_uppercase(&head.text) && index >= 2 {
+            let mut start = index;
+            let mut title_words = 0;
+            while start > 0 && title_words < 5 {
+                let previous = &tokens[start - 1];
+                if previous.sentence_id != head.sentence_id
+                    || !starts_uppercase(&previous.text)
+                    || source[previous.end..tokens[start].start]
+                        .chars()
+                        .any(|ch| matches!(ch, '.' | '!' | '?' | ';' | ':' | '\n'))
+                {
+                    break;
+                }
+                start -= 1;
+                title_words += 1;
             }
-            last = cursor;
-            title_words += 1;
-            cursor += 1;
+            if title_words >= 2 {
+                if let Some(text) = source.get(tokens[start].start..head.end) {
+                    out.push(Candidate {
+                        text: text.to_string(),
+                        start: tokens[start].start,
+                        end: head.end,
+                        entity_type: Some("WORK".to_string()),
+                    });
+                }
+            }
         }
-        if title_words == 0 {
-            continue;
-        }
-        let start = head.start;
-        let end = tokens[last].end;
-        let Some(text) = source.get(start..end) else {
+    }
+    out.extend(released_object_titles(tokens, source, language));
+    out
+}
+
+fn released_object_titles(tokens: &[Token], source: &str, language: &str) -> Vec<Candidate> {
+    let release_verbs = semantic_core::lexicon::lexicon()
+        .language_profiles
+        .work_release_verbs(language);
+    if release_verbs.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for verb in tokens.iter().filter(|token| {
+        token.upos.as_deref() == Some("VERB")
+            && token.lemma.as_deref().is_some_and(|lemma| {
+                release_verbs
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(lemma))
+            })
+    }) {
+        let Some(verb_id) = verb.id else {
             continue;
         };
-        let text = text.trim();
-        if text.is_empty() {
-            continue;
+        for (object_index, object) in tokens.iter().enumerate().filter(|(_, token)| {
+            token.head == Some(verb_id)
+                && matches!(token.dependency.as_deref(), Some("obj" | "dobj" | "iobj"))
+                && token.sentence_id == verb.sentence_id
+        }) {
+            let Some(object_id) = object.id else {
+                continue;
+            };
+            let indices: Vec<usize> = tokens
+                .iter()
+                .enumerate()
+                .filter_map(|(index, token)| {
+                    (index == object_index || descends_from(token, object_id, tokens))
+                        .then_some(index)
+                })
+                .collect();
+            let (Some(first_index), Some(last_index)) =
+                (indices.first().copied(), indices.last().copied())
+            else {
+                continue;
+            };
+            let span = &tokens[first_index..=last_index];
+            if span
+                .iter()
+                .any(|token| token.sentence_id != object.sentence_id)
+                || source[tokens[first_index].start..tokens[last_index].end]
+                    .chars()
+                    .any(|ch| matches!(ch, '.' | '!' | '?' | ';' | ':' | '\n'))
+                || !span.iter().any(|token| {
+                    token.upos.as_deref() == Some("PROPN") || starts_uppercase(&token.text)
+                })
+            {
+                continue;
+            }
+            let work_heads = semantic_core::lexicon::lexicon()
+                .language_profiles
+                .work_head_terms(language);
+            let has_media_head = span.iter().any(|token| {
+                let lemma = token.lemma.as_deref().unwrap_or(&token.text);
+                work_heads.iter().any(|head| {
+                    head.eq_ignore_ascii_case(lemma) || head.eq_ignore_ascii_case(&token.text)
+                })
+            });
+            // When UDPipe attaches a generic media noun as a modifier of the
+            // title head ("the song Seven"), the object head is the title
+            // surface. Do not absorb its article/media cue into the title.
+            let (start, end) = if has_media_head
+                && (starts_uppercase(&object.text) || object.upos.as_deref() == Some("PROPN"))
+            {
+                (object.start, object.end)
+            } else {
+                (tokens[first_index].start, tokens[last_index].end)
+            };
+            let Some(text) = source.get(start..end) else {
+                continue;
+            };
+            out.push(Candidate {
+                text: text.to_string(),
+                start,
+                end,
+                entity_type: Some("WORK".to_string()),
+            });
         }
-        out.push(Candidate {
+    }
+    out
+}
+
+fn descends_from(token: &Token, ancestor_id: i32, tokens: &[Token]) -> bool {
+    let mut parent = token.head;
+    for _ in 0..tokens.len() {
+        let Some(parent_id) = parent else {
+            return false;
+        };
+        if parent_id == ancestor_id {
+            return true;
+        }
+        parent = tokens
+            .iter()
+            .find(|candidate| candidate.id == Some(parent_id))
+            .and_then(|candidate| candidate.head);
+    }
+    false
+}
+
+fn title_after_work_head(
+    tokens: &[Token],
+    source: &str,
+    head_index: usize,
+    language: &str,
+) -> Option<Candidate> {
+    let title_start = head_index + 1;
+    let first = tokens.get(title_start)?;
+    if first.sentence_id != tokens[head_index].sentence_id
+        || source[tokens[head_index].end..first.start]
+            .chars()
+            .any(|ch| matches!(ch, '.' | '!' | '?' | ';' | ':' | '\n'))
+        || !(starts_uppercase(&first.text)
+            || first.text.chars().all(|ch| ch.is_ascii_digit())
+                && first.text.chars().any(|ch| ch.is_ascii_digit()))
+    {
+        return None;
+    }
+    let mut last = title_start;
+    let mut title_words = 1usize;
+    let mut cursor = title_start + 1;
+    while cursor < tokens.len() && title_words < 8 {
+        let previous = &tokens[cursor - 1];
+        let token = &tokens[cursor];
+        if token.sentence_id != first.sentence_id
+            || source[previous.end..token.start]
+                .chars()
+                .any(|ch| matches!(ch, '.' | '!' | '?' | ';' | ':' | '\n'))
+        {
+            break;
+        }
+        // Title case and localized function-word connectors may continue the
+        // work name. A lowercase verb or unrelated clause ends the span.
+        let connector = is_title_connector(&token.text, language);
+        if connector
+            && !tokens.get(cursor + 1).is_some_and(|next| {
+                next.sentence_id == first.sentence_id && starts_uppercase(&next.text)
+            })
+        {
+            break;
+        }
+        if !starts_uppercase(&token.text) && !connector {
+            break;
+        }
+        last = cursor;
+        title_words += 1;
+        cursor += 1;
+    }
+    let start = first.start;
+    let end = tokens[last].end;
+    let text = source.get(start..end)?;
+    if text.trim().is_empty() {
+        return None;
+    }
+    Some(Candidate {
+        text: text.to_string(),
+        start,
+        end,
+        entity_type: Some("WORK".to_string()),
+    })
+}
+
+fn is_title_connector(token: &str, language: &str) -> bool {
+    let base = semantic_core::text::base_language(language);
+    let words: &[&str] = match base {
+        "de" => &["der", "die", "das", "den", "dem", "des", "und", "von", "zu"],
+        "es" => &["el", "la", "los", "las", "de", "del", "y", "en"],
+        "fr" => &["le", "la", "les", "de", "du", "des", "et", "en"],
+        "it" => &[
+            "il", "lo", "la", "i", "gli", "le", "di", "del", "della", "e",
+        ],
+        "pt" => &["o", "a", "os", "as", "de", "do", "da", "e", "em"],
+        _ => &["the", "of", "and", "a", "an", "in", "on", "to", "for"],
+    };
+    words.iter().any(|word| token.eq_ignore_ascii_case(word))
+}
+
+#[cfg(test)]
+mod contextual_title_tests {
+    use super::work_title_candidates;
+    use crate::extractor::tokenizer::tokenize_untyped;
+
+    #[test]
+    fn language_work_heads_extract_titles_and_numeric_titles() {
+        let english = "the album Fearless and album 1989 changed the sound";
+        let tokens = tokenize_untyped(english, "en").unwrap();
+        let works = work_title_candidates(&tokens, english, "en");
+        assert!(works.iter().any(|work| work.text == "Fearless"));
+        assert!(works.iter().any(|work| work.text == "1989"));
+    }
+
+    #[test]
+    fn trailing_work_head_keeps_a_multiword_event_title_together() {
+        let english = "The Eras Tour brought songs to the stage.";
+        let tokens = tokenize_untyped(english, "en").unwrap();
+        let works = work_title_candidates(&tokens, english, "en");
+        assert!(works.iter().any(|work| work.text == "The Eras Tour"));
+    }
+
+    #[test]
+    fn title_candidates_do_not_cross_sentence_boundaries() {
+        let english = "The album. Fearless changed the sound.";
+        let tokens = tokenize_untyped(english, "en").unwrap();
+        let works = work_title_candidates(&tokens, english, "en");
+        assert!(!works.iter().any(|work| work.text.contains("Fearless")));
+    }
+
+    #[test]
+    fn release_verb_object_is_a_work_only_with_a_grounded_title_span() {
+        let source = "Rihanna released Umbrella with Jay-Z.";
+        let tokens = vec![
+            parsed_token("Rihanna", "PROPN", "nsubj", 1, 2, 0, 7),
+            parsed_token("released", "VERB", "root", 2, 0, 8, 16),
+            parsed_token("Umbrella", "PROPN", "obj", 3, 2, 17, 25),
+            parsed_token("with", "ADP", "case", 4, 5, 26, 30),
+            parsed_token("Jay-Z", "PROPN", "obl", 5, 2, 31, 36),
+        ];
+        let works = work_title_candidates(&tokens, source, "en");
+        assert!(works
+            .iter()
+            .any(|work| work.text == "Umbrella" && work.entity_type.as_deref() == Some("WORK")));
+        assert!(!works.iter().any(|work| work.text.contains("Jay-Z")));
+
+        let parsed = crate::extractor::tokenizer::tokenize(
+            "Jungkook released the song Seven in 2023.",
+            "en",
+        )
+        .unwrap();
+        let parsed_works =
+            work_title_candidates(&parsed, "Jungkook released the song Seven in 2023.", "en");
+        assert!(parsed_works.iter().any(|work| work.text == "Seven"));
+        assert!(!parsed_works.iter().any(|work| work.text.contains("2023")));
+    }
+
+    fn parsed_token(
+        text: &str,
+        upos: &str,
+        dependency: &str,
+        id: i32,
+        head: i32,
+        start: usize,
+        end: usize,
+    ) -> crate::extractor::tokenizer::Token {
+        crate::extractor::tokenizer::Token {
             text: text.to_string(),
             start,
             end,
-            entity_type: Some("WORK".to_string()),
-        });
+            upos: Some(upos.to_string()),
+            lemma: Some(
+                match text {
+                    "released" => "release",
+                    _ => text,
+                }
+                .to_string(),
+            ),
+            features: None,
+            dependency: Some(dependency.to_string()),
+            id: Some(id),
+            head: Some(head),
+            sentence_id: Some(1),
+        }
     }
-    out
 }
 
 pub(crate) fn delimited_work_candidates(source: &str) -> Vec<Candidate> {

@@ -12,14 +12,28 @@
       "script": "latin",
       "date_order": "month_first",
       "thousands_separator": ",",
-      "decimal_separator": "."
+      "decimal_separator": ".",
+      "person_subject_verbs": ["bear", "marry", "grow", "tell", "say", "speak", "recount", "describe"],
+      "person_relation_terms": ["father", "mother", "son", "daughter", "child", "husband", "wife", "brother", "sister", "parent", "spouse"],
+      "location_head_terms": ["city", "country", "state", "province", "region", "river", "mountain", "island", "capital", "town"],
+      "work_head_terms": ["program", "programme", "show", "series", "format", "film", "movie", "book", "album", "song", "work", "tour"],
+      "work_release_verbs": ["release", "publish", "record", "issue"],
+      "person_association_verbs": ["work", "collaborate", "meet", "join", "feature"],
+      "person_association_prepositions": ["with"]
     },
     "it": {
       "treebank": "italian-isdt",
       "script": "latin",
       "verb_filter": true,
       "pro_drop_subjects": true,
-      "infinitive_suffixes": ["re"]
+      "infinitive_suffixes": ["re"],
+      "person_subject_verbs": ["nascere", "sposare", "crescere", "raccontare", "dire", "parlare", "narrare"],
+      "person_relation_terms": ["padre", "madre", "figlio", "figlia", "bambino", "bambina", "marito", "moglie", "fratello", "sorella", "genitore", "coniuge"],
+      "location_head_terms": ["città", "paese", "stato", "provincia", "regione", "fiume", "montagna", "isola", "capitale", "comune"],
+      "work_head_terms": ["programma", "format", "trasmissione", "show", "serie", "film", "libro", "album", "canzone", "opera"],
+      "work_release_verbs": ["pubblicare", "uscire", "registrare", "lanciare"],
+      "person_association_verbs": ["lavorare", "collaborare", "incontrare", "unire"],
+      "person_association_prepositions": ["con"]
     },
     "pl": {
       "treebank": "polish-pdb",
@@ -31,11 +45,45 @@
     "de": {
       "treebank": "german-gsd",
       "script": "latin",
-      "capitalized_nouns": true
+      "capitalized_nouns": true,
+      "person_subject_verbs": ["gebären", "heiraten", "aufwachsen", "erzählen", "sagen", "sprechen", "berichten"],
+      "person_relation_terms": ["vater", "mutter", "sohn", "tochter", "kind", "ehemann", "ehefrau", "bruder", "schwester", "eltern"],
+      "location_head_terms": ["stadt", "land", "staat", "provinz", "region", "fluss", "berg", "insel", "hauptstadt"],
+      "work_head_terms": ["programm", "sendung", "fernsehsendung", "format", "show", "serie", "film", "buch", "album", "lied", "werk"],
+      "work_release_verbs": ["veröffentlichen", "erscheinen", "aufnehmen", "herausgeben"],
+      "person_association_verbs": ["arbeiten", "zusammenarbeiten", "treffen", "verbinden"],
+      "person_association_prepositions": ["mit"]
     },
-    "es": { "treebank": "spanish-gsd", "script": "latin", "lowercase_propn_lemmas": true },
-    "pt": { "treebank": "portuguese-gsd", "script": "latin", "lowercase_propn_lemmas": true },
-    "fr": { "treebank": "french-gsd", "script": "latin" },
+    "es": {
+      "treebank": "spanish-gsd", "script": "latin", "lowercase_propn_lemmas": true,
+      "person_subject_verbs": ["nacer", "casar", "crecer", "contar", "decir", "hablar", "relatar"],
+      "person_relation_terms": ["padre", "madre", "hijo", "hija", "niño", "niña", "esposo", "esposa", "hermano", "hermana", "progenitor"],
+      "location_head_terms": ["ciudad", "país", "estado", "provincia", "región", "río", "montaña", "isla", "capital"],
+      "work_head_terms": ["programa", "programa de televisión", "formato", "show", "serie", "película", "libro", "álbum", "canción", "obra"],
+      "work_release_verbs": ["publicar", "lanzar", "grabar", "editar"],
+      "person_association_verbs": ["trabajar", "colaborar", "reunir", "unir"],
+      "person_association_prepositions": ["con"]
+    },
+    "pt": {
+      "treebank": "portuguese-gsd", "script": "latin", "lowercase_propn_lemmas": true,
+      "person_subject_verbs": ["nascer", "casar", "crescer", "contar", "dizer", "falar", "relatar"],
+      "person_relation_terms": ["pai", "mãe", "filho", "filha", "criança", "marido", "esposa", "irmão", "irmã", "progenitor"],
+      "location_head_terms": ["cidade", "país", "estado", "província", "região", "rio", "montanha", "ilha", "capital"],
+      "work_head_terms": ["programa", "programa de televisão", "formato", "show", "série", "filme", "livro", "álbum", "canção", "obra"],
+      "work_release_verbs": ["lançar", "publicar", "gravar", "editar"],
+      "person_association_verbs": ["trabalhar", "colaborar", "encontrar", "unir"],
+      "person_association_prepositions": ["com"]
+    },
+    "fr": {
+      "treebank": "french-gsd", "script": "latin",
+      "person_subject_verbs": ["naître", "marier", "grandir", "raconter", "dire", "parler", "décrire"],
+      "person_relation_terms": ["père", "mère", "fils", "fille", "enfant", "époux", "épouse", "frère", "sœur", "parent"],
+      "location_head_terms": ["ville", "pays", "état", "province", "région", "fleuve", "rivière", "montagne", "île", "capitale"],
+      "work_head_terms": ["programme", "émission", "format", "spectacle", "série", "film", "livre", "album", "chanson", "œuvre"],
+      "work_release_verbs": ["publier", "sortir", "enregistrer", "éditer"],
+      "person_association_verbs": ["travailler", "collaborer", "rencontrer", "unir"],
+      "person_association_prepositions": ["avec"]
+    },
     "nl": {
       "treebank": "dutch-alpino",
       "script": "latin",

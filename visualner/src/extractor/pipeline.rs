@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::types::{ExtractOptions, VisualEntity};
 
+use self::names::context_person_mentions;
 use super::location::{is_phrase_breaking_byte, mark_contextual_locations, starts_uppercase};
 use super::names::{is_heading_surface, is_known_place, is_name_particle, opens_organization_name};
-use self::names::context_person_mentions;
 use super::phrases::{
     delimited_work_candidates, keeps_as_visual_candidate, noun_phrase_candidates,
     object_lexicon_candidates, type_object_head_nouns, type_relation_introduced_people,
@@ -119,27 +119,41 @@ fn build_candidate_pool(stage: &ExtractionStage<'_>) -> Result<CandidatePool, St
         token_lower,
     } = *stage;
     let mut candidates = noun_phrase_candidates(tokens, token_lower, source_text, language);
-    let (model_active, model_candidates) = super::ner::candidates(source_text, language)?;
+    let (model_active, mut model_candidates) = super::ner::candidates(source_text, language)?;
+    // A verified lexical type is evidence the generic NER label must not erase.
+    // Keep this data-driven: a curated WORK/ORG/LOCATION can correct a model
+    // PERSON label without adding an entity-specific branch here.
+    prefer_curated_model_types(&mut model_candidates);
+    mark_contextual_works(&mut model_candidates, tokens, language);
+    add_nested_curated_places(&mut model_candidates, tokens, language);
     for model_candidate in &model_candidates {
         candidates.retain(|candidate| {
             let nested =
                 candidate.start >= model_candidate.start && candidate.end <= model_candidate.end;
             let conflicting_type =
                 candidate.entity_type.as_deref() != model_candidate.entity_type.as_deref();
-            !(nested && conflicting_type)
+            !(nested
+                && conflicting_type
+                && !candidate.entity_type.as_deref().is_some_and(|kind| {
+                    values::curated_typed_entity(&candidate.text).as_deref() == Some(kind)
+                }))
         });
     }
     let work_candidates: Vec<_> = delimited_work_candidates(source_text)
         .into_iter()
         .chain(work_title_candidates(tokens, source_text, language))
-        .filter(|work| {
-            !model_candidates.iter().any(|model| {
-                model.start == work.start
-                    && model.end == work.end
-                    && model.entity_type.as_deref() != Some("WORK")
-            })
-        })
         .collect();
+    // A dependency-grounded publication/release cue is stronger than a
+    // conflicting model type on the exact same span. Remove only that exact
+    // model row; nested people in a longer title are discarded by the work
+    // span containment pass below.
+    model_candidates.retain(|model| {
+        !work_candidates.iter().any(|work| {
+            model.start == work.start
+                && model.end == work.end
+                && model.entity_type.as_deref() != Some("WORK")
+        })
+    });
     candidates.extend(model_candidates.iter().cloned());
     let mut work_spans: Vec<(usize, usize)> = work_candidates
         .iter()
@@ -162,6 +176,7 @@ fn build_candidate_pool(stage: &ExtractionStage<'_>) -> Result<CandidatePool, St
                 && work_candidates
                     .iter()
                     .any(|work| work.start == candidate.start && work.end == candidate.end))
+                || values::curated_typed_entity(&candidate.text).as_deref() == Some(kind)
         });
     }
     work_spans.extend(candidates.iter().filter_map(|candidate| {
@@ -194,10 +209,8 @@ fn build_candidate_pool(stage: &ExtractionStage<'_>) -> Result<CandidatePool, St
     collapse_media_outlet_duplicates(&mut candidates);
     if !model_active {
         type_relation_introduced_people(&mut candidates, tokens, source_text, language);
-        mark_contextual_locations(&mut candidates, tokens, source_text, language);
         mark_contextual_organizations(&mut candidates, tokens, language);
         mark_subject_organizations(&mut candidates, tokens, source_text, language);
-        mark_contextual_persons(&mut candidates, tokens, language);
         split_organization_person_appositions(&mut candidates, tokens, source_text, language);
         // A proper-name run can claim a facility before the facility classifier
         // sees it ("Стадион Северный" is two `nsubj` tokens). Promote the run
@@ -212,6 +225,15 @@ fn build_candidate_pool(stage: &ExtractionStage<'_>) -> Result<CandidatePool, St
             }
         }
     }
+    // Contextual evidence is a correction pass for ambiguous source mentions,
+    // including model-labelled locations. It therefore runs independently of
+    // whether the optional NER model produced the initial candidate set.
+    mark_contextual_persons(&mut candidates, tokens, language);
+    // Positive local geographic syntax can correct an ambiguous model PERSON
+    // label (e.g. a city name followed by a capital/country cue). Exact places
+    // still keep their own spans, so a person with the same name remains
+    // distinct in another scene.
+    mark_contextual_locations(&mut candidates, tokens, source_text, language);
     let organization_spans: Vec<(usize, usize)> = candidates
         .iter()
         .filter(|candidate| {
@@ -315,10 +337,25 @@ fn validate_and_score(
         // over the same bytes ("duemilasette") would otherwise shadow the
         // typed DATE with a generic VISUAL_CONCEPT.
         .filter(|candidate| {
+            // When a title is also a spelled number ("Seven"), the contextual
+            // work span owns the exact bytes and only its WORK candidate may
+            // remain. Keeping both types would make downstream image binding
+            // see an ambiguous identity.
+            if work_spans.contains(&(candidate.start, candidate.end))
+                && candidate.entity_type.as_deref() != Some("WORK")
+            {
+                return false;
+            }
             !spelled_ranges.iter().any(|(start, end, kind)| {
                 candidate.start < *end
                     && *start < candidate.end
                     && candidate.entity_type.as_deref() != Some(kind.as_str())
+                    // A numeric title such as "Seven" may also be emitted
+                    // by the number spellout lane. A dependency-grounded
+                    // WORK span (for example the object of "released") owns
+                    // the exact bytes and must survive that lexical collision.
+                    && !(candidate.entity_type.as_deref() == Some("WORK")
+                        && work_spans.contains(&(candidate.start, candidate.end)))
             })
         })
         // A bare number followed by a scale word ("2" in "2 Millionen") is
@@ -335,9 +372,11 @@ fn validate_and_score(
         .filter(|candidate| keeps_as_visual_candidate(candidate, tokens, language))
         .filter_map(|c| validate_evidence(c, source_text, tokens, language))
         .filter(|entity| model_keeps(entity, model_active, model_candidates, work_spans, language))
+        .filter(|entity| !is_era_marker_person(entity, source_text))
         .filter(|entity| structurally_specific_visual_concept(entity, tokens))
         .map(score_entity)
         .collect();
+    let scored = add_nested_places_to_typed_events(scored, tokens, language);
     // The untyped twin of an outlet is only classified during evidence
     // validation, so the candidate-level collapse cannot see it yet. Collapse
     // again on the validated entities: one span, one type.
@@ -393,8 +432,432 @@ fn model_keeps(
             && model.end == entity.end
             && model.entity_type.as_deref() == Some(entity.r#type.as_str())
     }) || (entity.r#type == "WORK" && work_spans.contains(&(entity.start, entity.end)))
+        || values::curated_typed_entity(&entity.text).as_deref() == Some(entity.r#type.as_str())
         || (entity.r#type == "LOCATION"
             && semantic_core::lexicon::lexicon().is_place(&entity.text, language))
+}
+
+fn prefer_curated_model_types(candidates: &mut [Candidate]) {
+    for candidate in candidates {
+        if let Some(kind) = values::curated_typed_entity(&candidate.text) {
+            candidate.entity_type = Some(kind);
+        }
+    }
+}
+
+/// Correct a model's PERSON label when its exact mention is syntactically
+/// attached to a generic publication/media head. The head is language data;
+/// the entity surface is never looked up in a list of known show names.
+fn mark_contextual_works(candidates: &mut [Candidate], tokens: &[Token], language: &str) {
+    let heads = semantic_core::lexicon::lexicon()
+        .language_profiles
+        .work_head_terms(language);
+    if heads.is_empty() {
+        return;
+    }
+    for candidate in candidates.iter_mut() {
+        if !matches!(candidate.entity_type.as_deref(), None | Some("PERSON")) {
+            continue;
+        }
+        let mention: Vec<&Token> = tokens
+            .iter()
+            .filter(|token| token.start >= candidate.start && token.end <= candidate.end)
+            .collect();
+        let Some(first) = mention.first() else {
+            continue;
+        };
+        if mention
+            .iter()
+            .any(|token| token.sentence_id != first.sentence_id)
+        {
+            continue;
+        }
+        let linked_head = tokens.iter().any(|head| {
+            head.sentence_id == first.sentence_id
+                && heads.iter().any(|term| {
+                    head.lemma
+                        .as_deref()
+                        .unwrap_or(&head.text)
+                        .eq_ignore_ascii_case(term)
+                })
+                && mention.iter().any(|token| {
+                    token.id.is_some_and(|id| head.head == Some(id))
+                        || head.id.is_some_and(|id| token.head == Some(id))
+                })
+        });
+        if linked_head {
+            // The candidate was already grounded by NER. Keeping its exact
+            // offsets preserves UTF-8 source provenance and avoids absorbing
+            // a preceding narrative wrapper into the title.
+            candidate.entity_type = Some("WORK".to_string());
+        }
+    }
+}
+
+/// A broad event title can contain a place that the NER model did not emit as
+/// its own span. Preserve that nested place when the gazetteer confirms the
+/// exact PROPN token; the enclosing EVENT/AWARD label does not own the place.
+fn add_nested_curated_places(candidates: &mut Vec<Candidate>, tokens: &[Token], language: &str) {
+    let parents: Vec<(usize, usize)> = candidates
+        .iter()
+        .filter(|candidate| matches!(candidate.entity_type.as_deref(), Some("EVENT" | "AWARD")))
+        .map(|candidate| (candidate.start, candidate.end))
+        .collect();
+    for token in tokens {
+        let proper_name = token.upos.as_deref() == Some("PROPN")
+            || (starts_uppercase(&token.text)
+                && !matches!(
+                    token.upos.as_deref(),
+                    Some("ADP" | "AUX" | "CCONJ" | "DET" | "PART" | "PRON" | "SCONJ" | "VERB")
+                ));
+        if !proper_name
+            || !semantic_core::lexicon::lexicon().is_place(&token.text, language)
+            || !(parents
+                .iter()
+                .any(|(start, end)| token.start >= *start && token.end <= *end)
+                || event_title_location_modifier(token, tokens, language))
+            || candidates.iter().any(|candidate| {
+                candidate.start == token.start
+                    && candidate.end == token.end
+                    && candidate.entity_type.as_deref() == Some("LOCATION")
+            })
+        {
+            continue;
+        }
+        candidates.push(Candidate {
+            text: token.text.clone(),
+            start: token.start,
+            end: token.end,
+            entity_type: Some("LOCATION".into()),
+        });
+    }
+}
+
+fn event_title_location_modifier(place: &Token, tokens: &[Token], language: &str) -> bool {
+    let Some(place_index) = tokens.iter().position(|token| token.start == place.start) else {
+        return false;
+    };
+    let Some(connector_index) = place_index.checked_sub(1) else {
+        return false;
+    };
+    let connector = &tokens[connector_index].text;
+    if !semantic_core::language_packs::get(language)
+        .is_some_and(|pack| pack.is_function_word(&connector.to_lowercase()))
+    {
+        return false;
+    }
+    tokens[..connector_index]
+        .iter()
+        .rev()
+        .take(3)
+        .any(|token| semantic_core::lexicon::lexicon().is_event_head(&token.text))
+}
+
+fn add_nested_places_to_typed_events(
+    mut entities: Vec<VisualEntity>,
+    tokens: &[Token],
+    language: &str,
+) -> Vec<VisualEntity> {
+    let parents: Vec<(usize, usize)> = entities
+        .iter()
+        .filter(|entity| matches!(entity.r#type.as_str(), "EVENT" | "AWARD"))
+        .map(|entity| (entity.start, entity.end))
+        .collect();
+    for token in tokens {
+        let proper_name = token.upos.as_deref() == Some("PROPN")
+            || (starts_uppercase(&token.text)
+                && !matches!(
+                    token.upos.as_deref(),
+                    Some("ADP" | "AUX" | "CCONJ" | "DET" | "PART" | "PRON" | "SCONJ" | "VERB")
+                ));
+        if !proper_name
+            || !semantic_core::lexicon::lexicon().is_place(&token.text, language)
+            || !parents
+                .iter()
+                .any(|(start, end)| token.start >= *start && token.end <= *end)
+            || entities
+                .iter()
+                .any(|entity| entity.start == token.start && entity.end == token.end)
+        {
+            continue;
+        }
+        entities.push(score_entity(VisualEntity {
+            text: token.text.clone(),
+            r#type: "LOCATION".into(),
+            score: 0.0,
+            start: token.start,
+            end: token.end,
+            evidence: token.text.clone(),
+        }));
+    }
+    entities
+}
+
+/// Suppress a PERSON reading only when the exact mention is part of a data
+/// driven era marker and a year immediately precedes the marker.
+fn is_era_marker_person(entity: &VisualEntity, source: &str) -> bool {
+    if entity.r#type != "PERSON" {
+        return false;
+    }
+    semantic_core::lexicon::lexicon()
+        .orthography
+        .era_markers
+        .iter()
+        .any(|era| {
+            let marker = era.marker.as_str();
+            source.char_indices().any(|(start, _)| {
+                let Some(end) = start.checked_add(marker.len()) else {
+                    return false;
+                };
+                let Some(found) = source.get(start..end) else {
+                    return false;
+                };
+                if !found.eq_ignore_ascii_case(marker) || entity.start < start || entity.end > end {
+                    return false;
+                }
+                let prefix = source.get(..start).unwrap_or("").trim_end();
+                let digits = prefix
+                    .chars()
+                    .rev()
+                    .take_while(char::is_ascii_digit)
+                    .count();
+                digits > 0
+                    && digits <= 4
+                    && prefix
+                        .chars()
+                        .rev()
+                        .nth(digits)
+                        .is_none_or(|ch| !ch.is_ascii_digit())
+            })
+        })
+}
+
+#[cfg(test)]
+mod curated_model_type_tests {
+    use super::{
+        add_nested_curated_places, add_nested_places_to_typed_events, is_era_marker_person,
+        mark_contextual_works, prefer_curated_model_types, Candidate,
+    };
+    use crate::types::VisualEntity;
+
+    #[test]
+    fn curated_editorial_type_corrects_a_conflicting_ner_label() {
+        let mut candidates = vec![Candidate {
+            text: "Amici".into(),
+            start: 20,
+            end: 25,
+            entity_type: Some("PERSON".into()),
+        }];
+
+        prefer_curated_model_types(&mut candidates);
+
+        assert_eq!(candidates[0].entity_type.as_deref(), Some("WORK"));
+    }
+
+    #[test]
+    fn syntactically_attached_generic_program_head_corrects_unknown_title_type() {
+        // `Zeta Talent` is deliberately absent from the gazetteer. The
+        // dependency from the title head to `programma` supplies the type.
+        let source = "Ha condotto il programma Zeta Talent.";
+        let start = source.find("Zeta Talent").unwrap();
+        let mut candidates = vec![Candidate {
+            text: "Zeta Talent".into(),
+            start,
+            end: start + "Zeta Talent".len(),
+            entity_type: Some("PERSON".into()),
+        }];
+        let tokens = vec![
+            token("programma", 15, 24, 4, Some(5), "NOUN", "obj"),
+            token("Zeta", 25, 29, 5, Some(4), "PROPN", "nmod"),
+            token("Talent", 30, 36, 6, Some(5), "PROPN", "flat:name"),
+        ];
+
+        mark_contextual_works(&mut candidates, &tokens, "it");
+
+        assert_eq!(candidates[0].entity_type.as_deref(), Some("WORK"));
+        assert_eq!(
+            source.get(candidates[0].start..candidates[0].end),
+            Some("Zeta Talent")
+        );
+    }
+
+    #[test]
+    fn unlinked_work_word_does_not_retype_a_person() {
+        let mut candidates = vec![Candidate {
+            text: "Maria".into(),
+            start: 0,
+            end: 5,
+            entity_type: Some("PERSON".into()),
+        }];
+        let tokens = vec![
+            token("Maria", 0, 5, 1, Some(2), "PROPN", "nsubj"),
+            super::Token {
+                sentence_id: Some(2),
+                ..token("programma", 20, 30, 2, Some(0), "NOUN", "root")
+            },
+        ];
+
+        mark_contextual_works(&mut candidates, &tokens, "it");
+
+        assert_eq!(candidates[0].entity_type.as_deref(), Some("PERSON"));
+    }
+
+    #[test]
+    fn generic_work_heads_are_language_data_across_supported_profiles() {
+        for (language, cue) in [
+            ("en", "show"),
+            ("de", "Sendung"),
+            ("es", "programa"),
+            ("pt", "programa"),
+            ("fr", "émission"),
+        ] {
+            let source = format!("{cue} Nova");
+            let start = source.find("Nova").unwrap();
+            let mut candidates = vec![Candidate {
+                text: "Nova".into(),
+                start,
+                end: start + "Nova".len(),
+                entity_type: Some("PERSON".into()),
+            }];
+            let tokens = vec![
+                token(cue, 0, cue.len(), 1, Some(2), "NOUN", "compound"),
+                token(
+                    "Nova",
+                    cue.len() + 1,
+                    source.len(),
+                    2,
+                    Some(1),
+                    "PROPN",
+                    "nmod",
+                ),
+            ];
+
+            mark_contextual_works(&mut candidates, &tokens, language);
+
+            assert_eq!(
+                candidates[0].entity_type.as_deref(),
+                Some("WORK"),
+                "language={language}, cue={cue}"
+            );
+        }
+    }
+
+    fn token(
+        text: &str,
+        start: usize,
+        end: usize,
+        id: i32,
+        head: Option<i32>,
+        upos: &str,
+        dependency: &str,
+    ) -> super::Token {
+        super::Token {
+            text: text.into(),
+            start,
+            end,
+            upos: Some(upos.into()),
+            lemma: Some(text.to_lowercase()),
+            features: None,
+            dependency: Some(dependency.into()),
+            id: Some(id),
+            head,
+            sentence_id: Some(1),
+        }
+    }
+
+    #[test]
+    fn nested_place_in_award_title_keeps_its_exact_span() {
+        let text = "Grande Prêmio de Mônaco";
+        let start = text.rfind("Mônaco").unwrap();
+        let tokens = vec![super::Token {
+            text: "Mônaco".into(),
+            start,
+            end: text.len(),
+            upos: Some("PROPN".into()),
+            lemma: None,
+            features: None,
+            dependency: None,
+            id: Some(1),
+            head: Some(0),
+            sentence_id: Some(1),
+        }];
+        let mut candidates = vec![Candidate {
+            text: text.into(),
+            start: 0,
+            end: text.len(),
+            entity_type: Some("AWARD".into()),
+        }];
+        add_nested_curated_places(&mut candidates, &tokens, "pt");
+        let place = candidates
+            .iter()
+            .find(|candidate| candidate.text == "Mônaco");
+        assert!(
+            place.is_some(),
+            "gazetteer-backed nested place was not retained"
+        );
+        let place = place.unwrap();
+        assert_eq!(&text[place.start..place.end], "Mônaco");
+        assert_eq!(place.entity_type.as_deref(), Some("LOCATION"));
+        let resolved = add_nested_places_to_typed_events(
+            vec![crate::types::VisualEntity {
+                text: text.into(),
+                r#type: "AWARD".into(),
+                score: 0.5,
+                start: 0,
+                end: text.len(),
+                evidence: text.into(),
+            }],
+            &tokens,
+            "pt",
+        );
+        let place = resolved
+            .iter()
+            .find(|entity| entity.text == "Mônaco")
+            .unwrap();
+        assert_eq!(place.r#type, "LOCATION");
+        assert_eq!(&text[place.start..place.end], "Mônaco");
+
+        let spans = ["Grande", "Prêmio", "de", "Mônaco"];
+        let tokens: Vec<_> = spans
+            .iter()
+            .map(|word| {
+                let start = text.find(word).unwrap();
+                super::Token {
+                    text: (*word).into(),
+                    start,
+                    end: start + word.len(),
+                    upos: Some(if *word == "Mônaco" { "PROPN" } else { "NOUN" }.into()),
+                    lemma: None,
+                    features: None,
+                    dependency: None,
+                    id: None,
+                    head: None,
+                    sentence_id: None,
+                }
+            })
+            .collect();
+        let mut candidates = Vec::new();
+        add_nested_curated_places(&mut candidates, &tokens, "pt");
+        assert!(candidates
+            .iter()
+            .any(|candidate| candidate.text == "Mônaco"));
+    }
+
+    #[test]
+    fn era_marker_person_requires_a_preceding_year() {
+        let with_year = "ano 80 dopo Cristo";
+        let start = with_year.rfind("Cristo").unwrap();
+        let entity = VisualEntity {
+            text: "Cristo".into(),
+            r#type: "PERSON".into(),
+            score: 0.5,
+            start,
+            end: start + 6,
+            evidence: "Cristo".into(),
+        };
+        assert!(is_era_marker_person(&entity, with_year));
+        assert!(!is_era_marker_person(&entity, "Cristo racconta la storia"));
+    }
 }
 
 /// Deterministic ranking, identity dedupe and the top-N selection (plus every

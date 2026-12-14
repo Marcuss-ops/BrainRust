@@ -74,7 +74,14 @@ pub(super) fn derive_scene_facts(input: SceneDerive<'_>) -> SceneFacts {
     );
     let person_relations =
         person_relations::extract(source, language, sentence_spans, entities, entity_ids);
-    let places = places::extract(source, language, sentence_spans, entities, entity_ids);
+    let places = places::extract_with_tokens(
+        source,
+        language,
+        sentence_spans,
+        entities,
+        entity_ids,
+        &analysis.tokens,
+    );
     let routes = routes::extract_with_people(
         source,
         language,

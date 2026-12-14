@@ -220,8 +220,76 @@ pub(super) fn promote_person_alias_entities(
     entities
         .into_iter()
         .map(|mut entity| {
-            if !matches!(entity.r#type.as_str(), "VISUAL_CONCEPT" | "LOCATION") {
+            if !matches!(
+                entity.r#type.as_str(),
+                "VISUAL_CONCEPT" | "LOCATION" | "ORG" | "ORGANIZATION"
+            ) {
                 return entity;
+            }
+            // A multi-token surface explicitly tied to a script-stated person
+            // by a name cue is a person mention even if statistical NER labels
+            // the alias as an organization.
+            if context
+                .person_aliases
+                .contains_key(&entity.text.to_lowercase())
+            {
+                entity.r#type = "PERSON".to_string();
+                return entity;
+            }
+            // Some statistical NER models return a whole narrative noun
+            // phrase as a location ("L'arrivo di Santiago"). If its only
+            // proper noun is a source token, narrow the candidate to that
+            // exact UTF-8 slice before alias or contextual classification.
+            let mut trimmed_narrative_wrapper = false;
+            if entity.r#type == "LOCATION" {
+                let in_span: Vec<&Token> = tokens
+                    .iter()
+                    .filter(|token| token.start >= entity.start && token.end <= entity.end)
+                    .collect();
+                let proper: Vec<&Token> = in_span
+                    .iter()
+                    .copied()
+                    .filter(|token| token.upos.as_deref() == Some("PROPN"))
+                    .collect();
+                let span_ids: BTreeSet<i32> = in_span.iter().filter_map(|token| token.id).collect();
+                let location_head_terms = semantic_core::lexicon::lexicon()
+                    .language_profiles
+                    .location_head_terms(language);
+                let geographic_head = in_span.iter().any(|token| {
+                    token.head.is_none_or(|head| !span_ids.contains(&head))
+                        && location_head_terms.iter().any(|term| {
+                            token
+                                .lemma
+                                .as_deref()
+                                .unwrap_or(&token.text)
+                                .eq_ignore_ascii_case(term)
+                        })
+                });
+                if proper.len() == 1 && in_span.len() > 1 && !geographic_head {
+                    let token = proper[0];
+                    entity.start = token.start;
+                    entity.end = token.end;
+                    entity.text = token.text.clone();
+                    trimmed_narrative_wrapper = true;
+                }
+                if entity.text.split_whitespace().count() == 1 {
+                    let mut candidate = Candidate {
+                        text: entity.text.clone(),
+                        start: entity.start,
+                        end: entity.end,
+                        entity_type: Some("LOCATION".to_string()),
+                    };
+                    mark_contextual_persons(std::slice::from_mut(&mut candidate), tokens, language);
+                    if candidate.entity_type.as_deref() == Some("PERSON") {
+                        entity.r#type = "PERSON".to_string();
+                    }
+                }
+                if trimmed_narrative_wrapper && entity.r#type == "LOCATION" {
+                    // The source span was an event phrase, not a place name.
+                    // Keep the corrected token mention available for later
+                    // alias evidence, but prevent it from reaching place cards.
+                    entity.r#type = "VISUAL_CONCEPT".to_string();
+                }
             }
             if entity.text.split_whitespace().count() != 1 {
                 return entity;
@@ -287,16 +355,16 @@ pub(super) fn mark_contextual_persons(
     language: &str,
 ) {
     let lexicon = semantic_core::lexicon::lexicon();
-    // German capitalizes every noun, so a capitalized one-token subject is no
-    // name evidence ("Marken verkaufen", "Fahrzeuge bleiben"): the rule stays
-    // out of that language instead of inventing people out of common nouns.
-    if lexicon.language_profiles.capitalized_nouns(language) {
-        return;
-    }
+    let personal_verbs = lexicon.language_profiles.person_subject_verbs(language);
+    let relation_terms = lexicon.language_profiles.person_relation_terms(language);
+    let association_verbs = lexicon.language_profiles.person_association_verbs(language);
+    let association_prepositions = lexicon
+        .language_profiles
+        .person_association_prepositions(language);
     for candidate in candidates.iter_mut() {
         if !matches!(
             candidate.entity_type.as_deref(),
-            None | Some("VISUAL_CONCEPT")
+            None | Some("VISUAL_CONCEPT") | Some("LOCATION") | Some("WORK")
         ) {
             continue;
         }
@@ -304,15 +372,27 @@ pub(super) fn mark_contextual_persons(
             .iter()
             .filter(|token| token.start >= candidate.start && token.end <= candidate.end)
             .collect();
+        if candidate.entity_type.as_deref() == Some("WORK")
+            && span.len() >= 2
+            && span.iter().all(|token| starts_uppercase(&token.text))
+            && has_person_association_cue(
+                &span,
+                tokens,
+                association_verbs,
+                association_prepositions,
+            )
+        {
+            candidate.entity_type = Some("PERSON".to_string());
+            continue;
+        }
         let [token] = span.as_slice() else {
             continue;
         };
         if token.upos.as_deref() != Some("PROPN") {
             continue;
         }
-        if token.dependency.as_deref() != Some("nsubj") {
-            continue;
-        }
+        // German capitalizes every noun, so relation and subject evidence is
+        // only accepted for a syntactically proper-name token as well.
         let lower = token.text.to_lowercase();
         if semantic_core::language_packs::get(language)
             .is_some_and(|pack| pack.is_function_word(&lower))
@@ -330,25 +410,77 @@ pub(super) fn mark_contextual_persons(
         if has_elided_article(&token.text) {
             continue;
         }
-        if lexicon.is_place(&token.text, language) {
-            continue;
-        }
         let letters: Vec<char> = token.text.chars().filter(|ch| ch.is_alphabetic()).collect();
         if (2..=5).contains(&letters.len()) && letters.iter().all(|ch| ch.is_uppercase()) {
             continue;
         }
-        let Some(head) = token.head else {
-            continue;
-        };
-        let personal_verb = tokens.iter().any(|verb| {
-            verb.id == Some(head)
-                && verb.sentence_id == token.sentence_id
-                && verb.upos.as_deref() == Some("VERB")
+        let personal_subject = token.head.is_some()
+            && token
+                .dependency
+                .as_deref()
+                .is_some_and(|dep| dep.starts_with("nsubj"))
+            && tokens.iter().any(|verb| {
+                verb.id == token.head
+                    && verb.sentence_id == token.sentence_id
+                    && verb.upos.as_deref() == Some("VERB")
+                    && personal_verbs.iter().any(|lemma| {
+                        verb.lemma
+                            .as_deref()
+                            .is_some_and(|actual| actual.eq_ignore_ascii_case(lemma))
+                    })
+            });
+        let relation_attached = tokens.iter().any(|relation| {
+            relation.sentence_id == token.sentence_id
+                && relation_terms.iter().any(|term| {
+                    relation
+                        .lemma
+                        .as_deref()
+                        .unwrap_or(&relation.text)
+                        .eq_ignore_ascii_case(term)
+                })
+                && (relation.head == token.id || token.head == relation.id)
         });
-        if personal_verb {
+        if personal_subject || relation_attached {
             candidate.entity_type = Some("PERSON".to_string());
         }
     }
+}
+
+fn has_person_association_cue(
+    mention: &[&Token],
+    tokens: &[Token],
+    verbs: &[String],
+    prepositions: &[String],
+) -> bool {
+    let Some(first) = mention.first() else {
+        return false;
+    };
+    let before: Vec<&Token> = tokens
+        .iter()
+        .filter(|token| {
+            token.sentence_id == first.sentence_id
+                && token.end <= first.start
+                && first.start.saturating_sub(token.end) <= 64
+        })
+        .collect();
+    let prep_index = before.iter().rposition(|token| {
+        prepositions
+            .iter()
+            .any(|prep| token.text.eq_ignore_ascii_case(prep))
+    });
+    let Some(prep_index) = prep_index else {
+        return false;
+    };
+    before[..prep_index].iter().rev().take(6).any(|token| {
+        token.upos.as_deref() == Some("VERB")
+            && verbs.iter().any(|verb| {
+                token
+                    .lemma
+                    .as_deref()
+                    .unwrap_or(&token.text)
+                    .eq_ignore_ascii_case(verb)
+            })
+    })
 }
 
 /// Emits the person mentions the script itself introduced.
@@ -385,9 +517,104 @@ pub(super) fn context_person_mentions(
                         .is_some_and(|last| last == key)
             })
     };
+    let grounded_alias = |key: &str| {
+        context.person_given_names.contains_key(key)
+            || context.person_surnames.contains_key(key)
+            || context.person_aliases.contains_key(key)
+            || context.person_names.iter().any(|name| {
+                name.split_whitespace()
+                    .next()
+                    .is_some_and(|first| first == key)
+                    || name
+                        .split_whitespace()
+                        .last()
+                        .is_some_and(|last| last == key)
+            })
+    };
     let mut out = entities;
+    out.retain(|entity| {
+        entity.r#type != "PERSON"
+            || !super::super::stopwords::is_stop_word(&entity.text, language)
+            || context
+                .person_aliases
+                .contains_key(&entity.text.to_lowercase())
+    });
+    // Multi-token aliases are uncommon, but surname particles form a real
+    // name component ("De Martino", "Le Pen"). Match their exact token span
+    // before the single-token alias pass so the canonical identity registry
+    // receives the whole grounded surface.
+    let mut full_person_surfaces = context
+        .person_aliases
+        .keys()
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    full_person_surfaces.extend(context.person_names.iter().cloned());
+    for alias in &full_person_surfaces {
+        let alias_tokens: Vec<String> = alias.split_whitespace().map(str::to_lowercase).collect();
+        if alias_tokens.len() < 2 || alias_tokens.len() > tokens.len() {
+            continue;
+        }
+        for start in 0..=tokens.len().saturating_sub(alias_tokens.len()) {
+            let span = &tokens[start..start + alias_tokens.len()];
+            if span
+                .iter()
+                .zip(&alias_tokens)
+                .any(|(token, expected)| token.text.to_lowercase() != *expected)
+                || !span[0].text.chars().next().is_some_and(char::is_uppercase)
+            {
+                continue;
+            }
+            // `person_names` also contains capitalized runs that may be
+            // nested inside a team, place or title. Synthesize a full name
+            // from these runs only when the model independently emitted every
+            // token as PERSON. Explicit alias relationships remain grounded
+            // by their dedicated cue map and do not need model fragments.
+            if context.person_names.contains(alias) && !context.person_aliases.contains_key(alias) {
+                if values::curated_typed_entity(alias).is_some_and(|kind| kind != "PERSON")
+                    || semantic_core::lexicon::lexicon().is_place(alias, language)
+                    || !span.iter().all(|token| {
+                        out.iter().any(|entity| {
+                            entity.r#type == "PERSON"
+                                && entity.start == token.start
+                                && entity.end == token.end
+                        })
+                    })
+                {
+                    continue;
+                }
+            }
+            let begin = span[0].start;
+            let end = span.last().map(|token| token.end).unwrap_or(begin);
+            // A model can split a grounded full name into adjacent one-token
+            // PERSON mentions ("Lil" + "Durk"). Keep the exact script name
+            // as one mention and discard only fully contained fragments;
+            // overlapping names with their own wider span remain untouched.
+            out.retain(|entity| {
+                !(entity.start >= begin && entity.end <= end && entity.start < entity.end)
+            });
+            let text = span
+                .iter()
+                .map(|token| token.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            out.push(crate::extractor::ranking::score_entity(VisualEntity {
+                text: text.clone(),
+                r#type: "PERSON".to_string(),
+                score: 0.0,
+                start: begin,
+                end,
+                evidence: text,
+            }));
+        }
+    }
     for token in tokens {
-        if token.text.chars().filter(|character| character.is_alphabetic()).count() < 2 {
+        if token
+            .text
+            .chars()
+            .filter(|character| character.is_alphabetic())
+            .count()
+            < 2
+        {
             continue;
         }
         // A tagger that calls a known surname a common noun ("Holyfield") is
@@ -402,7 +629,8 @@ pub(super) fn context_person_mentions(
             // nothing. Only the genitive the script stated is a mention:
             // "Merkels Amtszeit" names Merkel in "Merkels".
             let genitive = key_before_case.ends_with('s')
-                && (context.person_surnames.contains_key(&key_before_case)
+                && (context.person_aliases.contains_key(&key_before_case)
+                    || context.person_surnames.contains_key(&key_before_case)
                     // The run that stated the name may not have yielded a
                     // surname map entry ("Der Rückblick auf Angela Merkel"),
                     // but the stem is still one of the name's tokens.
@@ -437,6 +665,13 @@ pub(super) fn context_person_mentions(
             .filter(|rest| rest.chars().count() >= 2)
             .unwrap_or(&token.text);
         let key = surface.to_lowercase();
+        // Capitalized articles at sentence start can be the first token of a
+        // title run ("The Eras Tour") rather than a person fragment. A stop
+        // word may still occur inside a complete explicitly stated alias, but
+        // its isolated token is never person evidence.
+        if super::super::stopwords::is_stop_word(&key, language) {
+            continue;
+        }
         // A German genitive names the person whose name is its stem
         // ("Merkels" → "Merkel").
         let genitive_stem_known = capitalized_nouns
@@ -450,6 +685,9 @@ pub(super) fn context_person_mentions(
             continue;
         }
         let end = token.start + surface.len();
+        let exact_non_person = out.iter().any(|entity| {
+            entity.start == token.start && entity.end == end && entity.r#type != "PERSON"
+        });
         // A typed name already covers the mention ("L’Anfiteatro Flavio" is a
         // WORK). A concept phrase that swallowed the token ("Merkels
         // Amtszeit") does not: the mention is the person.
@@ -457,8 +695,15 @@ pub(super) fn context_person_mentions(
             !matches!(entity.r#type.as_str(), "VISUAL_CONCEPT" | "OBJECT")
                 && entity.start <= token.start
                 && end <= entity.end
+                && !(exact_non_person
+                    && entity.start == token.start
+                    && entity.end == end
+                    && grounded_alias(&key))
         }) {
             continue;
+        }
+        if exact_non_person && grounded_alias(&key) {
+            out.retain(|entity| !(entity.start == token.start && entity.end == end));
         }
         let text = surface.to_string();
         let mut entity = VisualEntity {
@@ -485,7 +730,19 @@ fn has_elided_article(text: &str) -> bool {
     !rest.is_empty()
         && matches!(
             leading,
-            "l" | "d" | "qu" | "un" | "all" | "dell" | "nell" | "sull" | "j" | "t" | "m" | "s" | "c" | "n"
+            "l" | "d"
+                | "qu"
+                | "un"
+                | "all"
+                | "dell"
+                | "nell"
+                | "sull"
+                | "j"
+                | "t"
+                | "m"
+                | "s"
+                | "c"
+                | "n"
         )
 }
 
@@ -765,6 +1022,20 @@ pub fn script_person_tokens(source_texts: &[&str], language: &str) -> ScriptCont
         let mut run: Vec<&Token> = Vec::new();
         for (index, token) in tokens.iter().enumerate() {
             let name_like = token.text.chars().next().is_some_and(char::is_uppercase);
+            // Generational suffixes are conventionally separated from the
+            // surname by a period ("Floyd Mayweather Jr."). That period is
+            // sentence punctuation to the generic run splitter, but here it
+            // belongs to the name form and must not sever its surname link.
+            if is_generational_name_suffix(&token.text)
+                && run
+                    .iter()
+                    .filter(|part| !is_stop_token(part, language))
+                    .count()
+                    >= 2
+            {
+                run.push(token);
+                continue;
+            }
             let particle = !run.is_empty()
                 && is_name_particle(&token.text, language)
                 && tokens.get(index + 1).is_some_and(|next| {
@@ -782,7 +1053,13 @@ pub fn script_person_tokens(source_texts: &[&str], language: &str) -> ScriptCont
                         .iter()
                         .any(|byte| is_phrase_breaking_byte(*byte))
                     {
-                        flush_name_run(&mut run, &mut context, &mut surnames, &mut given_names, language);
+                        flush_name_run(
+                            &mut run,
+                            &mut context,
+                            &mut surnames,
+                            &mut given_names,
+                            language,
+                        );
                         if particle {
                             // A particle cannot open a name run.
                             continue;
@@ -792,9 +1069,21 @@ pub fn script_person_tokens(source_texts: &[&str], language: &str) -> ScriptCont
                 run.push(token);
                 continue;
             }
-            flush_name_run(&mut run, &mut context, &mut surnames, &mut given_names, language);
+            flush_name_run(
+                &mut run,
+                &mut context,
+                &mut surnames,
+                &mut given_names,
+                language,
+            );
         }
-        flush_name_run(&mut run, &mut context, &mut surnames, &mut given_names, language);
+        flush_name_run(
+            &mut run,
+            &mut context,
+            &mut surnames,
+            &mut given_names,
+            language,
+        );
     }
     // Only a surname that resolves to exactly one full name is an alias; two
     // people sharing it stay two people.
@@ -825,15 +1114,101 @@ pub fn script_person_tokens(source_texts: &[&str], language: &str) -> ScriptCont
             }
         }
     }
+    for name in &context.person_names {
+        let parts: Vec<&str> = name.split_whitespace().collect();
+        for index in 1..parts.len() {
+            if is_name_particle(parts[index], language) && index + 1 < parts.len() {
+                let alias = parts[index..].join(" ");
+                match context.person_aliases.get(&alias) {
+                    Some(existing) if existing != name => {}
+                    _ => {
+                        context.person_aliases.insert(alias, name.clone());
+                    }
+                }
+            }
+        }
+    }
+    // Explicit name statements may contain a public/stage name that the NER
+    // model typed as an organization (for example, a two-token artist name).
+    // Make those capitalized runs available only to the cue parser below;
+    // without an explicit relationship cue they do not become people.
+    let mut cue_names = context.person_names.clone();
+    cue_names.extend(context.person_name_tokens.iter().cloned());
     for text in source_texts {
-        collect_explicit_person_aliases(
-            text,
-            language,
-            &context.person_names,
-            &mut context.person_aliases,
-        );
+        cue_names.extend(capitalized_multiword_runs(text, language));
+        if let Ok(tokens) = tokenize_untyped(text, language) {
+            cue_names.extend(tokens.into_iter().filter_map(|token| {
+                let letters: Vec<char> =
+                    token.text.chars().filter(|ch| ch.is_alphabetic()).collect();
+                (letters.len() >= 2 && letters.iter().all(|ch| ch.is_uppercase()))
+                    .then(|| token.text.to_lowercase())
+            }));
+        }
+    }
+    for text in source_texts {
+        collect_explicit_person_aliases(text, language, &cue_names, &mut context.person_aliases);
+    }
+    // Short aliases and alternate forms in an explicit relationship must
+    // converge on the same canonical person. Without this step `King Von`
+    // could map to `Dayvon Bennett` while a later `Von` stayed a third ID.
+    let explicit_aliases = context.person_aliases.clone();
+    let mut short_alias_targets: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (alias, canonical) in explicit_aliases {
+        if alias == canonical {
+            continue;
+        }
+        for name in [&alias, &canonical] {
+            if let Some(last) = name.split_whitespace().last() {
+                if last.len() >= 2 {
+                    short_alias_targets
+                        .entry(last.to_string())
+                        .or_default()
+                        .insert(canonical.clone());
+                }
+            }
+        }
+    }
+    for (alias, targets) in short_alias_targets {
+        if targets.len() == 1 {
+            if let Some(canonical) = targets.into_iter().next() {
+                context.person_aliases.entry(alias).or_insert(canonical);
+            }
+        }
     }
     context
+}
+
+fn capitalized_multiword_runs(source: &str, language: &str) -> BTreeSet<String> {
+    let Ok(tokens) = tokenize_untyped(source, language) else {
+        return BTreeSet::new();
+    };
+    let mut names = BTreeSet::new();
+    let mut run: Vec<String> = Vec::new();
+    let mut previous_end: Option<usize> = None;
+    let flush = |run: &mut Vec<String>, names: &mut BTreeSet<String>| {
+        if run.len() >= 2 && !run.iter().any(|token| is_heading_surface(token)) {
+            names.insert(run.join(" ").to_lowercase());
+        }
+        run.clear();
+    };
+    for token in tokens {
+        if previous_end.is_some_and(|end| {
+            source
+                .get(end..token.start)
+                .is_some_and(|gap| gap.bytes().any(super::is_phrase_breaking_byte))
+        }) {
+            flush(&mut run, &mut names);
+        }
+        let capitalized = token.text.chars().next().is_some_and(char::is_uppercase);
+        if capitalized && !is_stop_token(&token, language) {
+            run.push(token.text);
+        } else {
+            flush(&mut run, &mut names);
+        }
+        previous_end = Some(token.end);
+    }
+    flush(&mut run, &mut names);
+    names
 }
 
 fn collect_explicit_person_aliases(
@@ -854,8 +1229,18 @@ fn collect_explicit_person_aliases(
         (&["also", "known", "as"], false),
         (&["aka"], false),
         (&["called"], false),
+        (&["born"], true),
+        (&["né"], true),
+        (&["née"], true),
+        (&["nacido"], true),
+        (&["nacida"], true),
+        (&["nascido"], true),
+        (&["nascida"], true),
         (&["real", "name", "is"], true),
         (&["whose", "real", "name", "is"], true),
+        (&["whose", "name", "is"], true),
+        (&["cuyo", "nombre", "es"], true),
+        (&["cuya", "nombre", "es"], true),
         (&["vero", "nome", "è"], true),
         (&["detto"], false),
         (&["chiamato"], false),
@@ -879,8 +1264,31 @@ fn collect_explicit_person_aliases(
                 (after, before)
             };
             if alias != canonical {
-                aliases.insert(alias, canonical);
+                aliases.insert(alias, canonical.clone());
+                // The canonical side of an explicit name statement is also
+                // definitive person evidence. This matters when the model
+                // labels a short acronym (`RM`) as an organization.
+                aliases.insert(canonical.clone(), canonical);
             }
+        }
+    }
+    // German marks possession on the name itself ("Merkels Amtszeit"). The
+    // genitive form names the person whose name contains the stem, when the
+    // script states exactly one such person.
+    for token in &tokens {
+        let lower = token.text.to_lowercase();
+        let Some(stem) = lower.strip_suffix('s') else {
+            continue;
+        };
+        if stem.len() < 3 || !token.text.chars().next().is_some_and(char::is_uppercase) {
+            continue;
+        }
+        let matches: Vec<&String> = names
+            .iter()
+            .filter(|name| name.split_whitespace().any(|part| part == stem))
+            .collect();
+        if matches.len() == 1 {
+            aliases.insert(lower.clone(), matches[0].clone());
         }
     }
     // A nickname cue names the token right after it: "The nickname Money became
@@ -914,10 +1322,18 @@ fn collect_explicit_person_aliases(
             continue;
         }
         let canonical = nearest_name_run(&lower, index + 1, names, true)
+            // Descriptive wording can intervene between a name and the
+            // explicit nickname cue ("is a boxer also known by the nickname
+            // Money"). Keep a modest clause-sized window for that cue.
+            .or_else(|| nearest_name_run_within(&lower, index + 1, names, true, 16))
             .or_else(|| nearest_name_run(&lower, index + 1, names, false))
             .or_else(|| {
-                if names.len() == 1 {
-                    names.first().cloned()
+                let full_names: Vec<&String> = names
+                    .iter()
+                    .filter(|name| name.split_whitespace().count() >= 2)
+                    .collect();
+                if full_names.len() == 1 {
+                    Some(full_names[0].clone())
                 } else {
                     None
                 }
@@ -964,6 +1380,16 @@ fn nearest_name_run(
     names: &BTreeSet<String>,
     before: bool,
 ) -> Option<String> {
+    nearest_name_run_within(tokens, boundary, names, before, 6)
+}
+
+fn nearest_name_run_within(
+    tokens: &[String],
+    boundary: usize,
+    names: &BTreeSet<String>,
+    before: bool,
+    max_gap: usize,
+) -> Option<String> {
     let mut matches = Vec::new();
     for name in names {
         let parts: Vec<String> = name.split_whitespace().map(str::to_string).collect();
@@ -980,14 +1406,15 @@ fn nearest_name_run(
             } else {
                 start.saturating_sub(boundary)
             };
-            if gap <= 6 && ((before && end <= boundary) || (!before && start >= boundary)) {
-                matches.push((gap, start, name.clone()));
+            if gap <= max_gap && ((before && end <= boundary) || (!before && start >= boundary)) {
+                matches.push((gap, parts.len(), start, name.clone()));
             }
         }
     }
-    matches.sort_by_key(|(gap, start, _)| {
+    matches.sort_by_key(|(gap, length, start, _)| {
         (
             *gap,
+            std::cmp::Reverse(*length),
             if before {
                 std::cmp::Reverse(*start)
             } else {
@@ -995,7 +1422,7 @@ fn nearest_name_run(
             },
         )
     });
-    matches.first().map(|(_, _, name)| name.clone())
+    matches.first().map(|(_, _, _, name)| name.clone())
 }
 pub(super) fn flush_name_run(
     run: &mut Vec<&Token>,
@@ -1049,7 +1476,7 @@ pub(super) fn flush_name_run(
         // checks. Otherwise "Trump Tower" contributes a competing pseudo-
         // surname `Trump`, making a later `Trump` ambiguous instead of an
         // alias of Donald Trump.
-        if values::curated_typed_entity(&significant_surface).is_some()
+        if values::curated_typed_entity(&significant_surface).is_some_and(|kind| kind != "PERSON")
             || is_known_place(&significant_surface, language)
             || institution_run
             || facility_run
@@ -1118,9 +1545,16 @@ pub(super) fn flush_name_run(
         let particle_name = run.len() == 3
             && significant_tokens.len() == 3
             && is_name_particle(&run[1].text, language);
-        if (run.len() == 2 || particle_name) && significant_tokens.len() == run.len() {
+        let generational_suffix = run.len() == 3
+            && significant_tokens.len() == 3
+            && is_generational_name_suffix(&run[2].text);
+        if (run.len() == 2 || particle_name || generational_suffix)
+            && significant_tokens.len() == run.len()
+        {
             let first = significant_tokens[0].text.as_str();
-            let last = significant_tokens[1].text.as_str();
+            let last = significant_tokens[if particle_name { 2 } else { 1 }]
+                .text
+                .as_str();
             let surface = run
                 .iter()
                 .map(|token| token.text.as_str())
@@ -1146,6 +1580,13 @@ pub(super) fn flush_name_run(
         }
     }
     run.clear();
+}
+
+fn is_generational_name_suffix(text: &str) -> bool {
+    matches!(
+        text.trim_end_matches('.').to_lowercase().as_str(),
+        "jr" | "sr" | "ii" | "iii" | "iv"
+    )
 }
 
 /// Demotes a two-token PERSON whose tokens are not a personal name.
@@ -1249,13 +1690,42 @@ pub(super) fn demote_compound_persons(
                     }
                 }
             }
-            if entity.text.split_whitespace().count() < 2 {
-                return entity;
-            }
             let span: Vec<&Token> = tokens
                 .iter()
                 .filter(|token| token.start >= entity.start && token.end <= entity.end)
                 .collect();
+            let span_ids: BTreeSet<i32> = span.iter().filter_map(|token| token.id).collect();
+            let attached_as_adjective = span.iter().any(|token| {
+                let Some(head_id) = token.head else {
+                    return false;
+                };
+                let Some(head) = tokens
+                    .iter()
+                    .find(|candidate| candidate.id == Some(head_id))
+                else {
+                    return false;
+                };
+                let direct_modifier = token.dependency.as_deref() == Some("amod")
+                    && !span_ids.contains(&head_id)
+                    && head.upos.as_deref() == Some("NOUN");
+                let compound_modifier = token.dependency.as_deref() == Some("compound")
+                    && head.upos.as_deref() == Some("ADJ")
+                    && head.dependency.as_deref() == Some("amod")
+                    && head.head.is_some_and(|outer_id| {
+                        !span_ids.contains(&outer_id)
+                            && tokens.iter().any(|outer| {
+                                outer.id == Some(outer_id) && outer.upos.as_deref() == Some("NOUN")
+                            })
+                    });
+                direct_modifier || compound_modifier
+            });
+            if attached_as_adjective {
+                entity.r#type = "VISUAL_CONCEPT".to_string();
+                return entity;
+            }
+            if entity.text.split_whitespace().count() < 2 {
+                return entity;
+            }
             if span.len() < 2 {
                 return entity;
             }
@@ -1263,13 +1733,22 @@ pub(super) fn demote_compound_persons(
             // A name does not open with a determiner. Adjectives are allowed:
             // taggers label real given names ADJ in several languages.
             let opens_with_modifier = first.upos.as_deref() == Some("DET");
+            let span_ids: BTreeSet<i32> = span.iter().filter_map(|token| token.id).collect();
+            let modifies_external_noun = span.iter().any(|token| {
+                token.upos.as_deref() == Some("ADJ")
+                    && token.dependency.as_deref() == Some("amod")
+                    && token.head.is_some_and(|head| !span_ids.contains(&head))
+                    && tokens.iter().any(|outer| {
+                        outer.id == token.head && outer.upos.as_deref() == Some("NOUN")
+                    })
+            });
             // In German every noun is capitalized, so the two-token fallback
             // needs the tagger to call every token a proper noun.
             let not_every_token_proper = capitalized_nouns
                 && span
                     .iter()
                     .any(|token| token.upos.as_deref().is_some_and(|upos| upos != "PROPN"));
-            if opens_with_modifier || not_every_token_proper {
+            if opens_with_modifier || not_every_token_proper || modifies_external_noun {
                 entity.r#type = "VISUAL_CONCEPT".to_string();
             }
             entity
@@ -1565,5 +2044,380 @@ mod organization_and_facility_regressions {
                 "{language}: {span}"
             );
         }
+    }
+
+    fn parsed_token(
+        text: &str,
+        lemma: &str,
+        upos: &str,
+        dependency: &str,
+        id: i32,
+        head: i32,
+        start: usize,
+        end: usize,
+    ) -> Token {
+        Token {
+            text: text.to_string(),
+            start,
+            end,
+            upos: Some(upos.to_string()),
+            lemma: Some(lemma.to_string()),
+            features: None,
+            dependency: Some(dependency.to_string()),
+            id: Some(id),
+            head: Some(head),
+            sentence_id: Some(1),
+        }
+    }
+
+    #[test]
+    fn demonym_adjective_attached_to_a_noun_is_not_a_person_name() {
+        let tokens = vec![
+            parsed_token("South", "South", "PROPN", "compound", 1, 2, 0, 5),
+            parsed_token("Korean", "Korean", "ADJ", "amod", 2, 4, 6, 12),
+            parsed_token("music", "music", "NOUN", "root", 4, 0, 13, 18),
+        ];
+        let entity = VisualEntity {
+            text: "South Korean".to_string(),
+            r#type: "PERSON".to_string(),
+            score: 0.8,
+            start: 0,
+            end: 12,
+            evidence: "South Korean".to_string(),
+        };
+        let entities = demote_compound_persons(vec![entity], &tokens, "en");
+        assert_eq!(entities[0].r#type, "VISUAL_CONCEPT");
+
+        let fragments = vec![
+            VisualEntity {
+                text: "South".to_string(),
+                r#type: "PERSON".to_string(),
+                score: 0.8,
+                start: 0,
+                end: 5,
+                evidence: "South".to_string(),
+            },
+            VisualEntity {
+                text: "Korean".to_string(),
+                r#type: "PERSON".to_string(),
+                score: 0.8,
+                start: 6,
+                end: 12,
+                evidence: "Korean".to_string(),
+            },
+        ];
+        let demoted = demote_compound_persons(fragments, &tokens, "en");
+        assert!(demoted
+            .iter()
+            .all(|fragment| fragment.r#type == "VISUAL_CONCEPT"));
+    }
+
+    #[test]
+    fn ambiguous_gazetteer_subject_uses_biographical_verb_and_rejects_copula() {
+        let tokens = vec![
+            parsed_token("Santiago", "Santiago", "PROPN", "nsubj:pass", 1, 2, 0, 8),
+            parsed_token("nació", "nacer", "VERB", "root", 2, 0, 9, 14),
+        ];
+        let mut candidates = vec![Candidate {
+            text: "Santiago".into(),
+            start: 0,
+            end: 8,
+            entity_type: Some("LOCATION".into()),
+        }];
+        mark_contextual_persons(&mut candidates, &tokens, "es");
+        assert_eq!(candidates[0].entity_type.as_deref(), Some("PERSON"));
+
+        let city_tokens = vec![
+            parsed_token("Santiago", "Santiago", "PROPN", "nsubj", 1, 2, 0, 8),
+            parsed_token("es", "ser", "AUX", "cop", 2, 3, 9, 11),
+            parsed_token("capital", "capital", "NOUN", "root", 3, 0, 12, 19),
+        ];
+        candidates[0].entity_type = Some("LOCATION".into());
+        mark_contextual_persons(&mut candidates, &city_tokens, "es");
+        assert_eq!(candidates[0].entity_type.as_deref(), Some("LOCATION"));
+    }
+
+    #[test]
+    fn family_relation_cue_does_not_type_another_place_in_the_sentence() {
+        let tokens = vec![
+            parsed_token("figlio", "figlio", "NOUN", "root", 1, 0, 0, 6),
+            parsed_token("Santiago", "Santiago", "PROPN", "appos", 2, 1, 7, 15),
+            parsed_token("viaggiò", "viaggiare", "VERB", "root", 3, 0, 16, 23),
+            parsed_token("Milano", "Milano", "PROPN", "obl", 4, 3, 24, 30),
+        ];
+        let mut candidates = vec![
+            Candidate {
+                text: "Santiago".into(),
+                start: 7,
+                end: 15,
+                entity_type: Some("LOCATION".into()),
+            },
+            Candidate {
+                text: "Milano".into(),
+                start: 24,
+                end: 30,
+                entity_type: Some("LOCATION".into()),
+            },
+        ];
+        mark_contextual_persons(&mut candidates, &tokens, "it");
+        assert_eq!(candidates[0].entity_type.as_deref(), Some("PERSON"));
+        assert_eq!(candidates[1].entity_type.as_deref(), Some("LOCATION"));
+    }
+
+    #[test]
+    fn narrative_location_span_is_narrowed_to_the_source_name_token() {
+        let source = "L'arrivo di Santiago non cambiò il contesto.";
+        let tokens = vec![
+            parsed_token("arrivo", "arrivo", "NOUN", "nsubj", 1, 5, 2, 8),
+            parsed_token("di", "di", "ADP", "case", 2, 3, 9, 11),
+            parsed_token("Santiago", "Santiago", "PROPN", "nmod", 3, 1, 12, 20),
+        ];
+        let entity = VisualEntity {
+            text: "L'arrivo di Santiago".into(),
+            r#type: "LOCATION".into(),
+            score: 0.9,
+            start: 0,
+            end: 20,
+            evidence: "L'arrivo di Santiago".into(),
+        };
+        let promoted =
+            promote_person_alias_entities(vec![entity], &ScriptContext::default(), &tokens, "it");
+        assert_eq!(promoted.len(), 1);
+        assert_eq!(promoted[0].text, "Santiago");
+        assert_eq!(&source[promoted[0].start..promoted[0].end], "Santiago");
+        assert_eq!(promoted[0].r#type, "VISUAL_CONCEPT");
+    }
+
+    #[test]
+    fn geographic_class_phrase_is_not_mistaken_for_a_narrative_wrapper() {
+        let source = "La città di Santiago è famosa.";
+        let tokens = vec![
+            parsed_token("città", "città", "NOUN", "nsubj", 2, 6, 3, 9),
+            parsed_token("di", "di", "ADP", "case", 3, 4, 10, 12),
+            parsed_token("Santiago", "Santiago", "PROPN", "nmod", 4, 2, 13, 21),
+        ];
+        let entity = VisualEntity {
+            text: "città di Santiago".into(),
+            r#type: "LOCATION".into(),
+            score: 0.9,
+            start: 3,
+            end: 21,
+            evidence: "città di Santiago".into(),
+        };
+        let promoted =
+            promote_person_alias_entities(vec![entity], &ScriptContext::default(), &tokens, "it");
+        assert_eq!(promoted[0].text, "città di Santiago");
+        assert_eq!(promoted[0].r#type, "LOCATION");
+        assert_eq!(
+            &source[promoted[0].start..promoted[0].end],
+            "città di Santiago"
+        );
+    }
+
+    #[test]
+    fn unique_script_surname_alias_overrides_an_organization_ner_label() {
+        let source = "Bernard Arnault leads the group. Arnault developed it.";
+        let context = script_person_tokens(&[source], "fr");
+        let tokens = vec![parsed_token(
+            "Arnault", "Arnault", "PROPN", "nsubj", 1, 2, 0, 7,
+        )];
+        let entity = VisualEntity {
+            text: "Arnault".into(),
+            r#type: "ORG".into(),
+            score: 0.9,
+            start: 0,
+            end: 7,
+            evidence: "Arnault".into(),
+        };
+
+        let promoted = promote_person_alias_entities(vec![entity], &context, &tokens, "fr");
+
+        assert_eq!(promoted[0].r#type, "PERSON");
+        assert_eq!(promoted[0].text, "Arnault");
+        assert_eq!(
+            context.person_surnames.get("arnault").map(String::as_str),
+            Some("Bernard Arnault")
+        );
+    }
+
+    #[test]
+    fn explicit_birth_name_cues_join_script_stated_aliases() {
+        let english = "King Von, born Dayvon Bennett, shaped the scene.";
+        let context = script_person_tokens(&[english], "en");
+        assert_eq!(
+            context.person_aliases.get("king von").map(String::as_str),
+            Some("dayvon bennett")
+        );
+        assert_eq!(
+            context.person_aliases.get("von").map(String::as_str),
+            Some("dayvon bennett")
+        );
+
+        let spanish = "Bad Bunny, cuyo nombre es Benito Antonio Martínez Ocasio, lanzó música.";
+        let context = script_person_tokens(&[spanish], "es");
+        assert_eq!(
+            context.person_aliases.get("bad bunny").map(String::as_str),
+            Some("benito antonio martínez ocasio")
+        );
+
+        let acronym = "RM is also known as Kim Namjoon.";
+        let context = script_person_tokens(&[acronym], "en");
+        assert_eq!(
+            context
+                .person_aliases
+                .get("kim namjoon")
+                .map(String::as_str),
+            Some("rm")
+        );
+        assert_eq!(
+            context.person_aliases.get("rm").map(String::as_str),
+            Some("rm")
+        );
+        assert_eq!(
+            context.person_aliases.get("namjoon").map(String::as_str),
+            Some("rm")
+        );
+
+        let nickname = "Floyd Mayweather Jr. is a boxer also known by the nickname Money.";
+        let context = script_person_tokens(&[nickname], "en");
+        assert_eq!(
+            context.person_aliases.get("money").map(String::as_str),
+            Some("floyd mayweather jr")
+        );
+        assert_eq!(
+            context
+                .person_surnames
+                .get("mayweather")
+                .map(String::as_str),
+            Some("Floyd Mayweather Jr")
+        );
+    }
+
+    #[test]
+    fn particle_surname_aliases_keep_the_whole_grounded_span() {
+        let italian = "Stefano De Martino ha parlato.";
+        let context = script_person_tokens(&[italian], "it");
+        assert_eq!(
+            context.person_aliases.get("de martino").map(String::as_str),
+            Some("stefano de martino")
+        );
+        let french = "Marine Le Pen a parlé.";
+        let context = script_person_tokens(&[french], "fr");
+        assert_eq!(
+            context.person_aliases.get("le pen").map(String::as_str),
+            Some("marine le pen")
+        );
+
+        let tokens = tokenize_untyped("Le Pen a parlé.", "fr").unwrap();
+        let mentions = context_person_mentions(Vec::new(), &tokens, &context, "fr");
+        let people: Vec<&str> = mentions
+            .iter()
+            .filter(|entity| entity.r#type == "PERSON")
+            .map(|entity| entity.text.as_str())
+            .collect();
+        assert_eq!(people, vec!["Le Pen"]);
+    }
+
+    #[test]
+    fn adjacent_model_fragments_collapse_to_the_grounded_full_person_name() {
+        let source = "Lil Durk worked with another artist.";
+        let context = script_person_tokens(&[source], "en");
+        let tokens = tokenize_untyped(source, "en").unwrap();
+        let fragments = vec!["Lil", "Durk"]
+            .into_iter()
+            .zip(tokens.iter())
+            .map(|(text, token)| VisualEntity {
+                text: text.to_string(),
+                r#type: "PERSON".to_string(),
+                score: 0.8,
+                start: token.start,
+                end: token.end,
+                evidence: text.to_string(),
+            })
+            .collect();
+        let mentions = context_person_mentions(fragments, &tokens, &context, "en");
+        let people: Vec<&str> = mentions
+            .iter()
+            .filter(|entity| entity.r#type == "PERSON")
+            .map(|entity| entity.text.as_str())
+            .collect();
+        assert_eq!(people, vec!["Lil Durk"]);
+    }
+
+    #[test]
+    fn isolated_title_article_is_not_a_person_alias() {
+        let source = "The Eras Tour brought songs to the stage.";
+        let context = script_person_tokens(&[source], "en");
+        let tokens = tokenize_untyped(source, "en").unwrap();
+        let first = &tokens[0];
+        let existing = vec![VisualEntity {
+            text: first.text.clone(),
+            r#type: "PERSON".to_string(),
+            score: 0.8,
+            start: first.start,
+            end: first.end,
+            evidence: first.text.clone(),
+        }];
+        let mentions = context_person_mentions(existing, &tokens, &context, "en");
+        assert!(!mentions
+            .iter()
+            .any(|entity| entity.text == "The" && entity.r#type == "PERSON"));
+    }
+
+    #[test]
+    fn grounded_alias_retypes_only_an_exact_conflicting_span() {
+        let source = "King Von worked with Von. Donald Trump visited Trump Tower.";
+        let context = script_person_tokens(&[source], "en");
+        let von_start = source.rfind("Von.").unwrap();
+        let tower_start = source.find("Trump Tower").unwrap();
+        let existing = vec![
+            VisualEntity {
+                text: "Von".into(),
+                r#type: "WORK".into(),
+                score: 0.9,
+                start: von_start,
+                end: von_start + 3,
+                evidence: "Von".into(),
+            },
+            VisualEntity {
+                text: "Trump Tower".into(),
+                r#type: "FACILITY".into(),
+                score: 0.9,
+                start: tower_start,
+                end: tower_start + "Trump Tower".len(),
+                evidence: "Trump Tower".into(),
+            },
+        ];
+        let tokens = tokenize_untyped(source, "en").unwrap();
+        let mentions = context_person_mentions(existing, &tokens, &context, "en");
+        assert!(mentions
+            .iter()
+            .any(|entity| entity.text == "Von" && entity.r#type == "PERSON"));
+        assert!(!mentions.iter().any(|entity| {
+            entity.text == "Trump" && entity.r#type == "PERSON" && entity.start == tower_start
+        }));
+        assert!(mentions
+            .iter()
+            .any(|entity| entity.text == "Trump Tower" && entity.r#type == "FACILITY"));
+    }
+
+    #[test]
+    fn association_verb_and_preposition_correct_a_work_person_homonym() {
+        let tokens = vec![
+            parsed_token("worked", "work", "VERB", "root", 1, 0, 0, 6),
+            parsed_token("with", "with", "ADP", "case", 2, 3, 7, 11),
+            parsed_token("Lil", "Lil", "PROPN", "obl", 3, 1, 12, 15),
+            parsed_token("Durk", "Durk", "PROPN", "compound", 4, 3, 16, 20),
+        ];
+        let mut candidates = vec![Candidate {
+            text: "Lil Durk".into(),
+            start: 12,
+            end: 20,
+            entity_type: Some("WORK".into()),
+        }];
+
+        mark_contextual_persons(&mut candidates, &tokens, "en");
+
+        assert_eq!(candidates[0].entity_type.as_deref(), Some("PERSON"));
     }
 }

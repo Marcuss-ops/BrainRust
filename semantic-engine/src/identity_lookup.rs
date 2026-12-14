@@ -52,9 +52,10 @@ impl IdentityLookup {
                         .filter(|stem| stem.len() >= 3)
                         .filter(|stem| {
                             context.person_surnames.contains_key(*stem)
-                                || context.person_names.iter().any(|name| {
-                                    name.split_whitespace().last() == Some(*stem)
-                                })
+                                || context
+                                    .person_names
+                                    .iter()
+                                    .any(|name| name.split_whitespace().last() == Some(*stem))
                         });
                     let canonical: Option<String> = context
                         .person_surnames
@@ -135,5 +136,67 @@ impl IdentityLookup {
             .get(index)
             .cloned()
             .unwrap_or_else(|| format!("entity_{:02}", index + 1))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::IdentityLookup;
+    use semantic_core::IdentityRegistry;
+    use visualner::VisualEntity;
+
+    #[test]
+    fn explicit_acronym_and_full_name_share_one_person_identity() {
+        let source = [
+            "BTS is a music group from South Korea. RM, Jin and Jungkook are individual members whose performances have contributed to the group's international reach.",
+            "RM is also known as Kim Namjoon. Jin has pursued his own musical projects, alongside the recordings and concerts that brought the group to a wider audience.",
+            "Kim Namjoon, Jin and Jungkook appear in coverage of the group's music and individual projects.",
+        ];
+        let context = visualner::script_person_tokens(&source, "en");
+        assert_eq!(
+            context
+                .person_aliases
+                .get("kim namjoon")
+                .map(String::as_str),
+            Some("rm")
+        );
+        assert_eq!(
+            context.person_aliases.get("rm").map(String::as_str),
+            Some("rm")
+        );
+
+        let entities = ["RM", "Kim Namjoon"].map(|name| VisualEntity {
+            text: name.to_string(),
+            r#type: "PERSON".to_string(),
+            score: 1.0,
+            start: 0,
+            end: name.len(),
+            evidence: name.to_string(),
+        });
+        let mut registry = IdentityRegistry::default();
+        let lookup = IdentityLookup::build(&mut registry, "s01", &entities, &context, "en");
+        assert_eq!(lookup.id_of(0), lookup.id_of(1));
+    }
+
+    #[test]
+    fn explicit_birth_name_and_unique_surname_share_one_identity() {
+        let source = [
+            "King Von, born Dayvon Bennett, emerged from Chicago's drill scene.",
+            "Von worked with Lil Durk and released music.",
+            "Dayvon Bennett built his public identity. Von returned to the story.",
+        ];
+        let context = visualner::script_person_tokens(&source, "en");
+        let names = ["King Von", "Dayvon Bennett", "Von"].map(|name| VisualEntity {
+            text: name.to_string(),
+            r#type: "PERSON".to_string(),
+            score: 1.0,
+            start: 0,
+            end: name.len(),
+            evidence: name.to_string(),
+        });
+        let mut registry = IdentityRegistry::default();
+        let lookup = IdentityLookup::build(&mut registry, "s01", &names, &context, "en");
+        assert_eq!(lookup.id_of(0), lookup.id_of(1));
+        assert_eq!(lookup.id_of(0), lookup.id_of(2));
     }
 }

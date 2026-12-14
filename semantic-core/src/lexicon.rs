@@ -381,6 +381,14 @@ fn build_place_index(
 }
 
 impl Lexicon {
+    /// True when a single token is a generic event or competition head.
+    pub fn is_event_head(&self, surface: &str) -> bool {
+        self.gazetteer
+            .event_head_words
+            .iter()
+            .any(|head| head.eq_ignore_ascii_case(surface))
+    }
+
     /// Builds the lexicon once: embedded defaults with any runtime override.
     pub fn global() -> &'static Lexicon {
         static LEXICON: OnceLock<Lexicon> = OnceLock::new();

@@ -94,6 +94,21 @@ pub struct EntityIndexEntry {
     pub counter_terms: Vec<String>,
 }
 
+/// Name lexemes describe a possible spelling and type, not one real person.
+/// They may inform upstream contextual classification, but must never supply a
+/// global identity or contaminate a person catalog.
+pub fn is_lexical_name_entry(entry: &EntityIndexEntry) -> bool {
+    let gloss = entry.gloss.trim().to_ascii_lowercase();
+    [
+        "male given name",
+        "female given name",
+        "unisex given name",
+        "family name",
+    ]
+    .iter()
+    .any(|label| gloss == *label || gloss.starts_with(&format!("{label} ")))
+}
+
 /// The immutable index. Aliases are normalized once at first use.
 #[derive(Debug)]
 pub struct EntityIndex {

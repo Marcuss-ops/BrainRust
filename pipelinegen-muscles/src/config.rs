@@ -165,12 +165,14 @@ mod delivery_filter_tests {
             mirror: true,
             old_tv_audio: true,
         };
-        let filter =
-            super::copyright_video_filter("fps=24/1", &transform, 4.0, 24, 1, 1920, 1080);
+        let filter = super::copyright_video_filter("fps=24/1", &transform, 4.0, 24, 1, 1920, 1080);
         assert!(filter.contains(",hflip"));
         assert!(filter.contains(",crop=iw/1.250000:ih/1.250000"));
         assert!(filter.contains(",scale=1920:1080:flags=lanczos"));
-        assert!(!filter.contains("zoompan"), "static crop must not animate: {filter}");
+        assert!(
+            !filter.contains("zoompan"),
+            "static crop must not animate: {filter}"
+        );
         assert!(filter.contains(",noise=alls=5:allf=p"));
         assert!(filter.ends_with(",setsar=1"));
     }

@@ -34,7 +34,8 @@ pub(super) fn mark_contextual_locations(
             || is_attributive_modifier(tokens, index)
             || is_month_name(&tokens[index].text)
             || is_acronym(&tokens[index].text)
-            || !has_location_context(tokens, bytes, index)
+            || !(has_location_context(tokens, bytes, index)
+                || has_postposed_location_context(tokens, index, language))
         {
             continue;
         }
@@ -61,7 +62,7 @@ pub(super) fn mark_contextual_locations(
     }
 
     for candidate in candidates.iter_mut() {
-        if candidate.entity_type.is_some()
+        if !matches!(candidate.entity_type.as_deref(), None | Some("PERSON"))
             || !name_evidence(&candidate.text)
             || is_acronym(&candidate.text)
             || classify_value_type(&candidate.text, true, true, true, language) == "ORG"
@@ -85,7 +86,8 @@ pub(super) fn mark_contextual_locations(
         {
             continue;
         }
-        if has_location_context(tokens, bytes, token_index)
+        if (has_location_context(tokens, bytes, token_index)
+            || has_postposed_location_context(tokens, token_index, language))
             && !is_month_name(&candidate.text)
             && !is_generic_location_noun(&candidate.text)
         {
@@ -114,6 +116,33 @@ pub(super) fn mark_contextual_locations(
             candidates.push(place);
         }
     }
+}
+
+/// Appositions can introduce the geographic cue after the name: "Paris, the
+/// capital of France". Require an indexed place name plus a language-specific
+/// location head within the same sentence; capitalization alone is not enough.
+fn has_postposed_location_context(tokens: &[Token], token_index: usize, language: &str) -> bool {
+    let Some(place) = tokens.get(token_index) else {
+        return false;
+    };
+    if !lexicon().is_place(&place.text, language) {
+        return false;
+    }
+    let heads = lexicon().language_profiles.location_head_terms(language);
+    tokens
+        .iter()
+        .skip(token_index + 1)
+        .take(6)
+        .take_while(|token| token.sentence_id == place.sentence_id)
+        .any(|token| {
+            heads.iter().any(|head| {
+                token
+                    .lemma
+                    .as_deref()
+                    .unwrap_or(&token.text)
+                    .eq_ignore_ascii_case(head)
+            })
+        })
 }
 
 /// An adjective attached to a following noun is part of that noun phrase,
@@ -358,5 +387,22 @@ mod tests {
             "de",
             true
         ));
+    }
+
+    #[test]
+    fn postposed_capital_cue_corrects_a_city_person_label() {
+        let source = "Paris, the capital of France, has landmarks.";
+        let tokens = super::super::tokenizer::tokenize(source, "en").unwrap();
+        let start = source.find("Paris").unwrap();
+        let mut candidates = vec![Candidate {
+            text: "Paris".to_string(),
+            start,
+            end: start + "Paris".len(),
+            entity_type: Some("PERSON".to_string()),
+        }];
+
+        mark_contextual_locations(&mut candidates, &tokens, source, "en");
+
+        assert_eq!(candidates[0].entity_type.as_deref(), Some("LOCATION"));
     }
 }

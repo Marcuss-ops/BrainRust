@@ -111,6 +111,33 @@ pub struct LanguageProfile {
     /// subject in event frames when the language routinely drops pronouns.
     #[serde(default)]
     pub pro_drop_subjects: bool,
+    /// Lemmas that signal biographical predicates when a proper-name
+    /// candidate is their syntactic subject.
+    #[serde(default)]
+    pub person_subject_verbs: Vec<String>,
+    /// Family and life-role nouns. They are evidence only when dependency
+    /// links attach them to the candidate mention.
+    #[serde(default)]
+    pub person_relation_terms: Vec<String>,
+    /// Geographic class nouns that may head a legitimate multiword place
+    /// ("city of Santiago") instead of a narrative wrapper ("arrival of
+    /// Santiago").
+    #[serde(default)]
+    pub location_head_terms: Vec<String>,
+    /// Generic media and publication heads. They type a nearby named title
+    /// only when the parser links the head to that title mention.
+    #[serde(default)]
+    pub work_head_terms: Vec<String>,
+    /// Verbs that publish, release, or record a named work. The object is
+    /// accepted as a title only when dependency parsing grounds its span.
+    #[serde(default)]
+    pub work_release_verbs: Vec<String>,
+    /// Verbs that introduce a human collaborator through an associative
+    /// preposition ("worked with X", "collaborated with X").
+    #[serde(default)]
+    pub person_association_verbs: Vec<String>,
+    #[serde(default)]
+    pub person_association_prepositions: Vec<String>,
 }
 
 /// One writing system's case behavior. Scripts without letter case (Han,
@@ -186,6 +213,24 @@ impl LanguageProfiles {
     pub fn pro_drop_subjects(&self, language: &str) -> bool {
         self.entry(language)
             .is_some_and(|profile| profile.pro_drop_subjects)
+    }
+
+    pub fn person_subject_verbs(&self, language: &str) -> &[String] {
+        self.entry(language)
+            .map(|profile| profile.person_subject_verbs.as_slice())
+            .unwrap_or(&[])
+    }
+
+    pub fn person_relation_terms(&self, language: &str) -> &[String] {
+        self.entry(language)
+            .map(|profile| profile.person_relation_terms.as_slice())
+            .unwrap_or(&[])
+    }
+
+    pub fn location_head_terms(&self, language: &str) -> &[String] {
+        self.entry(language)
+            .map(|profile| profile.location_head_terms.as_slice())
+            .unwrap_or(&[])
     }
 
     /// The pivot: does an uppercase initial prove a proper name? Only in a
@@ -289,5 +334,29 @@ impl LanguageProfiles {
             }
         }
         problems
+    }
+
+    pub fn work_head_terms(&self, language: &str) -> &[String] {
+        self.entry(language)
+            .map(|profile| profile.work_head_terms.as_slice())
+            .unwrap_or(&[])
+    }
+
+    pub fn work_release_verbs(&self, language: &str) -> &[String] {
+        self.entry(language)
+            .map(|profile| profile.work_release_verbs.as_slice())
+            .unwrap_or(&[])
+    }
+
+    pub fn person_association_verbs(&self, language: &str) -> &[String] {
+        self.entry(language)
+            .map(|profile| profile.person_association_verbs.as_slice())
+            .unwrap_or(&[])
+    }
+
+    pub fn person_association_prepositions(&self, language: &str) -> &[String] {
+        self.entry(language)
+            .map(|profile| profile.person_association_prepositions.as_slice())
+            .unwrap_or(&[])
     }
 }

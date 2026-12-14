@@ -141,6 +141,46 @@ fn relational_context_types_single_person_names_without_a_given_name_allowlist()
 }
 
 #[test]
+fn ambiguous_place_subject_is_reconsidered_with_local_biographical_syntax() {
+    let person_source = "Santiago nació en abril.";
+    let tokens = tokenize(person_source, "es").expect("Spanish tokenize");
+    if tokens.iter().all(|token| token.upos.is_none()) {
+        eprintln!("UDPipe Spanish model not installed; syntax assertions skipped");
+        return;
+    }
+    let person_entities = extract(
+        person_source,
+        &ExtractOptions {
+            language: "es".to_string(),
+            entity_count: 50,
+        },
+    )
+    .expect("person extraction");
+    assert!(
+        person_entities
+            .iter()
+            .any(|entity| entity.text == "Santiago" && entity.r#type == "PERSON"),
+        "biographical subject was not reconsidered as a person: {person_entities:?}"
+    );
+
+    let city_source = "Santiago es la capital de Chile.";
+    let city_entities = extract(
+        city_source,
+        &ExtractOptions {
+            language: "es".to_string(),
+            entity_count: 50,
+        },
+    )
+    .expect("city extraction");
+    assert!(
+        city_entities
+            .iter()
+            .any(|entity| entity.text == "Santiago" && entity.r#type == "LOCATION"),
+        "capital context should preserve the location sense: {city_entities:?}"
+    );
+}
+
+#[test]
 fn a_place_word_as_a_given_name_stays_in_the_person() {
     // "Milan" is also a city, but here it opens "Milan van Dijk": the
     // surname particle rules out the city-plus-two-names split.
