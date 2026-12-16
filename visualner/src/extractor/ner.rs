@@ -217,6 +217,11 @@ fn is_disabled_value(value: &str) -> bool {
 }
 
 fn worker(model_dir: &std::path::Path) -> Result<&'static SyncSender<ModelRequest>, String> {
+    // Library embedders (including test harnesses) may reach the model
+    // without a binary `main` that calls `configure_ner_runtime`. Resolving
+    // the bundled runtime here keeps model detection automatic and prevents
+    // a worker thread from panicking on a missing ONNX Runtime dylib.
+    configure_runtime();
     let model_dir = model_dir.to_path_buf();
     // The whole initialization (channel + thread spawn) runs inside
     // `get_or_init`, so concurrent callers cannot spawn two model loaders.
@@ -232,7 +237,11 @@ fn spawn_worker(model_dir: PathBuf) -> Result<SyncSender<ModelRequest>, String> 
     std::thread::Builder::new()
         .name("visualner-gliner25".to_string())
         .spawn(move || {
-            let mut model = load_model(&model_dir);
+            // A missing runtime or a corrupt model must become an error for
+            // the caller, not a dead worker that looks like a dropped request.
+            let mut model =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load_model(&model_dir)))
+                    .unwrap_or_else(|_| Err("GLiNER2.5 runtime failed to load".to_string()));
             while let Ok(request) = incoming.recv() {
                 let candidates = model
                     .as_mut()

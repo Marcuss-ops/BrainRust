@@ -67,7 +67,82 @@ pub(crate) fn work_title_candidates(
         }
     }
     out.extend(released_object_titles(tokens, source, language));
+    out.extend(italian_cue_titles(tokens, source, language));
     out
+}
+
+/// Italian release-style titles such as "Inchiesta su Gesù": the cue head
+/// plus "su" and the following title-case run form one WORK span, so a model
+/// LOCATION on the inner name is suppressed by the nested-in-work filter.
+fn italian_cue_titles(tokens: &[Token], source: &str, language: &str) -> Vec<Candidate> {
+    const CUE_HEADS: &[&str] = &["inchiesta", "libro", "saggio", "viaggio"];
+    if !semantic_core::text::base_language(language).eq_ignore_ascii_case("it") {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for index in 0..tokens.len().saturating_sub(2) {
+        let head = &tokens[index];
+        if !starts_uppercase(&head.text)
+            || !CUE_HEADS
+                .iter()
+                .any(|cue| head.text.eq_ignore_ascii_case(cue))
+            || !tokens[index + 1].text.eq_ignore_ascii_case("su")
+        {
+            continue;
+        }
+        let Some(last) = title_run_end(tokens, source, index + 2, language) else {
+            continue;
+        };
+        let Some(text) = source.get(head.start..tokens[last].end) else {
+            continue;
+        };
+        out.push(Candidate {
+            text: text.to_string(),
+            start: head.start,
+            end: tokens[last].end,
+            entity_type: Some("WORK".to_string()),
+        });
+    }
+    out
+}
+
+fn title_run_end(tokens: &[Token], source: &str, start: usize, language: &str) -> Option<usize> {
+    let mut last = None;
+    let mut cursor = start;
+    while cursor < tokens.len() {
+        let token = &tokens[cursor];
+        let gap = &source[tokens[cursor - 1].end..token.start];
+        if gap
+            .chars()
+            .any(|ch| matches!(ch, '.' | '!' | '?' | ';' | ':' | '\n'))
+            || (!starts_uppercase(&token.text) && !is_title_connector(&token.text, language))
+        {
+            break;
+        }
+        last = Some(cursor);
+        cursor += 1;
+    }
+    last
+}
+
+/// Delimited styling is weaker evidence than a model typing on the same span
+/// ("settimanale *L'Espresso*" stays ORG).
+pub(crate) fn delimited_work_candidates_for_model(
+    source: &str,
+    model_active: bool,
+    model_candidates: &[Candidate],
+) -> Vec<Candidate> {
+    delimited_work_candidates(source)
+        .into_iter()
+        .filter(|work| {
+            !model_active
+                || !model_candidates.iter().any(|model| {
+                    model.start == work.start
+                        && model.end == work.end
+                        && model.entity_type.as_deref() != Some("WORK")
+                })
+        })
+        .collect()
 }
 
 fn released_object_titles(tokens: &[Token], source: &str, language: &str) -> Vec<Candidate> {
@@ -110,6 +185,12 @@ fn released_object_titles(tokens: &[Token], source: &str, language: &str) -> Vec
             else {
                 continue;
             };
+            // The released object itself must be a title, not a common noun
+            // whose prepositional modifier happens to contain a capitalized
+            // place ("ha pubblicato un comunicato congiunto dall'Italia").
+            if !(object.upos.as_deref() == Some("PROPN") || starts_uppercase(&object.text)) {
+                continue;
+            }
             let span = &tokens[first_index..=last_index];
             if span
                 .iter()
@@ -117,9 +198,6 @@ fn released_object_titles(tokens: &[Token], source: &str, language: &str) -> Vec
                 || source[tokens[first_index].start..tokens[last_index].end]
                     .chars()
                     .any(|ch| matches!(ch, '.' | '!' | '?' | ';' | ':' | '\n'))
-                || !span.iter().any(|token| {
-                    token.upos.as_deref() == Some("PROPN") || starts_uppercase(&token.text)
-                })
             {
                 continue;
             }

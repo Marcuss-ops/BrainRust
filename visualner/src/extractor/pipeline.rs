@@ -9,7 +9,7 @@ use self::names::context_person_mentions;
 use super::location::{is_phrase_breaking_byte, mark_contextual_locations, starts_uppercase};
 use super::names::{is_heading_surface, is_known_place, is_name_particle, opens_organization_name};
 use super::phrases::{
-    delimited_work_candidates, keeps_as_visual_candidate, noun_phrase_candidates,
+    delimited_work_candidates_for_model, keeps_as_visual_candidate, noun_phrase_candidates,
     object_lexicon_candidates, type_object_head_nouns, type_relation_introduced_people,
     work_title_candidates,
 };
@@ -139,10 +139,9 @@ fn build_candidate_pool(stage: &ExtractionStage<'_>) -> Result<CandidatePool, St
                 }))
         });
     }
-    let work_candidates: Vec<_> = delimited_work_candidates(source_text)
-        .into_iter()
-        .chain(work_title_candidates(tokens, source_text, language))
-        .collect();
+    let mut work_candidates =
+        delimited_work_candidates_for_model(source_text, model_active, &model_candidates);
+    work_candidates.extend(work_title_candidates(tokens, source_text, language));
     // A dependency-grounded publication/release cue is stronger than a
     // conflicting model type on the exact same span. Remove only that exact
     // model row; nested people in a longer title are discarded by the work

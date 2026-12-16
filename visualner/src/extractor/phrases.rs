@@ -10,7 +10,7 @@ mod named;
 mod works;
 
 pub(crate) use family::type_relation_introduced_people;
-pub(crate) use works::{delimited_work_candidates, work_title_candidates};
+pub(crate) use works::{delimited_work_candidates_for_model, work_title_candidates};
 
 /// Keeps a generic phrase only when the POS model still sees a noun phrase:
 /// a clause that opens with a verb, auxiliary or pronoun ("c'è nulla") or an

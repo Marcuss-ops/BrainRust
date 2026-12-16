@@ -242,7 +242,7 @@ fn cross_type_link_is_supported(
 
 fn normalized_link_type(raw: &str) -> String {
     match raw.trim().to_ascii_uppercase().as_str() {
-        "ORGANIZATION" => "ORG".to_string(),
+        "ORGANIZATION" | "MEDIA_OUTLET" => "ORG".to_string(),
         "GPE" => "LOCATION".to_string(),
         normalized => normalized.to_string(),
     }

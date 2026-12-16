@@ -18,6 +18,12 @@
 # the loader finds the .so.72 sonames through the normal ldconfig cache.
 
 [env]
+# The workspace test suite is model-free by default, matching CI: a GLiNER
+# model installed under $HOME/.local/share/visualner/models changes extraction
+# outputs and must not make `cargo test` environment-dependent. Set
+# BRAINRUST_NER_MODEL=gliner25 explicitly to run the model-backed tests
+# (`visualner/tests/gliner25_ner.rs --ignored`).
+BRAINRUST_NER_MODEL = "off"
 # rust_icu_sys (feature `icu_version_in_env`) links the matching
 # libicuuc/libicui18n. Must equal ICU_MAJOR.
 RUST_ICU_MAJOR_VERSION_NUMBER = "72"

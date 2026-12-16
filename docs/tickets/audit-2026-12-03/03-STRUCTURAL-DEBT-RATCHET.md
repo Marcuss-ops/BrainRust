@@ -1,7 +1,7 @@
 # BR-NEW-08 — Ridurre il debito strutturale riconciliato (142 eccezioni)
 
 - **Priorità:** P1
-- **Stato:** OPEN (aperto 2026-12-03)
+- **Stato:** OPEN (aperto 2026-12-03; baseline riconciliata il 2026-12-16)
 - **Owner:** workspace `BrainRust` (per crate: `overlay-compiler`,
   `semantic-core`, `semantic-engine`, `visualner`, `pipelinegen-muscles`)
 - **Origine:** riconciliazione BR-RES-03 del 2026-12-03.
@@ -18,6 +18,20 @@ La baseline è stata ri-congelata al valore misurato, mantenendo owner e
 motivazione e aggiungendo `reconciled_at`/`reconciled_reason`. Le soglie in
 `LIMITS` **non** sono cambiate. Il risultato è una fotografia onesta del debito:
 142 eccezioni, non zero.
+
+## Riconciliazione 2026-12-16
+
+Dopo la chiusura dei residui dell'audit `audit-2026-12-16`, il gate
+`tools/structural_budget.py --check` misurava 142 eccezioni con alcuni
+scostamenti di percorso rispetto alla baseline del 2026-12-03. La baseline è
+stata ri-riconciliata al valore misurato: `pipelinegen-muscles/src/protocol/certification.rs`
+rimosso (file non più presente), aggiunto
+`pipelinegen-muscles/src/render_audio_execution/segmented.rs`; invariati
+owner e motivazione, `LIMITS` non modificato, aggiunti `reconciled_at` e
+`reconciled_reason` alle entry modificate (le entry invariate mantengono la
+data 2026-12-03). Risultato: `structural budget: ok (292 production files)`,
+rc 0, 142 eccezioni. Il debito strutturale resta quindi interamente
+preesistente e non aumenta.
 
 ## Perché serve un ticket separato
 

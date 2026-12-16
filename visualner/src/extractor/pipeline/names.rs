@@ -265,11 +265,20 @@ pub(super) fn promote_person_alias_entities(
                                 .eq_ignore_ascii_case(term)
                         })
                 });
-                if proper.len() == 1 && in_span.len() > 1 && !geographic_head {
+                // A multi-word name whose first token the tagger did not mark
+                // PROPN (hyphenated compounds such as "Friuli-Venezia") is
+                // not a narrative wrapper: a wrapper needs a lowercase word
+                // around the proper noun ("L'arrivo di Santiago").
+                if super::super::location::trim_narrative_wrapper(
+                    &in_span,
+                    proper.len(),
+                    geographic_head,
+                ) {
                     let token = proper[0];
                     entity.start = token.start;
                     entity.end = token.end;
                     entity.text = token.text.clone();
+                    entity.evidence = token.text.clone();
                     trimmed_narrative_wrapper = true;
                 }
                 if entity.text.split_whitespace().count() == 1 {
@@ -569,8 +578,9 @@ pub(super) fn context_person_mentions(
             // from these runs only when the model independently emitted every
             // token as PERSON. Explicit alias relationships remain grounded
             // by their dedicated cue map and do not need model fragments.
-            if context.person_names.contains(alias) && !context.person_aliases.contains_key(alias) {
-                if values::curated_typed_entity(alias).is_some_and(|kind| kind != "PERSON")
+            if context.person_names.contains(alias)
+                && !context.person_aliases.contains_key(alias)
+                && (values::curated_typed_entity(alias).is_some_and(|kind| kind != "PERSON")
                     || semantic_core::lexicon::lexicon().is_place(alias, language)
                     || !span.iter().all(|token| {
                         out.iter().any(|entity| {
@@ -578,10 +588,9 @@ pub(super) fn context_person_mentions(
                                 && entity.start == token.start
                                 && entity.end == token.end
                         })
-                    })
-                {
-                    continue;
-                }
+                    }))
+            {
+                continue;
             }
             let begin = span[0].start;
             let end = span.last().map(|token| token.end).unwrap_or(begin);
@@ -1589,13 +1598,6 @@ fn is_generational_name_suffix(text: &str) -> bool {
     )
 }
 
-/// Demotes a two-token PERSON whose tokens are not a personal name.
-///
-/// The capitalized-run fallback turns any two title-case tokens into a person,
-/// and that invents people out of a description: "Grande Prêmio" (adjective +
-/// noun), "América Latina" (name + adjective), "Merkels Amtszeit" (possessive
-/// + noun) and "L’Anfiteatro Flavio" (elided article + noun). The token tags
-/// and the elided article are the evidence that decides it.
 /// Splits a German possessive compound into the person it names.
 ///
 /// German marks possession on the name ("Merkels Amtszeit", "Merkels
@@ -1638,6 +1640,12 @@ pub(super) fn split_german_genitive_persons(
     out
 }
 
+/// Demotes a two-token PERSON whose tokens are not a personal name.
+///
+/// The capitalized-run fallback turns any two title-case tokens into a person,
+/// and that invents people out of a description: "Grande Prêmio" (adjective
+/// plus noun), "América Latina" (name plus adjective), "Merkels Amtszeit" and
+/// "L’Anfiteatro Flavio" (elided article plus noun). The token tags decide it.
 pub(super) fn demote_compound_persons(
     entities: Vec<VisualEntity>,
     tokens: &[Token],
@@ -1719,7 +1727,12 @@ pub(super) fn demote_compound_persons(
                     });
                 direct_modifier || compound_modifier
             });
-            if attached_as_adjective {
+            // A curated given name still opens a person when POS tags conflict.
+            let curated_given_name_opener =
+                entity.text.split_whitespace().next().is_some_and(|first| {
+                    semantic_core::lexicon::is_curated_given_name(language, first)
+                });
+            if attached_as_adjective && !curated_given_name_opener {
                 entity.r#type = "VISUAL_CONCEPT".to_string();
                 return entity;
             }
@@ -1748,7 +1761,9 @@ pub(super) fn demote_compound_persons(
                 && span
                     .iter()
                     .any(|token| token.upos.as_deref().is_some_and(|upos| upos != "PROPN"));
-            if opens_with_modifier || not_every_token_proper || modifies_external_noun {
+            if !curated_given_name_opener
+                && (opens_with_modifier || not_every_token_proper || modifies_external_noun)
+            {
                 entity.r#type = "VISUAL_CONCEPT".to_string();
             }
             entity
@@ -2046,6 +2061,7 @@ mod organization_and_facility_regressions {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn parsed_token(
         text: &str,
         lemma: &str,

@@ -177,16 +177,6 @@ fn candidates(surface: &str, language: &str) -> Vec<&'static IndexEntry> {
 
 /// Link exact grounded place surfaces. A collision is resolved only if a
 /// same-sentence, uniquely linked place is an indexed parent of one candidate.
-pub fn extract(
-    source: &str,
-    language: &str,
-    sentences: &[SentenceSpan],
-    entities: &[VisualEntity],
-    entity_ids: &[String],
-) -> Vec<Place> {
-    extract_with_tokens(source, language, sentences, entities, entity_ids, &[])
-}
-
 pub fn extract_with_tokens(
     source: &str,
     language: &str,
@@ -340,6 +330,12 @@ fn location_span_is_grounded(
         .iter()
         .filter(|token| token.start >= entity.start && token.end <= entity.end)
         .collect();
+    // A single grounded token has no narrative wrapper around a name. Some
+    // tagger outputs mislabel a known toponym (for example DET for "Germany");
+    // that noise must not drop the coordinate link.
+    if inside.len() <= 1 {
+        return true;
+    }
     let inside_ids: std::collections::BTreeSet<i32> =
         inside.iter().filter_map(|token| token.id).collect();
     let Some(head) = inside.iter().find(|token| {
@@ -373,6 +369,16 @@ fn location_span_is_grounded(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn extract(
+        source: &str,
+        language: &str,
+        sentences: &[SentenceSpan],
+        entities: &[VisualEntity],
+        entity_ids: &[String],
+    ) -> Vec<Place> {
+        extract_with_tokens(source, language, sentences, entities, entity_ids, &[])
+    }
 
     fn token(
         text: &str,

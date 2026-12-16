@@ -51,6 +51,16 @@ pub fn request_fingerprint(
     Ok(fingerprint_body(&request_body(request, analyzers)?))
 }
 
+/// One FNV-1a 64 implementation for every manifest fingerprint.
+fn fnv1a_hex(body: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in body {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,14 +111,4 @@ mod tests {
             request_fingerprint(&changed, &analyzers).expect("fingerprint")
         );
     }
-}
-
-/// One FNV-1a 64 implementation for every manifest fingerprint.
-fn fnv1a_hex(body: &[u8]) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in body {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    format!("{hash:016x}")
 }

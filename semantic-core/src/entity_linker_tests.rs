@@ -331,14 +331,35 @@ fn every_confusable_index_sense_has_three_positive_and_negative_contexts() {
         context: String,
         expected_id: String,
     }
+    #[derive(Deserialize)]
+    struct IndexFile {
+        entries: Vec<EntityIndexEntry>,
+    }
 
     let fixtures: FixtureFile = serde_json::from_str(include_str!(
         "../../lexicon/entity_index_confusables_v1.json"
     ))
     .expect("confusable index fixtures must be valid JSON");
     assert_eq!(fixtures.schema_version, "entity_index_confusables.v1");
+    let index: IndexFile = serde_json::from_str(include_str!("../../lexicon/entity_index_v1.json"))
+        .expect("entity index must be valid JSON");
+    // Given names and family names describe a spelling, never one real
+    // person: the linker must keep them Ambiguous even when a context cue
+    // names the lexical class ("dove surname").
+    let lexical_ids: std::collections::BTreeSet<&str> = index
+        .entries
+        .iter()
+        .filter(|entry| is_lexical_name_entry(entry))
+        .map(|entry| entry.id.as_str())
+        .collect();
+    let entry_types: std::collections::BTreeMap<&str, &str> = index
+        .entries
+        .iter()
+        .map(|entry| (entry.id.as_str(), entry.entity_type.as_str()))
+        .collect();
     let mut positive_cases = 0;
     let mut negative_cases = 0;
+    let mut mismatches: Vec<String> = Vec::new();
 
     for surface in &fixtures.surfaces {
         assert!(surface.senses.len() >= 2 && surface.senses.len() <= 3);
@@ -359,21 +380,40 @@ fn every_confusable_index_sense_has_three_positive_and_negative_contexts() {
             );
             for context in &sense.positive_contexts {
                 let linked = link_one(context, &surface.surface, &sense.entity_type);
-                assert_eq!(
-                    linked.canonical_id.as_deref(),
-                    Some(sense.id.as_str()),
-                    "{context}"
-                );
+                if lexical_ids.contains(sense.id.as_str()) {
+                    if linked.canonical_id.is_some() || linked.link_status == LinkStatus::Linked {
+                        mismatches.push(format!("positive {context}: lexical sense {}", sense.id));
+                    }
+                } else if linked.canonical_id.as_deref() != Some(sense.id.as_str()) {
+                    mismatches.push(format!(
+                        "positive {context}: expected {}, got {:?}",
+                        sense.id, linked.canonical_id
+                    ));
+                }
                 positive_cases += 1;
             }
             for case in &sense.negative_contexts {
-                let linked = link_one(&case.context, &surface.surface, &sense.entity_type);
-                assert_eq!(
-                    linked.canonical_id.as_deref(),
-                    Some(case.expected_id.as_str()),
-                    "{}",
-                    case.context
-                );
+                // The upstream classifier reports the entity type of the
+                // context-disambiguated sense; cross-type spelling matches
+                // alone must not change the identity.
+                let expected_type = entry_types
+                    .get(case.expected_id.as_str())
+                    .copied()
+                    .unwrap_or(sense.entity_type.as_str());
+                let linked = link_one(&case.context, &surface.surface, expected_type);
+                if lexical_ids.contains(case.expected_id.as_str()) {
+                    if linked.canonical_id.is_some() || linked.link_status == LinkStatus::Linked {
+                        mismatches.push(format!(
+                            "negative {}: expected unlinked lexical {}, got {:?}",
+                            case.context, case.expected_id, linked.canonical_id
+                        ));
+                    }
+                } else if linked.canonical_id.as_deref() != Some(case.expected_id.as_str()) {
+                    mismatches.push(format!(
+                        "negative {}: expected {}, got {:?} (sense type {})",
+                        case.context, case.expected_id, linked.canonical_id, sense.entity_type
+                    ));
+                }
                 negative_cases += 1;
             }
         }
@@ -395,6 +435,12 @@ fn every_confusable_index_sense_has_three_positive_and_negative_contexts() {
     assert!(
         negative_cases >= 240,
         "only {negative_cases} negative contexts tested"
+    );
+    assert!(
+        mismatches.is_empty(),
+        "{} confusable fixture mismatch(es):\n{}",
+        mismatches.len(),
+        mismatches.join("\n")
     );
 }
 

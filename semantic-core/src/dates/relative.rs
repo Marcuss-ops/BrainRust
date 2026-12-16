@@ -17,6 +17,9 @@ use serde::Deserialize;
 use super::{
     days_in_month, DatePrecision, RelativeAnchor, RelativeDate, SpelledNumber, TemporalFact,
 };
+#[path = "relative_guard.rs"]
+mod relative_guard;
+use relative_guard::has_nominal_complement_after;
 
 const LEXICON_JSON: &str = include_str!("../../../lexicon/relative_time.json");
 
@@ -593,44 +596,6 @@ fn narrative_anchor(
     // Longer gaps need a local/explicit anchor; otherwise preserve the
     // relative wording as unresolved rather than borrowing an unrelated date.
     (sentence_breaks <= 1 && gap.len() <= 300).then_some(index)
-}
-
-fn has_nominal_complement_after(source: &str, end: usize, language: &str) -> bool {
-    let preceding = source.get(..end).unwrap_or("").to_lowercase();
-    if preceding.trim_end().ends_with("to the day after") {
-        return false;
-    }
-    let Some(rest) = source.get(end..) else {
-        return false;
-    };
-    let rest = rest.trim_start();
-    if rest
-        .chars()
-        .next()
-        .is_some_and(|character| matches!(character, ',' | ';' | ':' | '—' | '–'))
-    {
-        return false;
-    }
-    let token = rest
-        .split(|character: char| !character.is_alphanumeric() && character != '\'')
-        .find(|token| !token.is_empty())
-        .unwrap_or_default()
-        .to_lowercase();
-    let articles: &[&str] = if language.starts_with("en") {
-        &[
-            "a", "an", "the", "this", "that", "his", "her", "their", "its",
-        ]
-    } else if language.starts_with("it") {
-        &[
-            "un", "uno", "una", "un'", "il", "lo", "la", "i", "gli", "le", "l'", "del", "dello",
-            "della", "dei", "degli", "delle", "di",
-        ]
-    } else {
-        &[
-            "a", "an", "the", "un", "une", "el", "la", "los", "las", "les", "del", "de",
-        ]
-    };
-    articles.contains(&token.as_str())
 }
 
 #[derive(Debug, Clone, Copy)]

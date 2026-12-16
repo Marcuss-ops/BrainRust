@@ -49,7 +49,7 @@ pub(super) fn mark_contextual_locations(
             }
             end += 1;
         }
-        let mut place = candidate_from_tokens(tokens, source_text, index, end);
+        let mut place = street_place(tokens, source_text, bytes, index, end);
         if classify_value_type(&place.text, true, true, true, language) == "ORG"
             || is_generic_location_noun(&place.text)
             || !is_place_name(&tokens[index], &place.text, language, cased)
@@ -116,6 +116,48 @@ pub(super) fn mark_contextual_locations(
             candidates.push(place);
         }
     }
+}
+
+/// True when the token is a street-type cue ("via", "viale").
+pub(super) fn is_street_address_cue(token: &Token) -> bool {
+    lexicon()
+        .location_cues
+        .street_address_cues
+        .iter()
+        .any(|cue| cue.eq_ignore_ascii_case(&token.text))
+}
+
+/// A narrative wrapper around a single proper noun ("L'arrivo di Santiago") is
+/// not a place; a street cue ("via Pascoli") belongs to the place surface.
+pub(super) fn trim_narrative_wrapper(
+    in_span: &[&Token],
+    proper_count: usize,
+    geographic_head: bool,
+) -> bool {
+    proper_count == 1
+        && in_span.len() > 1
+        && !geographic_head
+        && !in_span.first().copied().is_some_and(is_street_address_cue)
+        && in_span
+            .iter()
+            .any(|token| token.text.chars().next().is_some_and(char::is_lowercase))
+}
+
+/// Keep a street-type cue attached to the toponym ("via Pascoli") instead of
+/// emitting the bare surname-shaped token.
+fn street_place(
+    tokens: &[Token],
+    source: &str,
+    bytes: &[u8],
+    index: usize,
+    end: usize,
+) -> Candidate {
+    let starts_with_cue = index > 0
+        && !bytes[tokens[index - 1].end..tokens[index].start]
+            .iter()
+            .any(|byte| is_phrase_breaking_byte(*byte))
+        && is_street_address_cue(&tokens[index - 1]);
+    candidate_from_tokens(tokens, source, index - usize::from(starts_with_cue), end)
 }
 
 /// Appositions can introduce the geographic cue after the name: "Paris, the

@@ -86,7 +86,7 @@ pub(super) fn execute_canonical_render(
         Err(error) => return Response::failure(Operation::RenderStock, None, error.to_string()),
     };
     let runner = FFmpegRunner::from_ffmpeg_path(ffmpeg);
-    let decode_preamble = crate::gpu::request_decode_preamble(&request, ffmpeg);
+    let decode_preamble = crate::gpu::request_decode_preamble(request, ffmpeg);
     let scratch = match ScratchDir::create(PathBuf::from(format!("{part}.segments"))) {
         Ok(scratch) => scratch,
         Err(error) => {
@@ -132,6 +132,7 @@ pub(super) fn execute_canonical_render(
 }
 
 /// Builds one encoded part per black gap and per timeline segment.
+#[allow(clippy::too_many_arguments)]
 fn build_part_jobs(
     runner: &FFmpegRunner,
     encoder: &EncoderPolicy,
@@ -233,6 +234,7 @@ fn black_part(
 }
 
 /// One trimmed (and optionally freeze-extended) source segment.
+#[allow(clippy::too_many_arguments)]
 fn segment_part(
     runner: &FFmpegRunner,
     encoder: &EncoderPolicy,
