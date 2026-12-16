@@ -54,8 +54,8 @@ jobs:
     - name: Country and capital place index is current
       run: python3 lexicon/tools/build_place_index.py --check
 
-    - name: Place index validation tests
-      run: python3 -m unittest discover -s lexicon/tools -p 'test_build_place_index.py'
+    - name: Lexicon validation tests
+      run: python3 -m unittest discover -s lexicon/tools -p 'test_*.py'
 
     - name: Initial role lexicons are valid
       run: python3 lexicon/tools/check_roles.py

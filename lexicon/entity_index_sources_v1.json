@@ -396,8 +396,16 @@
     "wd:Q590893": {
       "item_url": "https://www.wikidata.org/wiki/Q590893",
       "source": "Wikidata entity data and localized labels; curated surface/context cues"
+    },
+    "wd:Q263621": {
+      "item_url": "https://www.wikidata.org/wiki/Q263621",
+      "source": "Wikidata entity data and localized labels; curated surface/context cues"
+    },
+    "wd:Q2289691": {
+      "item_url": "https://www.wikidata.org/wiki/Q2289691",
+      "source": "Wikidata entity data and localized labels; curated surface/context cues"
     }
   },
-  "packaged_index_sha256": "2d11010ba1eeafbc352ad76a35acc7c80f5e5f9d0f3e819b412080e9c198da07",
+  "packaged_index_sha256": "63e5427343f3775abb0d55a983c7dd1406a709faebf28c9236584b1745562857",
   "fixture_sha256": "b0eab79e691e280fc0e1e76e92cc37ec2f6f1898d6c8b5cdff61c80e7963fe09"
 }
