@@ -109,6 +109,7 @@ pub(crate) fn run_ffprobe(
 pub(crate) struct ValidatedOutput {
     pub duration_sec: f64,
     pub video_extradata_sha256: String,
+    pub has_audio: bool,
 }
 
 pub(crate) fn validate_output(
@@ -223,6 +224,7 @@ pub(crate) fn validate_output(
     Ok(ValidatedOutput {
         duration_sec: duration,
         video_extradata_sha256,
+        has_audio: audio.is_some(),
     })
 }
 

@@ -67,6 +67,7 @@ fn response_envelope_contains_every_schema_required_field() {
         items: Vec::new(),
         metadata: None,
         preflight: None,
+        transform_receipt: None,
         error: None,
     })
     .expect("serialize response");
@@ -591,4 +592,76 @@ fn manifest_packed_window_must_be_positive() {
         err.contains("artifact_in_us must be >= 0"),
         "unexpected error: {err}"
     );
+}
+
+
+#[test]
+fn transform_receipt_requires_real_video_and_audio_application() {
+    use crate::config::CopyrightTransform;
+    use crate::protocol::TransformReceipt;
+    let active = CopyrightTransform {
+        zoom_percent: 5.0,
+        mirror: true,
+        old_tv_audio: true,
+    };
+    let applied = TransformReceipt::applied(&active, true, false, TEST_EXTRADATA.to_string());
+    assert!(applied.video_filter_applied);
+    assert!(applied.audio_filter_applied);
+    assert_eq!(applied.audio_status, "applied");
+    assert_eq!(applied.zoom_percent, 5.0);
+    assert!(applied.mirror && applied.old_tv_audio);
+    assert_eq!(applied.output_sha256, TEST_EXTRADATA);
+
+    let no_audio = TransformReceipt::applied(&active, false, false, TEST_EXTRADATA.to_string());
+    assert!(!no_audio.audio_filter_applied);
+    assert_eq!(no_audio.audio_status, "unavailable_no_audio");
+
+    let discarded = TransformReceipt::applied(&active, true, true, TEST_EXTRADATA.to_string());
+    assert!(!discarded.audio_filter_applied);
+    assert_eq!(discarded.audio_status, "unavailable_audio_discarded");
+
+    let video_only = CopyrightTransform {
+        zoom_percent: 5.0,
+        mirror: false,
+        old_tv_audio: false,
+    };
+    let receipt = TransformReceipt::applied(&video_only, true, false, TEST_EXTRADATA.to_string());
+    assert!(receipt.video_filter_applied);
+    assert!(!receipt.audio_filter_applied);
+    assert_eq!(receipt.audio_status, "not_requested");
+}
+
+#[test]
+fn transform_receipt_matches_schema_when_emitted() {
+    use crate::config::CopyrightTransform;
+    use crate::protocol::TransformReceipt;
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../contract/mediaexec.v2/response.schema.json"
+    ))
+    .expect("response schema");
+    let declared = schema["definitions"]["transform_receipt"]["properties"]
+        .as_object()
+        .expect("receipt properties");
+    let receipt = TransformReceipt::applied(
+        &CopyrightTransform {
+            zoom_percent: 5.0,
+            mirror: true,
+            old_tv_audio: true,
+        },
+        true,
+        false,
+        TEST_EXTRADATA.to_string(),
+    );
+    let emitted = serde_json::to_value(&receipt).expect("serialize receipt");
+    let mut keys: Vec<_> = emitted.as_object().expect("receipt object").keys().cloned().collect();
+    let mut declared_keys: Vec<_> = declared.keys().cloned().collect();
+    keys.sort();
+    declared_keys.sort();
+    assert_eq!(keys, declared_keys);
+    for required in schema["definitions"]["transform_receipt"]["required"]
+        .as_array()
+        .expect("required")
+    {
+        assert!(emitted.get(required.as_str().expect("field")).is_some());
+    }
 }

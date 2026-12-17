@@ -22,6 +22,7 @@ impl Response {
             items: Vec::new(),
             metadata: None,
             preflight: None,
+            transform_receipt: None,
             error: Some(error.to_string()),
         }
     }
@@ -41,6 +42,7 @@ impl Response {
             items,
             metadata,
             preflight: None,
+            transform_receipt: None,
             error: None,
         }
     }
@@ -65,7 +67,58 @@ pub struct Response {
     /// existing goldens stay byte-identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preflight: Option<PreflightReport>,
+    /// Executor-confirmed receipt emitted only after the copyright filter plan
+    /// was applied to the published output (mediaexec.v2 `transform_receipt`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform_receipt: Option<TransformReceipt>,
     pub error: Option<String>,
+}
+
+/// Proof emitted by the executor after the copyright treatment succeeded on
+/// the final output bytes.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct TransformReceipt {
+    pub profile_revision: String,
+    pub zoom_percent: f64,
+    pub mirror: bool,
+    pub old_tv_audio: bool,
+    pub video_filter_applied: bool,
+    pub audio_filter_applied: bool,
+    /// applied | unavailable_no_audio | unavailable_audio_discarded | not_requested
+    pub audio_status: String,
+    pub output_sha256: String,
+}
+
+impl TransformReceipt {
+    pub fn applied(
+        transform: &crate::config::CopyrightTransform,
+        audio_present: bool,
+        no_audio: bool,
+        output_sha256: String,
+    ) -> Self {
+        let video_filter_applied = transform.zoom_percent > 0.0
+            || transform.mirror
+            || transform.old_tv_audio;
+        let audio_status = if !transform.old_tv_audio {
+            "not_requested"
+        } else if no_audio {
+            "unavailable_audio_discarded"
+        } else if !audio_present {
+            "unavailable_no_audio"
+        } else {
+            "applied"
+        };
+        Self {
+            profile_revision: crate::config::COPYRIGHT_PROFILE_REVISION.to_string(),
+            zoom_percent: transform.zoom_percent,
+            mirror: transform.mirror,
+            old_tv_audio: transform.old_tv_audio,
+            video_filter_applied,
+            audio_filter_applied: transform.old_tv_audio && audio_status == "applied",
+            audio_status: audio_status.to_string(),
+            output_sha256,
+        }
+    }
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -210,5 +263,7 @@ pub struct CutItem {
     pub sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video_extradata_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform_receipt: Option<TransformReceipt>,
     pub error: Option<String>,
 }

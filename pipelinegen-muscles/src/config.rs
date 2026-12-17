@@ -14,6 +14,8 @@ use serde::Deserialize;
 // master). Keeping them in an executor would make the contract depend on the
 // implementation.
 pub const CANONICAL_CODEC: &str = "aac";
+/// Revision of the copyright filter recipe.
+pub const COPYRIGHT_PROFILE_REVISION: &str = "copyright.v1";
 pub const CANONICAL_SAMPLE_RATE: i64 = 48000;
 pub const CANONICAL_CHANNELS: i64 = 2;
 

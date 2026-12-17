@@ -61,7 +61,24 @@ pub(super) fn execute(request: Request, operation: Operation) -> Response {
     let part = part_path(output);
     command.args(["-movflags", "+faststart", &part]);
     let result = command.output();
-    finish_run(operation, input, &part, output, result, metadata)
+    let mut response = finish_run(operation, input, &part, output, result, metadata);
+    if response.ok && operation == Operation::CutAndNormalize {
+        if let Some(copyright) = request.copyright.as_ref() {
+            let sha256 = crate::hash::sha256_file(output).unwrap_or_default();
+            let ffprobe = crate::probe::ffprobe_path(ffmpeg);
+            let audio_present = crate::probe::probe_file(&ffprobe, output)
+                .map(|m| m.has_audio)
+                .unwrap_or(false);
+            let no_audio = request.no_audio.unwrap_or(false);
+            response.transform_receipt = Some(crate::protocol::TransformReceipt::applied(
+                copyright,
+                audio_present,
+                no_audio,
+                sha256,
+            ));
+        }
+    }
+    response
 }
 
 /// Configures the ffmpeg graph for every transform operation. The long
@@ -131,6 +148,13 @@ fn configure_normalize(
     input: &str,
     command: &mut ProcessCommand,
 ) -> ConfigResult<()> {
+    if request.copyright.is_some() {
+        return Err(config_failure(
+            Operation::Normalize,
+            input,
+            "copyright transform is not implemented for normalize; use cut_and_normalize",
+        ));
+    }
     let profile = request
         .media
         .profile()

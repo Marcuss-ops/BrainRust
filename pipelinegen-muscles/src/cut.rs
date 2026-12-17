@@ -5,7 +5,7 @@ use crate::config;
 use crate::encoder;
 use crate::probe::{ffprobe_path, probe_file, validate_output};
 use crate::process::FFmpegRunner;
-use crate::protocol::{CutItem, CutJob, Operation, Request, Response};
+use crate::protocol::{CutItem, CutJob, Operation, Request, Response, TransformReceipt};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -131,6 +131,7 @@ fn cut_batch(request: Request) -> Response {
                     duration_sec: 0.0,
                     sha256: None,
                     video_extradata_sha256: None,
+                    transform_receipt: None,
                     error: Some("cut worker thread panicked".to_string()),
                 });
                 collected
@@ -156,6 +157,7 @@ fn cut_batch(request: Request) -> Response {
             duration_sec: 0.0,
             sha256: None,
             video_extradata_sha256: None,
+            transform_receipt: None,
             error: Some("cut job was never executed".to_string()),
         }));
     }
@@ -172,6 +174,7 @@ fn cut_batch(request: Request) -> Response {
             error: Some("all cut jobs failed".to_string()),
             metadata: None,
             preflight: None,
+            transform_receipt: None,
             items,
         }
     } else {
@@ -215,6 +218,7 @@ fn cut_one(request: CutOneRequest<'_>) -> CutItem {
         duration_sec: 0.0,
         sha256: None,
         video_extradata_sha256: None,
+        transform_receipt: None,
         error: Some(message),
     };
 
@@ -233,7 +237,7 @@ fn cut_one(request: CutOneRequest<'_>) -> CutItem {
     // non-empty existing output only after the same canonical validation used
     // for a newly cut file; corrupt or partial files are regenerated.
     if let Ok(metadata) = fs::metadata(&job.output_path) {
-        if metadata.len() > 0 {
+        if metadata.len() > 0 && copyright.is_none() {
             if let Ok(validated) = validate_output(
                 ffprobe,
                 &job.output_path,
@@ -251,6 +255,7 @@ fn cut_one(request: CutOneRequest<'_>) -> CutItem {
                         duration_sec: validated.duration_sec,
                         sha256: Some(sha256),
                         video_extradata_sha256: Some(validated.video_extradata_sha256),
+                        transform_receipt: None,
                         error: None,
                     };
                 }
@@ -380,6 +385,9 @@ fn cut_one(request: CutOneRequest<'_>) -> CutItem {
         }
     };
 
+    let transform_receipt = copyright.map(|transform| {
+        TransformReceipt::applied(transform, validated.has_audio, no_audio, sha256.clone())
+    });
     CutItem {
         job_id: job.job_id.clone(),
         output_path: Some(job.output_path.clone()),
@@ -388,6 +396,7 @@ fn cut_one(request: CutOneRequest<'_>) -> CutItem {
         duration_sec: validated.duration_sec,
         sha256: Some(sha256),
         video_extradata_sha256: Some(validated.video_extradata_sha256),
+        transform_receipt,
         error: None,
     }
 }

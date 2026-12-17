@@ -35,7 +35,7 @@ pub use overlay::{
 pub use request::{AudioAsset, CutJob, Operation, Request};
 #[cfg(test)]
 pub use request::{RenderEffectPath, RenderTransition};
-pub use response::{AudioEditMetadata, CutItem, MediaMetadata, Response};
+pub use response::{AudioEditMetadata, CutItem, MediaMetadata, Response, TransformReceipt};
 
 #[cfg(test)]
 #[path = "protocol_tests.rs"]

@@ -59,6 +59,7 @@ pub fn run_stdio() -> io::Result<()> {
                     items: Vec::new(),
                     metadata: None,
                     preflight: None,
+                    transform_receipt: None,
                     error: Some(format!("invalid request: {error}")),
                 },
             };
