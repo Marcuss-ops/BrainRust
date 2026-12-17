@@ -1,7 +1,7 @@
 # BR-NEW-08 — Ridurre il debito strutturale riconciliato (142 eccezioni)
 
 - **Priorità:** P1
-- **Stato:** OPEN (aperto 2026-12-03; baseline riconciliata il 2026-12-16)
+- **Stato:** OPEN (aperto 2026-12-03; gate verde dal 2026-12-07; baseline riconciliata il 2026-12-16 e cut pushato in `4a0815d`)
 - **Owner:** workspace `BrainRust` (per crate: `overlay-compiler`,
   `semantic-core`, `semantic-engine`, `visualner`, `pipelinegen-muscles`)
 - **Origine:** riconciliazione BR-RES-03 del 2026-12-03.
@@ -31,7 +31,8 @@ owner e motivazione, `LIMITS` non modificato, aggiunti `reconciled_at` e
 `reconciled_reason` alle entry modificate (le entry invariate mantengono la
 data 2026-12-03). Risultato: `structural budget: ok (292 production files)`,
 rc 0, 142 eccezioni. Il debito strutturale resta quindi interamente
-preesistente e non aumenta.
+preesistente e non aumenta. La baseline riconciliata è committata e pushata in
+`4a0815d` (2026-12-16).
 
 ## Perché serve un ticket separato
 

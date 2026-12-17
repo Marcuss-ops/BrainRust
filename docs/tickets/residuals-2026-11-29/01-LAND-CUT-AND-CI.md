@@ -1,9 +1,26 @@
 # BR-RES-01 — Landare il cut audit 2026-11-29 e riportare la CI verde sul SHA pubblico
 
 - **Priorità:** P0
-- **Stato:** PARTIAL (2026-12-03)
+- **Stato:** PARTIAL (2026-12-16): cut pushato in `4a0815d`, gate locali verdi; restano cinque run CI verdi e parità golden release
 - **Owner:** repo `BrainRust` (landing) + pin del binario `semantic-engine`
 - **Origine:** audit 2026-11-29 §4 BR-01; verifica locale 2026-11-29.
+
+## Verifica 2026-12-16
+
+`main` è a `4a0815d` (push del 2026-12-16) e il worktree è pulito. Gate locali
+rieseguiti: `cargo fmt --all -- --check` RC 0, `cargo clippy --workspace
+--all-targets --locked -- -D warnings` RC 0, `cargo test --workspace --locked
+--no-fail-fast` RC 0 (69 target), test GLiNER/ONNX ignorati 2/2 con
+`BRAINRUST_NER_MODEL=gliner25`, `tools/structural_budget.py --check` RC 0 (292
+file, 142 eccezioni), `tools/dead_code_census.py --check` RC 0,
+`lexicon/tools/build_entity_index.py --check` RC 0 (88 entries, 46 collisioni),
+unittest `tools` 7 OK e `lexicon/tools` 10 OK. Dettaglio in
+[audit-2026-12-16](../audit-2026-12-16/00-INDEX.md).
+
+Non verificati su questo SHA: `cargo build --release -p semantic-engine
+--locked` (non rieseguito), cinque run CI verdi pubbliche (`gh` non
+autenticato in questa sessione), parità golden `refactored` col binario
+release.
 
 ## Verifica 2026-12-03
 
@@ -60,12 +77,12 @@ progetto: è chiuso per il worktree di una sessione.
 
 ## Acceptance
 
-- [ ] `cargo fmt --all -- --check` RC 0 sul contenuto del commit
-- [ ] `cargo clippy --workspace --all-targets --locked -- -D warnings` RC 0
-- [ ] `cargo test --workspace --locked` RC 0 (con `VISUALNER_MODEL_DIR` impostato)
+- [x] `cargo fmt --all -- --check` RC 0 sul contenuto del commit
+- [x] `cargo clippy --workspace --all-targets --locked -- -D warnings` RC 0
+- [x] `cargo test --workspace --locked` RC 0 (2026-12-16, 69 target)
 - [ ] `cargo build --release -p semantic-engine --locked` RC 0
 - [ ] cinque run CI verdi consecutive sul nuovo SHA
-- [ ] `git status --porcelain` vuoto sul cut (nessun file di prodotto lasciato fuori)
+- [x] `git status --porcelain` vuoto sul cut (nessun file di prodotto lasciato fuori)
 - [ ] parità golden `refactored` verde usando il binario release del cut
 
 ## Verifica

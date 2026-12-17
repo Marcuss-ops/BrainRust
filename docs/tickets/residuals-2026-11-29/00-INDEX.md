@@ -104,7 +104,24 @@ eccezioni restano, nessuna regressione); BR-NEW-09 è chiuso con le misure del
 2026-12-07; BR-NEW-10 e BR-NEW-11 sono chiusi.
 
 **Chiusure:** BR-RES-02 e BR-RES-04 hanno l'evidenza del gate e del file
-rigenerato. BR-RES-01 resta PARTIAL per la sola conferma pubblica; BR-RES-03
+rigenerato. BR-RES-01 resta PARTIAL per la conferma pubblica; BR-RES-03
 resta PARTIAL perché la riconciliazione registra il debito invece di ridurlo;
 BR-RES-05/06/07 restano PARTIAL per il censimento completo, che questa sessione
 non ha svolto.
+
+## Verifica 2026-12-16 (chiusura audit 2026-12-16)
+
+Commit `4a0815d` pushato su `main`; worktree pulito. Gate locali verdi:
+`cargo fmt --all -- --check` RC 0, `cargo clippy --workspace --all-targets
+--locked -- -D warnings` RC 0, `cargo test --workspace --locked --no-fail-fast`
+RC 0 (69 target), test GLiNER/ONNX ignorati 2/2 con
+`BRAINRUST_NER_MODEL=gliner25`, `tools/structural_budget.py --check` RC 0 (292
+file, 142 eccezioni, baseline riconciliata), `tools/dead_code_census.py --check`
+RC 0, `lexicon/tools/build_entity_index.py --check` RC 0 (88 entries, 46
+collisioni), unittest `tools` 7 OK e `lexicon/tools` 10 OK. Dettaglio in
+[audit-2026-12-16](../audit-2026-12-16/00-INDEX.md).
+
+BR-RES-01 resta PARTIAL: su questo SHA non sono stati rieseguiti
+`cargo build --release -p semantic-engine --locked`, cinque run CI verdi
+pubbliche (`gh` non autenticato qui) e parità golden `refactored` col binario
+release. Gli altri residui restano invariati.

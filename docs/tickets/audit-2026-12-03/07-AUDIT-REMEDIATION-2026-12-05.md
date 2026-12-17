@@ -1,8 +1,9 @@
 # BR-NEW-12 — Bonifica dei finding dell'audit 2026-12-05
 
 - **Priorità:** P1
-- **Stato:** VERIFICATO (2026-12-05); restano solo i passi esterni del ticket
-  BR-NEW-07 (push, parità cross-repo) e BR-NEW-09 (benchmark).
+- **Stato:** VERIFICATO (2026-12-05; aggiornato 2026-12-16); push in `4a0815d`,
+  BR-NEW-09 chiuso il 2026-12-07; restano parità cross-repo e conferma CI di
+  BR-NEW-07.
 - **Owner:** workspace `BrainRust` (`semantic-engine`, `overlay-compiler`,
   `semantic-core`, `visualner`, `tools`)
 - **Origine:** audit read-only del 2026-12-05 sul worktree `d0fe623` + wave
@@ -39,6 +40,10 @@
 
 `search_queries` non è più un criterio non raggiungibile: il file passa
 20/20 su questo albero, quindi il debito TICKET-50/51 non si riproduce più.
+
+Aggiornamento 2026-12-16: il cut è pushato su `main` in `4a0815d`; il benchmark
+a 50/200 scene è in BR-NEW-09 (chiuso 2026-12-07). Restano la parità golden
+`refactored` col binario release e le cinque run CI verdi pubbliche.
 
 ## Verifica eseguita
 

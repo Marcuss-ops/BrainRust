@@ -1,6 +1,6 @@
 # Rigenerare entity index, manifest e collision report
 
-Stato: DONE_LOCAL — provenienza, indice, collision report e test Python corretti e verificati il 2026-12-16; suite Rust, clippy, GLiNER/ONNX e structural budget verdi il 2026-12-16
+Stato: DONE — provenienza, indice, collision report e test Python corretti e verificati il 2026-12-16; suite Rust, clippy, GLiNER/ONNX e structural budget verdi il 2026-12-16; commit `4a0815d` pushato su `main` il 2026-12-16
 Priorità: P1
 SHA auditato: `3884343f8fdf506784536bdcc5230935f7cd75ee`
 Fonte: https://github.com/Marcuss-ops/BrainRust/actions/runs/49492241726
@@ -34,7 +34,8 @@ build_entity_index.py --check fallisce: packaged_index_sha256 diverso, provenanc
 - [x] `cargo fmt --all -- --check` -> rc 0.
 - [x] `python3 tools/structural_budget.py --check` -> `structural budget: ok (292 production files)`, rc 0; baseline riconciliata il 2026-12-16 con `reconciled_at`/`reconciled_reason` (142 eccezioni, `LIMITS` invariati). Dettaglio in `docs/tickets/audit-2026-12-03/03-STRUCTURAL-DEBT-RATCHET.md`.
 - [x] `python3 tools/dead_code_census.py --check` -> `ok (0 frozen items, 3 documented allows)`; `python3 -m unittest discover -s tools -p 'test_*.py'` -> 7 test OK.
-- [x] Limiti dichiarati: check language packs/units/place index/no-network/mediaexec.v2 e parita snapshot Go PipelineGen non rieseguiti; nessun commit/push in questo intervento.
+- [x] Commit `4a0815d` su `main` (`git push origin main`, 2026-12-16), worktree pulito.
+- [x] Limiti dichiarati: check language packs/units/place index/no-network/mediaexec.v2 e parita snapshot Go PipelineGen non rieseguiti; cinque run CI verdi e parita golden release non verificate.
 
 ## Rollback
 Revert con nuovo commit in caso di regressione; non riscrivere main né disabilitare gate.

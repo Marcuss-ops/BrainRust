@@ -3,7 +3,7 @@
 **Origine:** audit architetturale esterno del 2026-12-03 su
 `Marcuss-ops/BrainRust@78be68d` (`main`), metodo dell'audit 2026-11-29.
 **Verifica locale:** 2026-12-03, worktree `BrainRust` sul commit `78be68d`.
-**Stato:** 8 finding corretti e coperti da test · follow-up aperti (07, 08, 09, 12).
+**Stato:** 8 finding corretti e coperti da test · follow-up aperti (07, 08); 09 chiuso, 10/11 chiusi, 12 verificato. Cut pushato su `main` in `4a0815d` (2026-12-16).
 
 **Committato il 2026-12-07:** `1a590d9af` — corsia di encode audio a segmenti
 paralleli (8 file, incluso `render_audio_execution/segmented.rs`), misurata a
@@ -17,7 +17,8 @@ La verifica dei gate ha inoltre fatto emergere sei problemi che l'audit non
 copriva: **BR-NEW-06** è stato chiuso in giornata, gli altri cinque hanno un
 ticket dedicato qui sotto. Il workspace test non è quindi ancora verde: due
 fallimenti pre-esistenti in `event_taxonomy_44` (BR-NEW-10/11) sono stati
-chiusi il 2026-12-05: il workspace test non ha più quei due rossi.
+chiusi il 2026-12-05; dal 2026-12-16 il workspace test completo passa (RC 0,
+69 target).
 
 Questa wave **non riapre** i ticket `residuals-2026-11-29` chiusi o parziali:
 li aggiorna con l'evidenza nuova. BR-NEW-03 è integrato in
@@ -41,10 +42,10 @@ ticket duplicato.
 | [BR-NEW-06](01-POLISH-IDENTITY-FIXTURE.md) | P0 | Fixture polacco senza identità | CLOSED 2026-12-03 | — |
 | [BR-NEW-10](05-EVENT-FRAME-TIME-WIRING.md) | P1 | Le event frame non ricevono `time` | CLOSED 2026-12-05 | — |
 | [BR-NEW-11](06-GERMAN-ACTIVE-NEGATION.md) | P1 | Negazione tedesca attiva sopprime la frame | CLOSED 2026-12-05 | — |
-| [BR-NEW-07](02-CI-PUBLICATION-AND-GOLDEN-PARITY.md) | P1 | Conferma CI pubblica e parità golden | OPEN | push + parità |
-| [BR-NEW-08](03-STRUCTURAL-DEBT-RATCHET.md) | P1 | Ridurre le 142 eccezioni strutturali | GATE VERDE 2026-12-07 | `python3 tools/structural_budget.py --check` → ok (287 file); 11 violazioni chiuse con refactor reale (coalesce 1177→858, presentation 932→765, admission 1108→993), 142 eccezioni restano |
+| [BR-NEW-07](02-CI-PUBLICATION-AND-GOLDEN-PARITY.md) | P1 | Conferma CI pubblica e parità golden | PARTIAL (2026-12-16) | push `4a0815d` su `main` fatto; gate locali verdi; restano cinque run CI verdi e parità golden release |
+| [BR-NEW-08](03-STRUCTURAL-DEBT-RATCHET.md) | P1 | Ridurre le 142 eccezioni strutturali | GATE VERDE 2026-12-16 | `python3 tools/structural_budget.py --check` → ok (292 file, 142 eccezioni, baseline riconciliata 2026-12-16); 11 violazioni chiuse con refactor reale (coalesce 1177→858, presentation 932→765, admission 1108→993), 142 eccezioni restano |
 | [BR-NEW-09](04-PERFORMANCE-EVIDENCE.md) | P2 | Benchmark e profiling mancanti | CLOSED 2026-12-07 | `name_classification_bench` (75.91 vs 202.62 ns/chiamata, 0 vs 1.000 allocazioni) e `scripts/bench_scene_scale.py` (50/200 scene: 1.53 vs 7.00 ms/scena, 249/305 MB) |
-| [BR-NEW-12](07-AUDIT-REMEDIATION-2026-12-05.md) | P1 | Bonifica dei finding dell'audit 2026-12-05 | VERIFICATO | restano push, parità cross-repo e benchmark |
+| [BR-NEW-12](07-AUDIT-REMEDIATION-2026-12-05.md) | P1 | Bonifica dei finding dell'audit 2026-12-05 | VERIFICATO | push `4a0815d` fatto 2026-12-16; restano parità cross-repo e conferma CI (BR-NEW-09 chiuso 2026-12-07) |
 
 ## Bonifica dell'audit 2026-12-05
 
@@ -53,9 +54,10 @@ finding dell'audit read-only e le correzioni applicate: policy unica del lock
 avvelenato (`in_flight`), costanti del contratto chain con test di parità
 doc/codice, costante `TEMPLATE_TIMELINE_DATE_CARD`, `text::base_language`,
 rimozione dei probe di debug, propagazione di `allow_work_subject`,
-codifica della richiesta una sola volta e chiavi cache fail-closed. I criteri
-non raggiungibili (push, parità cross-repo, benchmark) restano elencati nel
-ticket; `search_queries` passa 20/20 e non è più tra i blocchi.
+codifica della richiesta una sola volta e chiavi cache fail-closed. Il push
+del cut è stato eseguito il 2026-12-16 (`4a0815d`); parità cross-repo, cinque
+run CI verdi e benchmark di BR-NEW-09 restano tracciati nei rispettivi ticket;
+`search_queries` passa 20/20 e non è più tra i blocchi.
 
 ## Dettaglio delle correzioni
 
@@ -112,9 +114,10 @@ corpus Unicode (latino, cirillico, greco, CJK, punteggiatura, cifre).
   quindi il debito TICKET-50/51 non si riproduce più su questo albero. Resta
   la suite completa (tutti i pacchetti e gli integration test) come passo
   manuale, insieme alle cinque run CI.
-- **Cinque run CI verdi sul nuovo SHA** non sono ottenibili da questa sessione:
-  richiedono push su `main`, non autorizzato. Il gate locale è verde; la
-  conferma pubblica resta un passo manuale.
+- **Cinque run CI verdi sul nuovo SHA** non sono state verificate in questa
+  sessione: il push su `main` è stato eseguito il 2026-12-16 (`4a0815d`), ma
+  `gh` non è autenticato qui. Il gate locale è verde; la conferma pubblica
+  resta un passo manuale.
 - **Parità golden con `refactored`** usando il binario release non è stata
   rieseguita: il repository consumatore non è stato ricostruito qui.
 - **BR-NEW-05 non dichiara un guadagno prestazionale**: la rimozione
@@ -127,3 +130,20 @@ corpus Unicode (latino, cirillico, greco, CJK, punteggiatura, cifre).
   refactor di questo lavoro il gate è verde: `--check` riporta ok (286 file di
   produzione, 142 eccezioni documentate). Non è una riduzione di complessità:
   è la registrazione del debito reale.
+
+## Verifica 2026-12-16 (chiusura audit 2026-12-16)
+
+Commit `4a0815d` pushato su `main`; worktree pulito. Gate locali verdi:
+`cargo fmt --all -- --check` RC 0, `cargo clippy --workspace --all-targets
+--locked -- -D warnings` RC 0, `cargo test --workspace --locked --no-fail-fast`
+RC 0 (69 target), test GLiNER/ONNX ignorati 2/2 con
+`BRAINRUST_NER_MODEL=gliner25`, `tools/structural_budget.py --check` RC 0 (292
+file, 142 eccezioni, baseline riconciliata), `tools/dead_code_census.py --check`
+RC 0, `lexicon/tools/build_entity_index.py --check` RC 0 (88 entries, 46
+collisioni), unittest `tools` 7 OK e `lexicon/tools` 10 OK. Dettaglio in
+[audit-2026-12-16](../audit-2026-12-16/00-INDEX.md).
+
+Non verificati su questo SHA: `cargo build --release -p semantic-engine
+--locked`, cinque run CI verdi pubbliche (`gh` non autenticato in questa
+sessione), parità golden `refactored/testdata/overlay_plan` col binario release,
+check language packs/units/place index/no-network/mediaexec.v2 e consumer Go.
