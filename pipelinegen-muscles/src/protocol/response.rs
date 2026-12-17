@@ -96,9 +96,8 @@ impl TransformReceipt {
         no_audio: bool,
         output_sha256: String,
     ) -> Self {
-        let video_filter_applied = transform.zoom_percent > 0.0
-            || transform.mirror
-            || transform.old_tv_audio;
+        let video_filter_applied =
+            transform.zoom_percent > 0.0 || transform.mirror || transform.old_tv_audio;
         let audio_status = if !transform.old_tv_audio {
             "not_requested"
         } else if no_audio {

@@ -594,7 +594,6 @@ fn manifest_packed_window_must_be_positive() {
     );
 }
 
-
 #[test]
 fn transform_receipt_requires_real_video_and_audio_application() {
     use crate::config::CopyrightTransform;
@@ -653,7 +652,12 @@ fn transform_receipt_matches_schema_when_emitted() {
         TEST_EXTRADATA.to_string(),
     );
     let emitted = serde_json::to_value(&receipt).expect("serialize receipt");
-    let mut keys: Vec<_> = emitted.as_object().expect("receipt object").keys().cloned().collect();
+    let mut keys: Vec<_> = emitted
+        .as_object()
+        .expect("receipt object")
+        .keys()
+        .cloned()
+        .collect();
     let mut declared_keys: Vec<_> = declared.keys().cloned().collect();
     keys.sort();
     declared_keys.sort();

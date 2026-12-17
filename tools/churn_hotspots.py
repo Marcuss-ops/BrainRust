@@ -57,8 +57,9 @@ class FileStats:
 
 
 def git(*args: str) -> str:
+    # Keep the tool usable on container checkouts with a foreign owner.
     return subprocess.run(
-        ["git", "-C", REPO_ROOT, *args],
+        ["git", "-c", "safe.directory=*", "-C", REPO_ROOT, *args],
         check=True,
         capture_output=True,
         text=True,

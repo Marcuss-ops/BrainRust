@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 
 def is_test_path(path: str) -> bool:
     """True for unit-test modules and integration-test files.
@@ -210,10 +211,10 @@ def functions(path: str) -> list[FunctionMetrics]:
 
 def production_files(root: str) -> list[str]:
     """Every tracked production Rust file, as a repo-relative path."""
-    import subprocess
-
+    # CI runs in a container whose checkout is owned by a different uid than
+    # the process, so the runner's safe.directory setting is not visible here.
     out = subprocess.run(
-        ["git", "-C", root, "ls-files", "--", "*.rs"],
+        ["git", "-c", "safe.directory=*", "-C", root, "ls-files", "--", "*.rs"],
         check=True,
         capture_output=True,
         text=True,
