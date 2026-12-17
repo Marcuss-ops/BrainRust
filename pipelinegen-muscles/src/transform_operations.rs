@@ -62,23 +62,37 @@ pub(super) fn execute(request: Request, operation: Operation) -> Response {
     command.args(["-movflags", "+faststart", &part]);
     let result = command.output();
     let mut response = finish_run(operation, input, &part, output, result, metadata);
-    if response.ok && operation == Operation::CutAndNormalize {
-        if let Some(copyright) = request.copyright.as_ref() {
-            let sha256 = crate::hash::sha256_file(output).unwrap_or_default();
-            let ffprobe = crate::probe::ffprobe_path(ffmpeg);
-            let audio_present = crate::probe::probe_file(&ffprobe, output)
-                .map(|m| m.has_audio)
-                .unwrap_or(false);
-            let no_audio = request.no_audio.unwrap_or(false);
-            response.transform_receipt = Some(crate::protocol::TransformReceipt::applied(
-                copyright,
-                audio_present,
-                no_audio,
-                sha256,
-            ));
-        }
-    }
+    attach_transform_receipt(&mut response, &request, operation, ffmpeg, output);
     response
+}
+
+/// Attach the proof of an executed copyright transform to the successful
+/// cut response. Kept separate so the dispatcher stays inside the structural
+/// budget and the receipt contract has one auditable producer.
+fn attach_transform_receipt(
+    response: &mut Response,
+    request: &Request,
+    operation: Operation,
+    ffmpeg: &str,
+    output: &str,
+) {
+    if !response.ok || operation != Operation::CutAndNormalize {
+        return;
+    }
+    let Some(copyright) = request.copyright.as_ref() else {
+        return;
+    };
+    let sha256 = crate::hash::sha256_file(output).unwrap_or_default();
+    let audio_present = crate::probe::probe_file(&crate::probe::ffprobe_path(ffmpeg), output)
+        .map(|m| m.has_audio)
+        .unwrap_or(false);
+    let no_audio = request.no_audio.unwrap_or(false);
+    response.transform_receipt = Some(crate::protocol::TransformReceipt::applied(
+        copyright,
+        audio_present,
+        no_audio,
+        sha256,
+    ));
 }
 
 /// Configures the ffmpeg graph for every transform operation. The long

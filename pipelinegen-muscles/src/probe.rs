@@ -112,6 +112,17 @@ pub(crate) struct ValidatedOutput {
     pub has_audio: bool,
 }
 
+fn ffprobe_failure(failure: FfprobeFailure) -> MuscleError {
+    match failure {
+        FfprobeFailure::Spawn(error) => {
+            MuscleError::generic(format!("ffprobe failed to start: {error}"))
+        }
+        FfprobeFailure::Exit(status) => {
+            MuscleError::generic(format!("ffprobe exited with {status}"))
+        }
+    }
+}
+
 pub(crate) fn validate_output(
     ffprobe: &str,
     path: &str,
@@ -122,16 +133,7 @@ pub(crate) fn validate_output(
 ) -> Result<ValidatedOutput, MuscleError> {
     let raw = match run_ffprobe(ffprobe, path, true) {
         Ok(raw) => raw,
-        Err(FfprobeFailure::Spawn(error)) => {
-            return Err(MuscleError::generic(format!(
-                "ffprobe failed to start: {error}"
-            )))
-        }
-        Err(FfprobeFailure::Exit(status)) => {
-            return Err(MuscleError::generic(format!(
-                "ffprobe exited with {status}"
-            )))
-        }
+        Err(failure) => return Err(ffprobe_failure(failure)),
     };
     let probe: ProbeOutput = serde_json::from_slice(&raw)
         .map_err(|error| MuscleError::generic(format!("ffprobe parse failed: {error}")))?;
@@ -204,7 +206,7 @@ pub(crate) fn validate_output(
     let audio = probe
         .streams
         .iter()
-        .find(|stream| stream.codec_type.as_deref() == Some("audio"));
+        .find(|s| s.codec_type.as_deref() == Some("audio"));
     if no_audio {
         if audio.is_some() {
             return Err(MuscleError::generic(

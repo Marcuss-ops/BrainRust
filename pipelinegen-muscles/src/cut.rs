@@ -21,6 +21,23 @@ pub(crate) fn execute(request: Request) -> Response {
     cut_batch(request)
 }
 
+/// One canonical failed-item shape for skipped jobs and panicking workers.
+/// Keeping the shape in one function lets the cut functions stay inside the
+/// structural budget while still emitting a complete per-job result.
+fn failed_cut_item(job_id: &str, message: &str) -> CutItem {
+    CutItem {
+        job_id: job_id.to_string(),
+        output_path: None,
+        status: "failed".to_string(),
+        size_bytes: 0,
+        duration_sec: 0.0,
+        sha256: None,
+        video_extradata_sha256: None,
+        transform_receipt: None,
+        error: Some(message.to_string()),
+    }
+}
+
 fn cut_batch(request: Request) -> Response {
     let source_path = request.source_path.clone();
     let source = match request.source_path.as_deref() {
@@ -123,16 +140,8 @@ fn cut_batch(request: Request) -> Response {
                         copyright: request.copyright.as_ref(),
                     })
                 }))
-                .unwrap_or_else(|_| CutItem {
-                    job_id: jobs[index].job_id.clone(),
-                    output_path: None,
-                    status: "failed".to_string(),
-                    size_bytes: 0,
-                    duration_sec: 0.0,
-                    sha256: None,
-                    video_extradata_sha256: None,
-                    transform_receipt: None,
-                    error: Some("cut worker thread panicked".to_string()),
+                .unwrap_or_else(|_| {
+                    failed_cut_item(&jobs[index].job_id, "cut worker thread panicked")
                 });
                 collected
                     .lock()
@@ -149,17 +158,11 @@ fn cut_batch(request: Request) -> Response {
         // failed (instead of dropping it) keeps the result list aligned with
         // the request, so the caller can never mistake a skipped clip for a
         // successful one.
-        items.push(slot.take().unwrap_or_else(|| CutItem {
-            job_id: jobs[index].job_id.clone(),
-            output_path: None,
-            status: "failed".to_string(),
-            size_bytes: 0,
-            duration_sec: 0.0,
-            sha256: None,
-            video_extradata_sha256: None,
-            transform_receipt: None,
-            error: Some("cut job was never executed".to_string()),
-        }));
+        items.push(
+            slot.take().unwrap_or_else(|| {
+                failed_cut_item(&jobs[index].job_id, "cut job was never executed")
+            }),
+        );
     }
 
     let all_failed = !items.is_empty() && items.iter().all(|item| item.status == "failed");
@@ -197,6 +200,51 @@ struct CutOneRequest<'a> {
     copyright: Option<&'a crate::config::CopyrightTransform>,
 }
 
+/// Reuse an already-materialized cut only when it still passes the canonical
+/// validation. Treated outputs are never reused: the receipt belongs to the
+/// FFmpeg run that actually applied the filter chain.
+fn reusable_cut_output(
+    ffprobe: &str,
+    job: &CutJob,
+    no_audio: bool,
+    duration: f64,
+    profile: &config::VideoProfile,
+    encoder: &config::EncoderPolicy,
+    copyright: Option<&config::CopyrightTransform>,
+) -> Option<CutItem> {
+    if copyright.is_some() {
+        return None;
+    }
+    let metadata = fs::metadata(&job.output_path).ok()?;
+    if metadata.len() == 0 {
+        return None;
+    }
+    if let Ok(validated) = validate_output(
+        ffprobe,
+        &job.output_path,
+        no_audio,
+        duration,
+        profile,
+        encoder,
+    ) {
+        if let Ok(sha256) = sha256_file(&job.output_path) {
+            return Some(CutItem {
+                job_id: job.job_id.clone(),
+                output_path: Some(job.output_path.clone()),
+                status: "validated".to_string(),
+                size_bytes: metadata.len(),
+                duration_sec: validated.duration_sec,
+                sha256: Some(sha256),
+                video_extradata_sha256: Some(validated.video_extradata_sha256),
+                transform_receipt: None,
+                error: None,
+            });
+        }
+    }
+    let _ = fs::remove_file(&job.output_path);
+    None
+}
+
 fn cut_one(request: CutOneRequest<'_>) -> CutItem {
     let CutOneRequest {
         ffmpeg,
@@ -210,17 +258,7 @@ fn cut_one(request: CutOneRequest<'_>) -> CutItem {
         decode_accelerator,
         copyright,
     } = request;
-    let failed = |message: String| CutItem {
-        job_id: job.job_id.clone(),
-        output_path: None,
-        status: "failed".to_string(),
-        size_bytes: 0,
-        duration_sec: 0.0,
-        sha256: None,
-        video_extradata_sha256: None,
-        transform_receipt: None,
-        error: Some(message),
-    };
+    let failed = |message: String| failed_cut_item(&job.job_id, &message);
 
     if job.output_path.is_empty() {
         return failed("output_path is required".to_string());
@@ -236,32 +274,10 @@ fn cut_one(request: CutOneRequest<'_>) -> CutItem {
     // Deterministic output paths are resumable execution artifacts. Reuse a
     // non-empty existing output only after the same canonical validation used
     // for a newly cut file; corrupt or partial files are regenerated.
-    if let Ok(metadata) = fs::metadata(&job.output_path) {
-        if metadata.len() > 0 && copyright.is_none() {
-            if let Ok(validated) = validate_output(
-                ffprobe,
-                &job.output_path,
-                no_audio,
-                duration,
-                &profile,
-                encoder,
-            ) {
-                if let Ok(sha256) = sha256_file(&job.output_path) {
-                    return CutItem {
-                        job_id: job.job_id.clone(),
-                        output_path: Some(job.output_path.clone()),
-                        status: "validated".to_string(),
-                        size_bytes: metadata.len(),
-                        duration_sec: validated.duration_sec,
-                        sha256: Some(sha256),
-                        video_extradata_sha256: Some(validated.video_extradata_sha256),
-                        transform_receipt: None,
-                        error: None,
-                    };
-                }
-            }
-            let _ = fs::remove_file(&job.output_path);
-        }
+    if let Some(item) = reusable_cut_output(
+        ffprobe, job, no_audio, duration, &profile, encoder, copyright,
+    ) {
+        return item;
     }
 
     let output = Path::new(&job.output_path);
