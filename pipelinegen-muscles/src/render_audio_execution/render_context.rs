@@ -16,19 +16,17 @@ impl<'a> RenderContext<'a> {
             prepare_ms: (prepare_started.elapsed().as_millis() as i64 - loudness_ms).max(0),
             loudness_ms,
         };
-        // A linear plan has nothing to mix: skip the stem FIFOs entirely and
-        // render the identical graph in one ffmpeg process. A long linear
-        // plan is additionally split into parallel windows, because a single
-        // AAC encode is the serial floor (~29x realtime); the split only runs
-        // with static gains, since an automation expression is evaluated
-        // against the window clock.
-        if linear_plan(&chains) {
-            let static_gains = chains.iter().all(|chain| chain.eval_mode == "eval=once");
-            if static_gains {
-                if let Some(segments) = plan_segments(self.master_secs) {
-                    return self.render_segmented(&chains, &segments, &part, prepare);
-                }
+        // Long plans with at most 128 chains use bounded, sample-counted PCM
+        // windows. Their PCM is streamed in order through one continuous
+        // limiter and one AAC encoder; automation uses the absolute master
+        // clock in every window. This covers both non-overlap and BGM overlap.
+        if block_mixer_enabled() && chains.len() <= SINGLE_PASS_MAX_CHAINS {
+            if let Some(segments) = plan_segments(self.master_secs) {
+                return self.render_segmented(&chains, &segments, &part, prepare);
             }
+        }
+        // Short linear plans have no overlap, so bypass FIFO stems.
+        if linear_plan(&chains) {
             return self.render_single_pass(&chains, &part, prepare);
         }
         let (jobs, stem_inputs) = self.stem_jobs(chains, &part, &mut scratch);
@@ -73,7 +71,7 @@ impl<'a> RenderContext<'a> {
     /// the mix. There is no separate mix phase to report, so the whole pass wall
     /// is `aac_encode_ms` and `mix_ms` stays 0: the consumer sums both into its
     /// stage total, and reporting the pass twice would double-count it.
-    fn render_single_pass(
+    pub(super) fn render_single_pass(
         &self,
         chains: &[ChainSpec],
         part: &str,
@@ -152,6 +150,7 @@ impl<'a> RenderContext<'a> {
                 writer: None,
                 aac_encode_ms: pass_ms,
                 mix_ms: 0,
+                recipe_version: "sample-aligned-single-pass.v2",
                 segments: None,
             },
             prepare,
@@ -199,7 +198,7 @@ impl<'a> RenderContext<'a> {
                 path: path.clone(),
                 source_in_us: event.source_in_us,
                 source_end_us: source_end,
-                delay_ms: (event.timeline_start_us + 500) / 1000,
+                delay_samples: timeline_us_to_samples(event.timeline_start_us),
                 gain: track_gain_expr(event.gain_db, &targeting),
                 // eval=frame is mandatory for automation: the volume filter's
                 // default eval=once decides the gain at the first frame (t=0),
@@ -268,7 +267,7 @@ impl<'a> RenderContext<'a> {
                     path: path.clone(),
                     source_in_us: 0,
                     source_end_us: layer.duration_us,
-                    delay_ms: (layer.timeline_start_us + 500) / 1000,
+                    delay_samples: timeline_us_to_samples(layer.timeline_start_us),
                     gain: track_gain_expr(layer.gain_db, &targeting),
                     eval_mode: volume_eval_mode(!targeting.is_empty()),
                     normalize: format!(
@@ -410,10 +409,10 @@ impl<'a> RenderContext<'a> {
         // future change encodes the master more than once, this constant is
         // the place that must change.
         metadata.audio_encode_passes = Some(1);
-        // Segments made the encode parallel; each sample is still encoded
-        // exactly once, and the join is a packet copy, so `passes` stays 1 and
-        // the split is reported separately.
+        // PCM blocks stream into one final limiter/AAC process, so each sample
+        // is encoded exactly once; the block count is reported separately.
         metadata.audio_encode_segments = timing.segments;
+        metadata.audio_recipe_version = Some(timing.recipe_version.to_string());
         publish_output(part, self.output).map_err(|error| RenderError::new(None, error))?;
         // Hash the published final audio in its owner (Rust), so the Go
         // adapter maps hash_ms + the digest instead of re-measuring the hash

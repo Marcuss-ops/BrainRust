@@ -14,7 +14,7 @@ use envelopes::*;
 use event_filter::*;
 use loudness::*;
 use loudness_cache::LoudnessCache;
-use segmented::plan_segments;
+use segmented::{block_mixer_enabled, plan_segments};
 use sources::SourceCaches;
 
 use crate::render_audio_plan::{track_events, validate_plan};
@@ -52,11 +52,11 @@ fn source_normalize(probe: &SourceProbe) -> &'static str {
     }
 }
 
-// ── Parallel stem fan-out: the only render path ────────────────────────────
+// ── Audio mix execution ────────────────────────────────────────────────────
 //
-// The audio master is rendered by splitting the compiled events into K
-// independent stems and rendering them CONCURRENTLY, then summing the stems
-// and encoding the master in one final AAC pass:
+// Long plans use bounded sample-counted PCM blocks and one final AAC pass.
+// Short overlapping plans and plans above the bounded-chain limit retain the
+// stem fan-out below as the conservative fallback:
 //
 //   chains (one per compiled event/layer) ──round-robin──▶ stem 1..K
 //   each stem: its own ffmpeg (event chains + silence bed + amix + pad)
@@ -112,10 +112,15 @@ struct ChainSpec {
     path: String,
     source_in_us: i64,
     source_end_us: i64,
-    delay_ms: i64,
+    delay_samples: i64,
     gain: String,
     eval_mode: &'static str,
     normalize: String,
+}
+
+fn timeline_us_to_samples(microseconds: i64) -> i64 {
+    let rate = crate::config::CANONICAL_SAMPLE_RATE;
+    ((microseconds as i128 * rate as i128 + 500_000) / 1_000_000).clamp(0, i64::MAX as i128) as i64
 }
 
 const STEM_FANOUT: usize = 4;
@@ -142,8 +147,10 @@ fn linear_plan(chains: &[ChainSpec]) -> bool {
     let mut intervals: Vec<(i64, i64)> = chains
         .iter()
         .map(|chain| {
-            let duration_ms = ((chain.source_end_us - chain.source_in_us).max(0) + 999) / 1000;
-            (chain.delay_ms, chain.delay_ms + duration_ms)
+            let start = chain.delay_samples;
+            let duration =
+                timeline_us_to_samples((chain.source_end_us - chain.source_in_us).max(0));
+            (start, start + duration)
         })
         .collect();
     intervals.sort_unstable();
@@ -163,7 +170,7 @@ fn single_pass_filter_script(chains: &[ChainSpec], master_secs: f64) -> String {
                 index,
                 chain.source_in_us,
                 chain.source_end_us,
-                chain.delay_ms,
+                chain.delay_samples,
                 &chain.gain,
                 chain.eval_mode,
                 &chain.normalize,
@@ -245,7 +252,7 @@ fn stem_filter_script(chains: &[ChainSpec], master_secs: f64) -> String {
                 index,
                 chain.source_in_us,
                 chain.source_end_us,
-                chain.delay_ms,
+                chain.delay_samples,
                 &chain.gain,
                 chain.eval_mode,
                 &chain.normalize,
@@ -394,10 +401,10 @@ struct EncodeTiming {
     writer: Option<String>,
     aac_encode_ms: i64,
     mix_ms: i64,
-    /// How many parallel windows produced the master. `None` (single pass or
-    /// stem fan-out) means one encode command; the reported
-    /// `audio_encode_passes` stays 1 either way because every sample is
-    /// encoded exactly once and the join is a stream copy.
+    recipe_version: &'static str,
+    /// How many parallel PCM windows produced the master. `None` means the
+    /// single-pass or legacy stem path. Every path performs one final AAC
+    /// encode, so `audio_encode_passes` remains one.
     segments: Option<u32>,
 }
 
@@ -571,6 +578,7 @@ impl EncodeRun {
             writer: writer_error,
             aac_encode_ms,
             mix_ms,
+            recipe_version: "sample-aligned-stems.v2",
             segments: None,
         }
     }

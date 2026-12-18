@@ -96,9 +96,8 @@ impl TransformReceipt {
         no_audio: bool,
         output_sha256: String,
     ) -> Self {
-        let video_filter_applied = transform.zoom_percent > 0.0
-            || transform.mirror
-            || transform.old_tv_audio;
+        let video_filter_applied =
+            transform.zoom_percent > 0.0 || transform.mirror || transform.old_tv_audio;
         let audio_status = if !transform.old_tv_audio {
             "not_requested"
         } else if no_audio {
@@ -232,11 +231,13 @@ pub struct MediaMetadata {
     // None everywhere else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_encode_passes: Option<i32>,
-    /// Parallel encode windows that produced the master. Absent/1 means a
-    /// single encode command; N>1 means N windows encoded concurrently and
-    /// joined with an AAC stream copy (no sample encoded twice).
+    /// Parallel PCM windows mixed before the one continuous AAC encode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_encode_segments: Option<u32>,
+    /// Audio recipe identifier for cache/replay attribution. Present only for
+    /// the sample-block mixer; absent on legacy recipes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_recipe_version: Option<String>,
     // Fine-grained render phases measured by the owning Rust boundary.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decode_ms: Option<i64>,

@@ -1,166 +1,206 @@
 use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Parallel-segment lane for LONG linear plans.
-///
-/// A single AAC encode is single-threaded and therefore the floor of
-/// `audio_compile` (~29x realtime on the 2026-12 bench host). This lane splits
-/// the SAME master into equal windows, encodes each window in its own ffmpeg
-/// process (its own encoder instance, so they run in parallel) and joins the
-/// encoded AAC packets with a stream copy — the samples are never encoded
-/// twice.
-///
-/// Correctness:
-///
-/// - only linear plans (no overlapping chains) with static gains reach this
-///   lane: a time-dependent automation expression is evaluated against the
-///   window clock, so splitting would move it;
-/// - each chain is clipped to its window with an INPUT seek (`-ss`), so a late
-///   window never decodes the audio before it. Without the seek, segment 16 of
-///   a 17-minute timeline would decode 16 minutes to throw them away;
-/// - the windows are derived only from the master duration, so the published
-///   SHA-256 is stable across renders;
-/// - the joined stream is trimmed to the master duration (`-t`), because each
-///   independent encode carries its own encoder priming: untrimmed, the sum of
-///   the segments overshoots the contract by a few ms per boundary. The
-///   measured drift at 16 segments is +18 ms, inside the ±40 ms probe window.
+/// Parallel PCM blocks followed by ONE continuous limiter and AAC encode.
+/// Blocks are sample-counted, emitted as lossless f32le, and fed to the final
+/// encoder in order. The batch size bounds temporary disk/RAM and FFmpeg jobs.
 const SEGMENT_TARGET_SECS: f64 = 72.0;
 const MAX_SEGMENTS: usize = 16;
-/// Below this the split does not pay: a 2-minute master encodes in ~5 s, and
-/// the join alone costs about a second.
 const MIN_SPLIT_SECS: f64 = 180.0;
+const DEFAULT_BLOCK_WORKERS: usize = 4;
+const MAX_BLOCK_WORKERS: usize = 4;
 
-/// One half-open window of the master timeline.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Segment {
-    pub start_us: i64,
-    pub end_us: i64,
+pub(super) fn block_mixer_enabled_from(value: Option<&str>) -> bool {
+    value.is_some_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes"
+        )
+    })
 }
 
-/// Deterministic split of a master into equal windows.
-///
-/// `None` means "one encode is the right answer": a short master pays more in
-/// process startup and concatenation than it saves.
+pub(super) fn block_mixer_enabled() -> bool {
+    block_mixer_enabled_from(
+        std::env::var("PIPELINE_MUSCLES_AUDIO_BLOCK_MIXER")
+            .ok()
+            .as_deref(),
+    )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Segment {
+    pub start_sample: i64,
+    pub end_sample: i64,
+}
+
 pub(super) fn plan_segments(master_secs: f64) -> Option<Vec<Segment>> {
     if !master_secs.is_finite() || master_secs < MIN_SPLIT_SECS {
         return None;
     }
-    let master_us = (master_secs * 1_000_000.0).round() as i64;
+    let rate = crate::config::CANONICAL_SAMPLE_RATE as i64;
+    let total_samples = (master_secs * rate as f64).round() as i64;
+    if total_samples <= 0 {
+        return None;
+    }
     let count = ((master_secs / SEGMENT_TARGET_SECS).ceil() as usize).clamp(2, MAX_SEGMENTS);
     let mut segments = Vec::with_capacity(count);
     for index in 0..count {
-        let start_us = master_us * index as i64 / count as i64;
-        let end_us = master_us * (index + 1) as i64 / count as i64;
-        if end_us <= start_us {
+        let start_sample = total_samples * index as i64 / count as i64;
+        let end_sample = total_samples * (index + 1) as i64 / count as i64;
+        if end_sample <= start_sample {
             return None;
         }
-        segments.push(Segment { start_us, end_us });
+        segments.push(Segment {
+            start_sample,
+            end_sample,
+        });
     }
     Some(segments)
 }
 
-/// A chain clipped to one window. `seek_secs` is the absolute position in the
-/// source that the window starts at; `duration_secs` the part it plays.
 pub(super) struct SegmentChain {
     pub(super) path: String,
     pub(super) seek_secs: String,
-    pub(super) duration_secs: String,
-    pub(super) delay_ms: i64,
+    pub(super) duration_samples: i64,
+    pub(super) delay_samples: i64,
     pub(super) gain: String,
     pub(super) eval_mode: &'static str,
     pub(super) normalize: String,
 }
 
-/// Clip a chain to a window, or `None` when it does not overlap it.
-///
-/// The chain's timeline position is the rounded `delay_ms` the graph already
-/// uses everywhere; keeping the same rounding keeps the segmented master
-/// sample-aligned with the single-pass master to within half a millisecond.
 pub(super) fn segment_chain(chain: &ChainSpec, segment: Segment) -> Option<SegmentChain> {
-    let chain_start = chain.delay_ms.saturating_mul(1_000);
-    // A chain's timeline range is derived from its SOURCE range length: the
-    // source offsets are not timeline positions and must never be compared
-    // with the window directly.
-    let chain_end = chain_start + (chain.source_end_us - chain.source_in_us).max(0);
-    let overlap_start = chain_start.max(segment.start_us);
-    let overlap_end = chain_end.min(segment.end_us);
+    let chain_start = chain.delay_samples;
+    let chain_duration = timeline_us_to_samples((chain.source_end_us - chain.source_in_us).max(0));
+    let chain_end = chain_start.saturating_add(chain_duration);
+    let overlap_start = chain_start.max(segment.start_sample);
+    let overlap_end = chain_end.min(segment.end_sample);
     if overlap_end <= overlap_start {
         return None;
     }
-    let seek_us = chain.source_in_us + (overlap_start - chain_start);
-    let duration_us = overlap_end - overlap_start;
+    let rate = crate::config::CANONICAL_SAMPLE_RATE as i64;
+    let source_offset_samples = overlap_start - chain_start;
+    let seek_secs =
+        chain.source_in_us as f64 / 1_000_000.0 + source_offset_samples as f64 / rate as f64;
     Some(SegmentChain {
         path: chain.path.clone(),
-        seek_secs: format!("{:.6}", seek_us as f64 / 1_000_000.0),
-        duration_secs: format!("{:.6}", duration_us as f64 / 1_000_000.0),
-        delay_ms: (overlap_start - segment.start_us + 500) / 1_000,
+        seek_secs: format!("{seek_secs:.9}"),
+        duration_samples: overlap_end - overlap_start,
+        delay_samples: overlap_start - segment.start_sample,
         gain: chain.gain.clone(),
         eval_mode: chain.eval_mode,
         normalize: chain.normalize.clone(),
     })
 }
 
-/// One window's graph. Same shape as the single-pass graph, but every input is
-/// already positioned by `-ss`, so the trim is a duration instead of a source
-/// range, and the silence bed / pad / limiter cover the window only.
-fn segment_filter_script(chains: &[SegmentChain], segment_secs: f64) -> String {
-    if chains.is_empty() {
-        return format!(
-            "{};[asilence]apad=whole_dur={segment_secs},atrim=duration={segment_secs},alimiter=limit=0.95,aformat=sample_fmts=s16[aout]",
-            silence_bed_filter(segment_secs)
-        );
+pub(super) fn segment_filter_script(chains: &[SegmentChain], segment: Segment) -> String {
+    let segment_samples = segment.end_sample - segment.start_sample;
+    let rate = crate::config::CANONICAL_SAMPLE_RATE as f64;
+    let offset_secs = segment.start_sample as f64 / rate;
+    let mut parts = Vec::with_capacity(chains.len() + 2);
+    for (index, chain) in chains.iter().enumerate() {
+        parts.push(format!(
+            "[{index}:a]asetpts=PTS-STARTPTS,{normalize}atrim=end_sample={duration},adelay={delay}S|{delay}S,asetpts=PTS+{offset_secs:.9}/TB,volume='{gain}':{eval_mode},asetpts=PTS-{offset_secs:.9}/TB[a{index}]",
+            normalize = chain.normalize,
+            duration = chain.duration_samples,
+            delay = chain.delay_samples,
+            gain = chain.gain,
+            eval_mode = chain.eval_mode,
+        ));
     }
-    let mut parts: Vec<String> = chains
-        .iter()
-        .enumerate()
-        .map(|(index, chain)| {
-            format!(
-                "[{index}:a]asetpts=PTS-STARTPTS,{normalize}atrim=duration={duration},adelay={delay_ms}|{delay_ms},volume='{gain}':{eval_mode}[a{index}]",
-                normalize = chain.normalize,
-                duration = chain.duration_secs,
-                delay_ms = chain.delay_ms,
-                gain = chain.gain,
-                eval_mode = chain.eval_mode,
-            )
-        })
-        .collect();
-    parts.push(silence_bed_filter(segment_secs));
+    // A canonical silence input fixes the output sample clock even when this
+    // block contains no source chain.
+    parts.push(format!(
+        "anullsrc=r={}:cl=stereo,atrim=end_sample={segment_samples}[asilence]",
+        crate::config::CANONICAL_SAMPLE_RATE
+    ));
     let labels: String = (0..chains.len())
         .map(|index| format!("[a{index}]"))
         .chain(std::iter::once("[asilence]".to_string()))
         .collect();
     parts.push(format!(
-        "{labels}amix=inputs={}:duration=longest:normalize=0[mixed];\
-         [mixed]apad=whole_dur={segment_secs},atrim=duration={segment_secs},alimiter=limit=0.95,aformat=sample_fmts=s16[aout]",
+        "{labels}amix=inputs={}:duration=longest:normalize=0[mixed];[mixed]apad,atrim=end_sample={segment_samples},aformat=sample_fmts=flt:channel_layouts=stereo[aout]",
         chains.len() + 1
     ));
     parts.join(";")
 }
 
-/// FFmpeg's concat demuxer reads one `file '<path>'` per line; a single quote
-/// in the path would otherwise terminate the string early.
-fn concat_entry(path: &str) -> String {
-    format!("file '{}'\n", path.replace('\'', "'\\''"))
+fn block_worker_count() -> usize {
+    std::env::var("PIPELINE_MUSCLES_AUDIO_BLOCK_WORKERS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(DEFAULT_BLOCK_WORKERS)
+        .min(MAX_BLOCK_WORKERS)
 }
 
-/// Kill and reap every already-spawned window. `wait` is mandatory here:
-/// `Child::drop` leaves a zombie behind, and a failed lane must not leak 15
-/// zombies per render.
-fn kill_all(children: &mut Vec<std::process::Child>) {
-    for child in children.iter_mut() {
-        let _ = child.kill();
+fn render_pcm_block(
+    ffmpeg: &str,
+    chains: &[ChainSpec],
+    segment: Segment,
+    part: &str,
+    index: usize,
+) -> Result<(String, String), String> {
+    let segment_chains: Vec<SegmentChain> = chains
+        .iter()
+        .filter_map(|chain| segment_chain(chain, segment))
+        .collect();
+    let script_path = format!("{part}.block{index}.filter.txt");
+    let output_path = format!("{part}.block{index}.f32");
+    fs::write(
+        &script_path,
+        segment_filter_script(&segment_chains, segment),
+    )
+    .map_err(|error| format!("write PCM block filter {index}: {error}"))?;
+    let mut command = FFmpegRunner::from_ffmpeg_path(ffmpeg).ffmpeg();
+    command.args(["-hide_banner", "-loglevel", "error", "-y"]);
+    for chain in &segment_chains {
+        command.args(["-ss", chain.seek_secs.as_str(), "-i", chain.path.as_str()]);
     }
-    for mut child in children.drain(..) {
-        let _ = child.wait();
+    command.args([
+        "-filter_complex_script",
+        script_path.as_str(),
+        "-map",
+        "[aout]",
+        "-c:a",
+        "pcm_f32le",
+        "-ar",
+        &crate::config::CANONICAL_SAMPLE_RATE.to_string(),
+        "-ac",
+        "2",
+        "-f",
+        "f32le",
+        output_path.as_str(),
+    ]);
+    let output = command.output().map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        fs::remove_file(&script_path).ok();
+        fs::remove_file(&output_path).ok();
+        return Err(format!(
+            "PCM block {index} failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
     }
+    let expected_bytes = (segment.end_sample - segment.start_sample) as u64 * 2 * 4;
+    let actual_bytes = fs::metadata(&output_path)
+        .map_err(|error| {
+            fs::remove_file(&script_path).ok();
+            fs::remove_file(&output_path).ok();
+            format!("stat PCM block {index}: {error}")
+        })?
+        .len();
+    if actual_bytes != expected_bytes {
+        fs::remove_file(&script_path).ok();
+        fs::remove_file(&output_path).ok();
+        return Err(format!(
+            "PCM block {index} has {actual_bytes} bytes, expected {expected_bytes} for exact sample count"
+        ));
+    }
+    Ok((script_path, output_path))
 }
 
 impl<'a> RenderContext<'a> {
-    /// Encode a linear master as independent windows in parallel and join the
-    /// encoded packets with a stream copy.
-    ///
-    /// Failure is all-or-nothing: one failed window kills the others, deletes
-    /// every temporary and returns the failing window's stderr, so a partial
-    /// master can never be published.
+    /// Mixes independent, sample-aligned windows concurrently. Each window is
+    /// lossless PCM; only the final streaming pass owns limiter state and AAC.
     pub(super) fn render_segmented(
         &self,
         chains: &[ChainSpec],
@@ -169,157 +209,178 @@ impl<'a> RenderContext<'a> {
         prepare: PrepareTiming,
     ) -> Result<Response, RenderError> {
         let started = std::time::Instant::now();
-        let canonical_rate = crate::config::CANONICAL_SAMPLE_RATE.to_string();
-        let bitrate = &self.plan.canonical_audio_profile.bitrate;
-        let mut scratch = Scratch::default();
-        let mut children: Vec<std::process::Child> = Vec::with_capacity(segments.len());
-        let mut outputs: Vec<String> = Vec::with_capacity(segments.len());
-
-        for (index, segment) in segments.iter().enumerate() {
-            let segment_secs = (segment.end_us - segment.start_us) as f64 / 1_000_000.0;
-            let window: Vec<SegmentChain> = chains
-                .iter()
-                .filter_map(|chain| segment_chain(chain, *segment))
-                .collect();
-            let script = format!("{part}.seg{index}.filter.txt");
-            if let Err(error) = fs::write(&script, segment_filter_script(&window, segment_secs)) {
-                kill_all(&mut children);
-                return Err(RenderError::new(
-                    None,
-                    format!("write audio segment filter script: {error}"),
-                ));
-            }
-            scratch.track(script.clone());
-            let output = format!("{part}.seg{index}.m4a");
-            scratch.track(output.clone());
-
-            let mut command = FFmpegRunner::from_ffmpeg_path(self.ffmpeg).ffmpeg();
-            command.args(["-hide_banner", "-loglevel", "error", "-y"]);
-            for chain in &window {
-                // `-ss` BEFORE `-i`: demuxer seek, then accurate decode from
-                // the preceding packet. The filter trims by duration only.
-                command.args(["-ss", chain.seek_secs.as_str(), "-i", chain.path.as_str()]);
-            }
-            command.args([
-                "-filter_complex_script",
-                script.as_str(),
-                "-map",
-                "[aout]",
-                "-c:a",
-                "aac",
-                "-profile:a",
-                "aac_low",
-                "-ar",
-                canonical_rate.as_str(),
-                "-ac",
-                "2",
-                "-b:a",
-                bitrate,
-                "-t",
-                &format!("{segment_secs:.6}"),
-                output.as_str(),
-            ]);
-            let mut command = command.into_command();
-            command
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::piped());
-            match command.spawn() {
-                Ok(child) => children.push(child),
-                Err(error) => {
-                    kill_all(&mut children);
-                    return Err(RenderError::new(
-                        None,
-                        format!("render_audio_plan segment {index} failed to start: {error}"),
-                    ));
-                }
-            }
-            outputs.push(output);
-        }
-
-        // Every window is bounded by the same budget as a single pass, so a
-        // hung encoder is detected on the whole lane, not per child.
-        let deadline = std::time::Instant::now()
-            + std::time::Duration::from_secs(self.master_secs.max(0.0) as u64 / 10 + 180);
-        let mut failure: Option<String> = None;
-        for (index, child) in children.into_iter().enumerate() {
-            match wait_child_with_deadline(child, deadline, "render_audio_plan segment") {
-                Ok(output) if output.status.success() => {}
-                Ok(output) if failure.is_none() => {
-                    failure = Some(format!(
-                        "render_audio_plan segment {index} failed: {}",
-                        String::from_utf8_lossy(&output.stderr).trim()
-                    ));
-                }
-                Err(error) if failure.is_none() => failure = Some(error.to_string()),
-                _ => {}
-            }
-        }
-        if let Some(error) = failure {
-            return Err(RenderError::new(None, error));
-        }
-
-        // Join the encoded windows. `-c copy` keeps the AAC packets, `-t`
-        // drops the accumulated encoder priming past the master duration.
-        let list = format!("{part}.segments.txt");
-        let entries: String = outputs.iter().map(|path| concat_entry(path)).collect();
-        if let Err(error) = fs::write(&list, entries) {
-            return Err(RenderError::new(
-                None,
-                format!("write audio segment list: {error}"),
-            ));
-        }
-        scratch.track(list.clone());
-        let mut concat = FFmpegRunner::from_ffmpeg_path(self.ffmpeg).ffmpeg();
-        concat.args([
+        let rate = crate::config::CANONICAL_SAMPLE_RATE.to_string();
+        let total_samples = segments
+            .last()
+            .map(|segment| segment.end_sample)
+            .unwrap_or(0);
+        let mut encode = FFmpegRunner::from_ffmpeg_path(self.ffmpeg).ffmpeg();
+        encode.args([
             "-hide_banner",
             "-loglevel",
             "error",
             "-y",
             "-f",
-            "concat",
-            "-safe",
-            "0",
+            "f32le",
+            "-ar",
+            rate.as_str(),
+            "-ac",
+            "2",
             "-i",
-            list.as_str(),
-            "-c",
-            "copy",
+            "pipe:0",
+        ]);
+        encode.args([
+            "-af",
+            &format!(
+                "atrim=end_sample={total_samples},alimiter=limit=0.95,aformat=sample_fmts=s16"
+            ),
+            "-c:a",
+            "aac",
+            "-profile:a",
+            "aac_low",
+            "-ar",
+            rate.as_str(),
+            "-ac",
+            "2",
+            "-b:a",
+            &self.plan.canonical_audio_profile.bitrate,
             "-t",
-            &format!("{:.6}", self.master_secs),
+            &self.master_secs.to_string(),
             part,
         ]);
-        match concat.output() {
-            Ok(output) if output.status.success() => {}
-            Ok(output) => {
+        let mut encoder = encode.into_command();
+        encoder
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped());
+        let mut encoder = encoder.spawn().map_err(|error| {
+            RenderError::new(None, format!("start final audio encoder: {error}"))
+        })?;
+        let encoder_pid = encoder.id();
+        let mut encoder_stdin = match encoder.stdin.take() {
+            Some(stdin) => stdin,
+            None => {
+                crate::process::kill_process_tree(encoder_pid);
+                let _ = encoder.wait();
+                let _ = fs::remove_file(part);
                 return Err(RenderError::new(
                     None,
-                    format!(
-                        "render_audio_plan segment concat failed: {}",
-                        String::from_utf8_lossy(&output.stderr).trim()
-                    ),
+                    "final audio encoder stdin unavailable".to_string(),
                 ));
             }
-            Err(error) => {
+        };
+        let workers = block_worker_count();
+        let mut scratch = Scratch::default();
+        for base in (0..segments.len()).step_by(workers) {
+            let end = (base + workers).min(segments.len());
+            let next = AtomicUsize::new(base);
+            let results =
+                std::sync::Mutex::new(Vec::<(usize, Result<(String, String), String>)>::new());
+            std::thread::scope(|scope| {
+                for _ in base..end {
+                    let next = &next;
+                    let results = &results;
+                    let chains = chains;
+                    let segments = segments;
+                    let ffmpeg = self.ffmpeg;
+                    let part = part.to_string();
+                    scope.spawn(move || loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        if index >= end {
+                            break;
+                        }
+                        let result =
+                            render_pcm_block(ffmpeg, chains, segments[index], &part, index);
+                        results.lock().unwrap().push((index, result));
+                    });
+                }
+            });
+            let mut batch = results.into_inner().unwrap();
+            batch.sort_by_key(|(index, _)| *index);
+            if let Some((index, Err(error))) = batch.iter().find(|(_, result)| result.is_err()) {
+                for (_, result) in &batch {
+                    if let Ok((script, pcm)) = result {
+                        fs::remove_file(script).ok();
+                        fs::remove_file(pcm).ok();
+                    }
+                }
+                drop(encoder_stdin);
+                crate::process::kill_process_tree(encoder_pid);
+                let _ = encoder.wait();
+                let _ = fs::remove_file(part);
                 return Err(RenderError::new(
                     None,
-                    format!("render_audio_plan segment concat failed: {error}"),
+                    format!("audio block {index}: {error}"),
                 ));
+            }
+            for (_, result) in batch {
+                let (script, pcm) = result.expect("block errors were handled above");
+                scratch.track(script.clone());
+                scratch.track(pcm.clone());
+                let mut input = match fs::File::open(&pcm) {
+                    Ok(input) => input,
+                    Err(error) => {
+                        drop(encoder_stdin);
+                        crate::process::kill_process_tree(encoder_pid);
+                        let _ = encoder.wait();
+                        let _ = fs::remove_file(part);
+                        return Err(RenderError::new(None, format!("open PCM block: {error}")));
+                    }
+                };
+                if let Err(error) = std::io::copy(&mut input, &mut encoder_stdin) {
+                    drop(encoder_stdin);
+                    crate::process::kill_process_tree(encoder_pid);
+                    let _ = encoder.wait();
+                    let _ = fs::remove_file(part);
+                    return Err(RenderError::new(
+                        None,
+                        format!("stream PCM block into final encoder: {error}"),
+                    ));
+                }
+                fs::remove_file(&pcm).ok();
+                fs::remove_file(&script).ok();
             }
         }
-
-        // The whole parallel lane is one encode phase from the caller's point
-        // of view: no separate mix pass exists, and the join is a stream copy.
-        let encode_ms = started.elapsed().as_millis() as i64;
-        self.publish(
-            part,
-            EncodeTiming {
-                encode: Ok(()),
-                writer: None,
-                aac_encode_ms: encode_ms,
-                mix_ms: 0,
-                segments: Some(segments.len() as u32),
-            },
-            prepare,
-        )
+        drop(encoder_stdin);
+        // The PCM producers overlap the one final streaming encoder. Keep
+        // their elapsed wall out of the separate mix metric: the consumer's
+        // aac_encode_ms owns this lane's end-to-end phase, and downstream
+        // phase aggregation sums mix_ms + aac_encode_ms.
+        let mix_ms = 0;
+        let deadline = std::time::Instant::now()
+            + std::time::Duration::from_secs(self.master_secs.max(0.0) as u64 / 10 + 180);
+        let output = wait_child_with_deadline(encoder, deadline, "final audio limiter/AAC encode");
+        let aac_encode_ms = started.elapsed().as_millis() as i64;
+        match output {
+            Ok(output) if output.status.success() => self.publish(
+                part,
+                EncodeTiming {
+                    encode: Ok(()),
+                    writer: None,
+                    aac_encode_ms,
+                    mix_ms,
+                    recipe_version: "sample-block-mix.v1",
+                    segments: Some(segments.len() as u32),
+                },
+                prepare,
+            ),
+            Ok(output) => {
+                let _ = fs::remove_file(part);
+                Err(RenderError::new(
+                    None,
+                    format!(
+                        "final audio limiter/AAC encode failed: {}",
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ),
+                ))
+            }
+            Err(error) => {
+                let _ = fs::remove_file(part);
+                Err(RenderError::new(
+                    None,
+                    format!("final audio limiter/AAC encode failed: {error}"),
+                ))
+            }
+        }
     }
 }

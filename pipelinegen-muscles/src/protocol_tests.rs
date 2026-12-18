@@ -162,7 +162,8 @@ fn fully_populated_metadata() -> MediaMetadata {
         final_audio_sha256: Some(TEST_EXTRADATA.to_string()),
         audio_copy_eligible: Some(false),
         audio_encode_passes: Some(1),
-        audio_encode_segments: None,
+        audio_encode_segments: Some(3),
+        audio_recipe_version: Some("sample-block-mix.v1".to_string()),
         decode_ms: Some(900),
         encode_ms: Some(2400),
     }
@@ -268,6 +269,7 @@ fn metadata() -> MediaMetadata {
         audio_copy_eligible: None,
         audio_encode_passes: None,
         audio_encode_segments: None,
+        audio_recipe_version: None,
         decode_ms: None,
         encode_ms: None,
         ..Default::default()
@@ -594,7 +596,6 @@ fn manifest_packed_window_must_be_positive() {
     );
 }
 
-
 #[test]
 fn transform_receipt_requires_real_video_and_audio_application() {
     use crate::config::CopyrightTransform;
@@ -653,7 +654,12 @@ fn transform_receipt_matches_schema_when_emitted() {
         TEST_EXTRADATA.to_string(),
     );
     let emitted = serde_json::to_value(&receipt).expect("serialize receipt");
-    let mut keys: Vec<_> = emitted.as_object().expect("receipt object").keys().cloned().collect();
+    let mut keys: Vec<_> = emitted
+        .as_object()
+        .expect("receipt object")
+        .keys()
+        .cloned()
+        .collect();
     let mut declared_keys: Vec<_> = declared.keys().cloned().collect();
     keys.sort();
     declared_keys.sort();

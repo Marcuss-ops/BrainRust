@@ -69,6 +69,8 @@
       "final_audio_sha256": "0f3c5f0d0b6f9a0d7c2f4b8a1e6d3c9b5a2f8e7d4c1b0a9f8e7d6c5b4a3f2e1d",
       "audio_copy_eligible": false,
       "audio_encode_passes": 1,
+      "audio_encode_segments": 3,
+      "audio_recipe_version": "sample-block-mix.v1",
       "decode_ms": 900,
       "encode_ms": 2400
     },

@@ -472,6 +472,14 @@
           "type": "integer",
           "minimum": 0
         },
+        "audio_encode_segments": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "audio_recipe_version": {
+          "type": "string",
+          "minLength": 1
+        },
         "decode_ms": {
           "type": "integer",
           "minimum": 0
