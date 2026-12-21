@@ -113,8 +113,7 @@ impl<'a> RenderContext<'a> {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::piped());
-        let deadline = std::time::Instant::now()
-            + std::time::Duration::from_secs(self.master_secs.max(0.0) as u64 / 10 + 180);
+        let deadline = std::time::Instant::now() + audio_render_timeout(self.master_secs);
         let outcome = command.spawn().map_err(|error| {
             let _ = fs::remove_file(&filter_script);
             RenderError::new(

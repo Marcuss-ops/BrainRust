@@ -347,8 +347,7 @@ impl<'a> RenderContext<'a> {
         // aac_encode_ms owns this lane's end-to-end phase, and downstream
         // phase aggregation sums mix_ms + aac_encode_ms.
         let mix_ms = 0;
-        let deadline = std::time::Instant::now()
-            + std::time::Duration::from_secs(self.master_secs.max(0.0) as u64 / 10 + 180);
+        let deadline = std::time::Instant::now() + audio_render_timeout(self.master_secs);
         let output = wait_child_with_deadline(encoder, deadline, "final audio limiter/AAC encode");
         let aac_encode_ms = started.elapsed().as_millis() as i64;
         match output {

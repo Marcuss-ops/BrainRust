@@ -30,6 +30,24 @@ use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
 
+/// Bound long-form audio renders without treating a short benchmark speed as
+/// a fixed throughput guarantee. The plan duration covers slow decoders and
+/// concurrent PCM producers; the fixed margin covers probing and AAC flush.
+/// A hard six-hour ceiling still terminates a wedged FFmpeg process.
+pub(super) fn audio_render_timeout(master_secs: f64) -> std::time::Duration {
+    const FIXED_MARGIN_SECS: f64 = 10.0 * 60.0;
+    const MAX_TIMEOUT_SECS: f64 = 6.0 * 60.0 * 60.0;
+    let duration_secs = if master_secs.is_finite() {
+        master_secs.max(0.0)
+    } else {
+        0.0
+    };
+    let timeout_secs = (duration_secs * 3.0 + FIXED_MARGIN_SECS)
+        .ceil()
+        .clamp(FIXED_MARGIN_SECS, MAX_TIMEOUT_SECS);
+    std::time::Duration::from_secs(timeout_secs as u64)
+}
+
 // The plan carries gains in dB, while the FFmpeg volume filter treats a plain
 // number as a linear multiplier (volume=0 silences the stream, and negative
 // "gains" would invert/amplify instead of attenuating). Convert at the
@@ -536,8 +554,7 @@ impl EncodeRun {
             encode_started,
             mix_started,
         } = self;
-        let encode_deadline = std::time::Instant::now()
-            + std::time::Duration::from_secs(master_secs.max(0.0) as u64 / 10 + 180);
+        let encode_deadline = std::time::Instant::now() + audio_render_timeout(master_secs);
         let encode_output =
             wait_child_with_deadline(encode, encode_deadline, "render_audio_plan encode");
         let aac_encode_ms = encode_started.elapsed().as_millis() as i64;
