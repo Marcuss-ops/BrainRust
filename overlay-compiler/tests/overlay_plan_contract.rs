@@ -981,8 +981,10 @@ struct ProtocolFixture {
 
 #[test]
 fn the_cross_repo_protocol_fixtures_cover_chart_layouts_and_visual_recipes() {
+    // The protocol contract is vendored in this repository so standalone CI
+    // checkouts can run this test without the adjacent workspace copy.
     let manifest_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../contracts/overlay-v2/manifest.json");
+        .join("../contracts/overlay-v2/manifest.json");
     let manifest: ProtocolManifest =
         serde_json::from_str(&std::fs::read_to_string(&manifest_path).expect("protocol manifest"))
             .expect("protocol manifest schema");
@@ -994,7 +996,7 @@ fn the_cross_repo_protocol_fixtures_cover_chart_layouts_and_visual_recipes() {
         assert_eq!(fixture.kind, "brainrust_request", "{}", fixture.id);
 
         let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
+            .join("..")
             .join(&fixture.source);
         let raw = std::fs::read_to_string(&source)
             .unwrap_or_else(|error| panic!("{}: {error}", fixture.id));

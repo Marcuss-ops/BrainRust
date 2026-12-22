@@ -59,7 +59,9 @@ def run(cmd: list[str], cwd: str = REPO_ROOT) -> subprocess.CompletedProcess:
 
 
 def rust_files() -> list[str]:
-    out = run(["git", "ls-files", "--", "*.rs"]).stdout
+    # Container CI checkouts are owned by another uid; pass the exemption on
+    # the command line instead of relying on the runner's global git config.
+    out = run(["git", "-c", "safe.directory=*", "ls-files", "--", "*.rs"]).stdout
     return [p for p in out.splitlines() if p]
 
 

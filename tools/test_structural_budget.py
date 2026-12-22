@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -23,6 +24,19 @@ def exception(owner="owner", motivation="motivation", **kwargs):
 
 
 class StructuralBudgetTest(unittest.TestCase):
+    def test_production_files_pass_the_safe_directory_exemption(self):
+        # BR-NEW-07: container CI runs git ls-files from a checkout owned by
+        # another uid, so the runner's global safe.directory is not visible.
+        completed = mock.Mock(stdout="crate/src/a.rs\ncrate/tests/b.rs\n")
+        with mock.patch.object(rust_metrics.subprocess, "run", return_value=completed) as run:
+            paths = rust_metrics.production_files("/repo")
+        command = run.call_args.args[0]
+        self.assertEqual(
+            command[:5],
+            ["git", "-c", "safe.directory=*", "-C", "/repo"],
+        )
+        self.assertEqual(paths, ["crate/src/a.rs"])
+
     def test_baselined_violations_pass_unchanged(self):
         measured = {
             "crate/src/a.rs": file_entry(

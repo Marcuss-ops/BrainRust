@@ -24,7 +24,9 @@ jobs:
     - name: Install ICU4C development package and provisioning tools
       run: |
         apt-get update
-        apt-get install -y --no-install-recommends libicu-dev pkg-config python3 python3-venv
+        # ffmpeg is required by pipelinegen-muscles/tests/preflight.rs: without
+        # it those tests fail with ENOENT instead of exercising the gate.
+        apt-get install -y --no-install-recommends ffmpeg libicu-dev pkg-config python3 python3-venv
 
     # The canonical major is ICU_MAJOR (72, Bookworm). Refuse to test against
     # a host that disagrees instead of silently producing a different ABI.
