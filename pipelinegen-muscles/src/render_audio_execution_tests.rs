@@ -747,7 +747,7 @@ fn stem_filter_script_remaps_stream_indices_to_stem_local_inputs() {
     assert!(script.contains("[1:a]atrim=start=0:end=1"), "{script}");
     assert!(!script.contains("[2:a]"), "{script}");
     assert!(
-        script.contains("[a0][a1][asilence]amix=inputs=3"),
+        script.contains("[asilence][a0][a1]amix=inputs=3"),
         "{script}"
     );
 }

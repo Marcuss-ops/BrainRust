@@ -196,9 +196,11 @@ fn single_pass_filter_script(chains: &[ChainSpec], master_secs: f64) -> String {
         })
         .collect();
     parts.push(silence_bed_filter(master_secs));
-    let labels: String = (0..chains.len())
-        .map(|index| format!("[a{index}]"))
-        .chain(std::iter::once("[asilence]".to_string()))
+    // Place [asilence] FIRST in amix: on FFmpeg 7.0.2-static, when the first
+    // input starts after t=0 (adelay > 0) and is trimmed, amix terminates the
+    // stem at that delay and drops every delayed clip in the stem.
+    let labels: String = std::iter::once("[asilence]".to_string())
+        .chain((0..chains.len()).map(|index| format!("[a{index}]")))
         .collect();
     parts.push(format!(
         "{labels}amix=inputs={}:duration=longest:normalize=0[mixed];\
@@ -278,9 +280,10 @@ fn stem_filter_script(chains: &[ChainSpec], master_secs: f64) -> String {
         })
         .collect();
     parts.push(silence_bed_filter(master_secs));
-    let labels: String = (0..chains.len())
-        .map(|index| format!("[a{index}]"))
-        .chain(std::iter::once("[asilence]".to_string()))
+    // Place [asilence] FIRST in amix so a delayed [a0] never truncates the stem
+    // on FFmpeg 7.0.2-static (observed dropping stems 1..3 completely).
+    let labels: String = std::iter::once("[asilence]".to_string())
+        .chain((0..chains.len()).map(|index| format!("[a{index}]")))
         .collect();
     parts.push(format!(
         "{labels}amix=inputs={}:duration=longest:normalize=0[mixed];\

@@ -113,9 +113,10 @@ pub(super) fn segment_filter_script(chains: &[SegmentChain], segment: Segment) -
         "anullsrc=r={}:cl=stereo,atrim=end_sample={segment_samples}[asilence]",
         crate::config::CANONICAL_SAMPLE_RATE
     ));
-    let labels: String = (0..chains.len())
-        .map(|index| format!("[a{index}]"))
-        .chain(std::iter::once("[asilence]".to_string()))
+    // Place [asilence] FIRST in amix so a delayed [a0] never truncates the block
+    // on FFmpeg 7.0.2-static.
+    let labels: String = std::iter::once("[asilence]".to_string())
+        .chain((0..chains.len()).map(|index| format!("[a{index}]")))
         .collect();
     parts.push(format!(
         "{labels}amix=inputs={}:duration=longest:normalize=0[mixed];[mixed]apad,atrim=end_sample={segment_samples},aformat=sample_fmts=flt:channel_layouts=stereo[aout]",
