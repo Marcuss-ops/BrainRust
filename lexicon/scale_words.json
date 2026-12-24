@@ -81,9 +81,22 @@
     "persen"
   ],
   "percentage_words": [
-    "percent", "%", "per cent", "per cento", "percento", "por ciento", "por cento",
-    "pour cent", "prozent", "procent", "procenty", "procentów",
-    "процент", "процента", "процентов", "persen"
+    "percent",
+    "%",
+    "per cent",
+    "per cento",
+    "percento",
+    "por ciento",
+    "por cento",
+    "pour cent",
+    "prozent",
+    "procent",
+    "procenty",
+    "procentów",
+    "процент",
+    "процента",
+    "процентов",
+    "persen"
   ],
   "currency_words": [
     "dollars",
@@ -92,14 +105,350 @@
     "yen"
   ],
   "measurement_units": [
-    "km", "km/h", "kmh", "kilometri", "kilometro", "kilometers", "kilometres", "kilometer",
-    "mph", "miles", "mile", "miglia",
-    "m", "metri", "metro", "meters", "metres", "meter",
-    "cm", "mm", "ml", "litri", "litro", "liters", "litres", "liter", "litre",
-    "kg", "mg", "chilogrammi", "chilogrammo", "kilograms", "kilogram", "kilos",
-    "g", "grammi", "grammo", "grams", "gram",
-    "tonnellate", "tonnellata", "tonnes", "tonne", "tons", "ton",
-    "ettari", "ettaro", "hectares", "hectare",
-    "км", "м", "см", "мм", "кг", "г", "т", "литров", "литра", "литр", "тонн", "тонны", "градусов", "градуса", "°c", "°f", "celsius", "fahrenheit"
+    "km",
+    "km/h",
+    "kmh",
+    "kilometri",
+    "kilometro",
+    "kilometers",
+    "kilometres",
+    "kilometer",
+    "mph",
+    "miles",
+    "mile",
+    "miglia",
+    "m",
+    "metri",
+    "metro",
+    "meters",
+    "metres",
+    "meter",
+    "cm",
+    "mm",
+    "ml",
+    "litri",
+    "litro",
+    "liters",
+    "litres",
+    "liter",
+    "litre",
+    "kg",
+    "mg",
+    "chilogrammi",
+    "chilogrammo",
+    "kilograms",
+    "kilogram",
+    "kilos",
+    "g",
+    "grammi",
+    "grammo",
+    "grams",
+    "gram",
+    "tonnellate",
+    "tonnellata",
+    "tonnes",
+    "tonne",
+    "tons",
+    "ton",
+    "ettari",
+    "ettaro",
+    "hectares",
+    "hectare",
+    "км",
+    "м",
+    "см",
+    "мм",
+    "кг",
+    "г",
+    "т",
+    "литров",
+    "литра",
+    "литр",
+    "тонн",
+    "тонны",
+    "градусов",
+    "градуса",
+    "°c",
+    "°f",
+    "celsius",
+    "fahrenheit"
+  ],
+  "quantity_suffixes": [
+    {
+      "suffix": "percent",
+      "kind": "PERCENT"
+    },
+    {
+      "suffix": "per cent",
+      "kind": "PERCENT"
+    },
+    {
+      "suffix": "per cento",
+      "kind": "PERCENT"
+    },
+    {
+      "suffix": "pour cent",
+      "kind": "PERCENT"
+    },
+    {
+      "suffix": "por cento",
+      "kind": "PERCENT"
+    },
+    {
+      "suffix": "percento",
+      "kind": "PERCENT"
+    },
+    {
+      "suffix": "prozent",
+      "kind": "PERCENT"
+    },
+    {
+      "suffix": "procent",
+      "kind": "PERCENT"
+    },
+    {
+      "suffix": "procenty",
+      "kind": "PERCENT"
+    },
+    {
+      "suffix": "procentów",
+      "kind": "PERCENT"
+    },
+    {
+      "suffix": "процентов",
+      "kind": "PERCENT"
+    },
+    {
+      "suffix": "процента",
+      "kind": "PERCENT"
+    },
+    {
+      "suffix": "процент",
+      "kind": "PERCENT"
+    },
+    {
+      "suffix": "persen",
+      "kind": "PERCENT"
+    },
+    {
+      "suffix": "dollars",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "dollar",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "dollaro",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "dollari",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "dólar",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "dólares",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "dolares",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "euros",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "euro",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "pounds",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "pound",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "libra",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "libras",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "yen",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "yenes",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "iene",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "рублей",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "рубля",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "usd",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "eur",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "gbp",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "jpy",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "million",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "billion",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "trillion",
+      "kind": "MONEY"
+    },
+    {
+      "suffix": "mille",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "milioni",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "millions",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "orders",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "people",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "votes",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "ordini",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "persone",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "ans",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "jahre",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "bestellungen",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "años",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "personas",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "pessoas",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "personnes",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "menschen",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "mensen",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "osób",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "человек",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "kişi",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "insan",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "orang",
+      "kind": "NUMBER"
+    },
+    {
+      "suffix": "years",
+      "kind": "TIME"
+    },
+    {
+      "suffix": "year",
+      "kind": "TIME"
+    },
+    {
+      "suffix": "days",
+      "kind": "TIME"
+    },
+    {
+      "suffix": "day",
+      "kind": "TIME"
+    },
+    {
+      "suffix": "hours",
+      "kind": "TIME"
+    },
+    {
+      "suffix": "hour",
+      "kind": "TIME"
+    },
+    {
+      "suffix": "minutes",
+      "kind": "TIME"
+    },
+    {
+      "suffix": "minute",
+      "kind": "TIME"
+    }
   ]
 }

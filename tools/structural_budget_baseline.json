@@ -10,9 +10,7 @@
         }
       },
       "motivation": "Cohesive module frozen at adoption 2026-11-29 by BR-RES-03; the value may only shrink, never grow.",
-      "owner": "workspace",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "workspace"
     },
     "mediasampler/src/rank.rs": {
       "functions": {
@@ -24,9 +22,7 @@
         }
       },
       "motivation": "Cohesive module frozen at adoption 2026-11-29 by BR-RES-03; the value may only shrink, never grow.",
-      "owner": "workspace",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "workspace"
     },
     "mediasampler/src/sampler/scoring.rs": {
       "functions": {
@@ -38,9 +34,7 @@
         }
       },
       "motivation": "Cohesive module frozen at adoption 2026-11-29 by BR-RES-03; the value may only shrink, never grow.",
-      "owner": "workspace",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "workspace"
     },
     "ndjson-stdio/src/lib.rs": {
       "functions": {
@@ -52,9 +46,7 @@
         }
       },
       "motivation": "Cohesive module frozen at adoption 2026-11-29 by BR-RES-03; the value may only shrink, never grow.",
-      "owner": "workspace",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "workspace"
     },
     "overlay-compiler/src/chapter_bullet.rs": {
       "functions": {
@@ -72,9 +64,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_composition/validate.rs": {
       "file_loc": 965,
@@ -129,9 +119,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/editorial.rs": {
       "functions": {
@@ -143,9 +131,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/planner/admission.rs": {
       "file_loc": 993,
@@ -188,9 +174,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/planner/attachments.rs": {
       "functions": {
@@ -202,9 +186,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/planner/candidates.rs": {
       "file_loc": 1092,
@@ -217,9 +199,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/planner/candidates/editorial.rs": {
       "functions": {
@@ -237,9 +217,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/planner/coalesce.rs": {
       "file_loc": 1012,
@@ -276,9 +254,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/planner/gap_pacing.rs": {
       "functions": {
@@ -296,9 +272,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/planner/map_groups.rs": {
       "functions": {
@@ -316,9 +290,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/planner/media.rs": {
       "functions": {
@@ -336,9 +308,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/planner/micro_summary.rs": {
       "functions": {
@@ -350,9 +320,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/planner/mod.rs": {
       "functions": {
@@ -376,9 +344,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/planner/presentation.rs": {
       "functions": {
@@ -408,9 +374,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/planner/presentation/split_text.rs": {
       "functions": {
@@ -434,9 +398,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/planner/visual_recipes.rs": {
       "file_loc": 825,
@@ -449,9 +411,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/projection/numeric.rs": {
       "functions": {
@@ -481,9 +441,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/projection/scenes.rs": {
       "functions": {
@@ -507,9 +465,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/request/validation.rs": {
       "functions": {
@@ -527,9 +483,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/editorial_plan_v2/response.rs": {
       "functions": {
@@ -553,9 +507,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/map.rs": {
       "functions": {
@@ -573,9 +525,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/map/timing.rs": {
       "functions": {
@@ -599,9 +549,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "overlay-compiler/src/numeric.rs": {
       "functions": {
@@ -613,29 +561,7 @@
         }
       },
       "motivation": "Editorial planner surface frozen at adoption 2026-11-29; any split needs the golden parity of the overlay plan (BR-HOT-01, BR-RES-05).",
-      "owner": "overlay-compiler",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
-    },
-    "pipelinegen-muscles/src/cut.rs": {
-      "functions": {
-        "cut_batch": {
-          "cc": 28,
-          "cognitive": 47,
-          "fn_loc": 157,
-          "params": 1
-        },
-        "cut_one": {
-          "cc": 34,
-          "cognitive": 66,
-          "fn_loc": 197,
-          "params": 1
-        }
-      },
-      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "overlay-compiler"
     },
     "pipelinegen-muscles/src/encoder.rs": {
       "functions": {
@@ -647,9 +573,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/manifest_projection.rs": {
       "functions": {
@@ -661,9 +585,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/preflight.rs": {
       "functions": {
@@ -681,29 +603,19 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/probe.rs": {
       "functions": {
         "probe_file": {
-          "cc": 9,
-          "cognitive": 2,
-          "fn_loc": 162,
+          "cc": 5,
+          "cognitive": 0,
+          "fn_loc": 149,
           "params": 2
-        },
-        "validate_output": {
-          "cc": 36,
-          "cognitive": 57,
-          "fn_loc": 107,
-          "params": 7
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/process.rs": {
       "functions": {
@@ -715,9 +627,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/protocol/overlay.rs": {
       "functions": {
@@ -729,9 +639,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/render_audio_execution.rs": {
       "functions": {
@@ -743,9 +651,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/render_audio_execution/render_context.rs": {
       "functions": {
@@ -757,23 +663,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
-    },
-    "pipelinegen-muscles/src/render_audio_execution/segmented.rs": {
-      "functions": {
-        "render_segmented": {
-          "cc": 23,
-          "cognitive": 37,
-          "fn_loc": 155,
-          "params": 6
-        }
-      },
-      "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/render_audio_execution/sources.rs": {
       "functions": {
@@ -785,9 +675,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/render_audio_plan.rs": {
       "functions": {
@@ -805,9 +693,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/render_audio_probe.rs": {
       "functions": {
@@ -819,9 +705,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/render_stock_canonical_executor.rs": {
       "functions": {
@@ -845,9 +729,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/render_stock_canonical_plan.rs": {
       "functions": {
@@ -859,9 +741,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/render_stock_effects.rs": {
       "functions": {
@@ -873,9 +753,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/transform_assemble.rs": {
       "functions": {
@@ -893,9 +771,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/transform_manifest.rs": {
       "functions": {
@@ -913,9 +789,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "pipelinegen-muscles/src/transform_mux.rs": {
       "functions": {
@@ -927,9 +801,7 @@
         }
       },
       "motivation": "Worker transforms frozen at adoption 2026-11-29; outcome semantics are handled by BR-RES-07 before any structural split.",
-      "owner": "pipelinegen-muscles",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "pipelinegen-muscles"
     },
     "script-qa/src/gate.rs": {
       "functions": {
@@ -941,9 +813,7 @@
         }
       },
       "motivation": "Cohesive module frozen at adoption 2026-11-29 by BR-RES-03; the value may only shrink, never grow.",
-      "owner": "workspace",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "workspace"
     },
     "semantic-core/src/bullets.rs": {
       "functions": {
@@ -955,9 +825,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/chart_cues.rs": {
       "functions": {
@@ -969,9 +837,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/content_fingerprint.rs": {
       "functions": {
@@ -989,9 +855,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/cue_timing.rs": {
       "functions": {
@@ -1015,9 +879,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/cue_timing/subtitles.rs": {
       "functions": {
@@ -1041,9 +903,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/dates/month_word.rs": {
       "functions": {
@@ -1079,9 +939,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/dates/numeric.rs": {
       "functions": {
@@ -1093,12 +951,9 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/dates/relative.rs": {
-      "file_loc": 822,
       "functions": {
         "amount_at": {
           "cc": 13,
@@ -1138,9 +993,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/dates/resolve.rs": {
       "functions": {
@@ -1152,9 +1005,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/entity_capabilities.rs": {
       "functions": {
@@ -1166,9 +1017,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/entity_linker.rs": {
       "functions": {
@@ -1186,9 +1035,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/entity_linker/linking.rs": {
       "functions": {
@@ -1206,9 +1053,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/entity_type_terms.rs": {
       "functions": {
@@ -1220,9 +1065,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/lexicon.rs": {
       "functions": {
@@ -1234,9 +1077,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/lexicon/profiles.rs": {
       "functions": {
@@ -1248,9 +1089,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/localized_identity.rs": {
       "functions": {
@@ -1274,9 +1113,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/numbers.rs": {
       "functions": {
@@ -1294,9 +1131,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/phrase_impact.rs": {
       "file_loc": 1144,
@@ -1321,9 +1156,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/phrase_impact/chapters.rs": {
       "functions": {
@@ -1341,9 +1174,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/phrase_impact/highlights.rs": {
       "functions": {
@@ -1355,9 +1186,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/phrase_impact/scoring.rs": {
       "functions": {
@@ -1369,9 +1198,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/phrase_impact/selection.rs": {
       "functions": {
@@ -1383,9 +1210,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/phrase_impact_tests/corpus_metrics.rs": {
       "functions": {
@@ -1403,9 +1228,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/phrase_impact_tests/summary.rs": {
       "functions": {
@@ -1417,9 +1240,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/phrase_select/selection.rs": {
       "functions": {
@@ -1449,9 +1270,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/phrase_select/tokenize.rs": {
       "functions": {
@@ -1463,9 +1282,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-core/src/sentences.rs": {
       "functions": {
@@ -1489,9 +1306,7 @@
         }
       },
       "motivation": "Legacy extractive/editorial branches stay until the parity corpus of BR-HOT-01 can prove an equivalence-preserving extraction.",
-      "owner": "semantic-core",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-core"
     },
     "semantic-engine/src/ages.rs": {
       "functions": {
@@ -1503,9 +1318,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/attributes.rs": {
       "functions": {
@@ -1523,9 +1336,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/cache/disk.rs": {
       "functions": {
@@ -1537,9 +1348,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/candidates.rs": {
       "functions": {
@@ -1557,9 +1366,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/candidates/contextual.rs": {
       "functions": {
@@ -1589,9 +1396,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/candidates/contextual/helpers.rs": {
       "functions": {
@@ -1603,9 +1408,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/candidates/contextual/visual_queries.rs": {
       "functions": {
@@ -1623,9 +1426,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/chart_rules.rs": {
       "functions": {
@@ -1649,9 +1450,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/consolidate.rs": {
       "functions": {
@@ -1663,9 +1462,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/consolidate/concepts.rs": {
       "functions": {
@@ -1683,9 +1480,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/consolidate/contextual_queries.rs": {
       "functions": {
@@ -1703,9 +1498,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/consolidate/contextual_queries/enrich.rs": {
       "functions": {
@@ -1717,9 +1510,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/consolidate/identities.rs": {
       "functions": {
@@ -1731,9 +1522,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/consolidate/producers.rs": {
       "functions": {
@@ -1757,9 +1546,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/consolidate/recipes.rs": {
       "file_loc": 1064,
@@ -1808,9 +1595,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/consolidate/recipes/quotes.rs": {
       "functions": {
@@ -1822,9 +1607,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/consolidate/timeline.rs": {
       "functions": {
@@ -1842,9 +1625,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/discourse/references.rs": {
       "functions": {
@@ -1856,9 +1637,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/discourse/resolution.rs": {
       "functions": {
@@ -1888,9 +1667,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/discourse/threads.rs": {
       "functions": {
@@ -1902,9 +1679,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/entity_fact_resolver.rs": {
       "functions": {
@@ -1922,9 +1697,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/events/extract.rs": {
       "functions": {
@@ -1936,9 +1709,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/events/merge.rs": {
       "functions": {
@@ -1950,9 +1721,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/events/proximity.rs": {
       "functions": {
@@ -1976,9 +1745,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/events_tests/multilingual.rs": {
       "functions": {
@@ -1990,9 +1757,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/facts.rs": {
       "functions": {
@@ -2022,9 +1787,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/grouping/causal.rs": {
       "functions": {
@@ -2042,9 +1805,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/grouping/chronological.rs": {
       "functions": {
@@ -2056,9 +1817,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/grouping/comparison.rs": {
       "functions": {
@@ -2076,9 +1835,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/grouping/numbered.rs": {
       "functions": {
@@ -2090,9 +1847,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/grouping/ordered.rs": {
       "functions": {
@@ -2104,9 +1859,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/grouping/process.rs": {
       "functions": {
@@ -2124,9 +1877,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/groups/charts.rs": {
       "functions": {
@@ -2156,9 +1907,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/groups/charts/metadata.rs": {
       "functions": {
@@ -2176,9 +1925,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/groups/charts/series.rs": {
       "functions": {
@@ -2214,9 +1961,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/identity_lookup.rs": {
       "functions": {
@@ -2228,9 +1973,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/legal.rs": {
       "functions": {
@@ -2254,9 +1997,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/lib.rs": {
       "functions": {
@@ -2274,9 +2015,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/micro.rs": {
       "file_loc": 952,
@@ -2295,9 +2034,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/person_relations.rs": {
       "functions": {
@@ -2309,9 +2046,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/places.rs": {
       "functions": {
@@ -2323,9 +2058,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/proposals.rs": {
       "functions": {
@@ -2337,9 +2070,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/protocol/worker.rs": {
       "functions": {
@@ -2351,9 +2082,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/quantities.rs": {
       "functions": {
@@ -2389,9 +2118,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/relations.rs": {
       "functions": {
@@ -2403,9 +2130,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/roles.rs": {
       "functions": {
@@ -2417,9 +2142,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/routes/extract.rs": {
       "functions": {
@@ -2437,9 +2160,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/routes/merge.rs": {
       "functions": {
@@ -2451,9 +2172,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/scene_content.rs": {
       "functions": {
@@ -2465,9 +2184,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/scene_facts.rs": {
       "functions": {
@@ -2479,9 +2196,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "semantic-engine/src/story.rs": {
       "functions": {
@@ -2499,9 +2214,7 @@
         }
       },
       "motivation": "Stage orchestration frozen at adoption 2026-11-29; per-stage work is tracked by BR-RES-08 and the complexity splits by BR-HOT-01.",
-      "owner": "semantic-engine",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "semantic-engine"
     },
     "visualner/src/analysis.rs": {
       "functions": {
@@ -2519,9 +2232,7 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
     "visualner/src/extractor/location.rs": {
       "functions": {
@@ -2533,9 +2244,7 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
     "visualner/src/extractor/names.rs": {
       "functions": {
@@ -2559,9 +2268,7 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
     "visualner/src/extractor/phrases.rs": {
       "functions": {
@@ -2585,9 +2292,7 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
     "visualner/src/extractor/phrases/generic.rs": {
       "functions": {
@@ -2605,9 +2310,7 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
     "visualner/src/extractor/phrases/named.rs": {
       "functions": {
@@ -2619,9 +2322,7 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
     "visualner/src/extractor/phrases/works.rs": {
       "functions": {
@@ -2651,12 +2352,10 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
     "visualner/src/extractor/pipeline.rs": {
-      "file_loc": 1034,
+      "file_loc": 1033,
       "functions": {
         "add_nested_curated_places": {
           "cc": 12,
@@ -2673,7 +2372,7 @@
         "build_candidate_pool": {
           "cc": 36,
           "cognitive": 123,
-          "fn_loc": 188,
+          "fn_loc": 187,
           "params": 1
         },
         "is_era_marker_person": {
@@ -2702,12 +2401,9 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
-    "visualner/src/extractor/pipeline/names.rs": {
-      "file_loc": 2444,
+    "visualner/src/extractor/pipeline/person_context/aliases.rs": {
       "functions": {
         "collect_explicit_person_aliases": {
           "cc": 24,
@@ -2715,64 +2411,10 @@
           "fn_loc": 157,
           "params": 5
         },
-        "context_person_mentions": {
-          "cc": 58,
-          "cognitive": 207,
-          "fn_loc": 225,
-          "params": 5
-        },
-        "demote_compound_persons": {
-          "cc": 33,
-          "cognitive": 121,
-          "fn_loc": 122,
-          "params": 4
-        },
-        "drop_name_fragments": {
-          "cc": 37,
-          "cognitive": 127,
-          "fn_loc": 142,
-          "params": 4
-        },
-        "flush_name_run": {
-          "cc": 35,
-          "cognitive": 111,
-          "fn_loc": 151,
-          "params": 6
-        },
-        "mark_contextual_organizations": {
-          "cc": 9,
-          "cognitive": 30,
-          "fn_loc": 39,
-          "params": 4
-        },
-        "mark_contextual_persons": {
-          "cc": 25,
-          "cognitive": 77,
-          "fn_loc": 92,
-          "params": 4
-        },
-        "mark_subject_organizations": {
-          "cc": 23,
-          "cognitive": 73,
-          "fn_loc": 122,
-          "params": 5
-        },
-        "nearest_name_run_within": {
-          "cc": 12,
-          "cognitive": 39,
-          "fn_loc": 35,
-          "params": 6
-        },
-        "parsed_token": {
-          "cc": 1,
-          "cognitive": 0,
-          "fn_loc": 14,
-          "params": 9
-        },
         "promote_person_alias_entities": {
-          "cc": 26,
-          "cognitive": 88,
-          "fn_loc": 140,
+          "cc": 23,
+          "cognitive": 76,
+          "fn_loc": 137,
           "params": 5
         },
         "script_person_tokens": {
@@ -2783,9 +2425,85 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-16",
-      "reconciled_reason": "Snapshot rebased to the measured value on 2026-12-16 after feature commits landed without a baseline update: the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/pipeline/person_context/appositions.rs": {
+      "functions": {
+        "demote_compound_persons": {
+          "cc": 33,
+          "cognitive": 121,
+          "fn_loc": 120,
+          "params": 4
+        },
+        "drop_name_fragments": {
+          "cc": 37,
+          "cognitive": 127,
+          "fn_loc": 142,
+          "params": 4
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/pipeline/person_context/mentions.rs": {
+      "functions": {
+        "mark_contextual_persons": {
+          "cc": 25,
+          "cognitive": 77,
+          "fn_loc": 92,
+          "params": 4
+        },
+        "synthesize_multi_token_alias_mentions": {
+          "cc": 16,
+          "cognitive": 61,
+          "fn_loc": 69,
+          "params": 5
+        },
+        "synthesize_single_token_mentions": {
+          "cc": 28,
+          "cognitive": 95,
+          "fn_loc": 102,
+          "params": 5
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/pipeline/person_context/name_runs.rs": {
+      "functions": {
+        "flush_name_run": {
+          "cc": 35,
+          "cognitive": 111,
+          "fn_loc": 151,
+          "params": 6
+        },
+        "nearest_name_run_within": {
+          "cc": 12,
+          "cognitive": 39,
+          "fn_loc": 35,
+          "params": 6
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
+    },
+    "visualner/src/extractor/pipeline/person_context/organizations.rs": {
+      "functions": {
+        "mark_contextual_organizations": {
+          "cc": 9,
+          "cognitive": 30,
+          "fn_loc": 39,
+          "params": 4
+        },
+        "mark_subject_organizations": {
+          "cc": 23,
+          "cognitive": 73,
+          "fn_loc": 122,
+          "params": 5
+        }
+      },
+      "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
+      "owner": "visualner"
     },
     "visualner/src/extractor/pos.rs": {
       "functions": {
@@ -2797,9 +2515,7 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
     "visualner/src/extractor/tokenizer.rs": {
       "functions": {
@@ -2811,9 +2527,7 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
     "visualner/src/extractor/validation.rs": {
       "functions": {
@@ -2831,9 +2545,7 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
     "visualner/src/extractor/values.rs": {
       "functions": {
@@ -2863,9 +2575,7 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
     "visualner/src/extractor/values/classify.rs": {
       "functions": {
@@ -2877,9 +2587,7 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
     "visualner/src/extractor_tests/places_locations.rs": {
       "functions": {
@@ -2891,9 +2599,7 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
     "visualner/src/spellout.rs": {
       "functions": {
@@ -2911,9 +2617,7 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     },
     "visualner/src/spellout/compose.rs": {
       "functions": {
@@ -2931,9 +2635,7 @@
         }
       },
       "motivation": "Lexical scanners are declarative tables; BR-HOT-01 forbids splitting them without a corpus, so the measured value is frozen.",
-      "owner": "visualner",
-      "reconciled_at": "2026-12-03",
-      "reconciled_reason": "Snapshot rebased to the measured value on 78be68d after the CI outage: the gate had not run since adoption (fmt failed first), so the frozen value was stale. Thresholds did not change; the ratchet resumes here."
+      "owner": "visualner"
     }
   },
   "version": 1

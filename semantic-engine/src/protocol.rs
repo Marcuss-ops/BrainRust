@@ -37,6 +37,8 @@ const CACHE_ENTRIES: usize = 256;
 
 #[derive(Deserialize)]
 struct Envelope {
+    #[serde(default)]
+    request_id: Option<String>,
     operation: String,
 }
 

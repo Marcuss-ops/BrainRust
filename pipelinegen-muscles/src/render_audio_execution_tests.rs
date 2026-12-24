@@ -319,12 +319,12 @@ fn pcm_blocks_match_one_pass_mix_and_publish_one_aac_encode() {
         }
         right.read_exact(&mut right_buf[..count]).unwrap();
         for (a, b) in left_buf[..count]
-            .chunks_exact(4)
-            .zip(right_buf[..count].chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(right_buf[..count].as_chunks::<4>().0.iter())
         {
-            let error = (f32::from_le_bytes(a.try_into().unwrap())
-                - f32::from_le_bytes(b.try_into().unwrap()))
-            .abs();
+            let error = (f32::from_le_bytes(*a) - f32::from_le_bytes(*b)).abs();
             squared_error += f64::from(error * error);
             samples += 1;
             peak_error = peak_error.max(error);

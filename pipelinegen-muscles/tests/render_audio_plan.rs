@@ -570,6 +570,9 @@ fn render_audio_plan_longform_linear_plan_encodes_in_parallel_segments() {
     if !ffmpeg_available() {
         return;
     }
+    // The bounded block mixer is opt-in through this variable; the parallel
+    // segment lane only runs when it is enabled.
+    std::env::set_var("PIPELINE_MUSCLES_AUDIO_BLOCK_MIXER", "1");
     let dir = work_dir("linear-segments");
     let vo = make_long_voiceover(&dir, 60);
     // 4 minutes: ceil(240 / 72) = 4 windows of 60 s.

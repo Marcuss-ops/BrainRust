@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::types::{ExtractOptions, VisualEntity};
 
-use self::names::context_person_mentions;
+use self::person_context::context_person_mentions;
 use super::location::{is_phrase_breaking_byte, mark_contextual_locations, starts_uppercase};
 use super::names::{is_heading_surface, is_known_place, is_name_particle, opens_organization_name};
 use super::phrases::{
@@ -1027,7 +1027,7 @@ fn word_before(tokens: &[Token], offset: usize) -> Option<&str> {
         .map(|token| token.text.as_str())
 }
 
-#[path = "pipeline/names.rs"]
-mod names;
-pub use names::script_person_tokens;
-use names::*;
+#[path = "pipeline/person_context/mod.rs"]
+mod person_context;
+pub use person_context::script_person_tokens;
+use person_context::*;

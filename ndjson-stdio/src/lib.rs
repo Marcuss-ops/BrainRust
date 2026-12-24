@@ -54,6 +54,17 @@ struct Job {
     line: String,
 }
 
+/// Extracts `request_id` from a JSON line without interpreting the payload.
+/// A missing or malformed field returns `None`: the transport never turns a
+/// trace hint into a protocol error.
+pub fn request_id_of(line: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(line).ok()?;
+    value
+        .get("request_id")
+        .and_then(|id| id.as_str())
+        .map(str::to_string)
+}
+
 /// Hard ceiling for an explicitly configured worker pool. An operator can
 /// lower the pool per deployment, but no environment value may create an
 /// unbounded number of threads for one request stream.
@@ -303,6 +314,18 @@ pub fn check_envelope(
 
 #[cfg(test)]
 mod tests {
+    use super::request_id_of;
+
+    #[test]
+    fn request_id_is_extracted_and_absent_is_none() {
+        assert_eq!(
+            request_id_of(r#"{"request_id":"abc","operation":"health"}"#),
+            Some("abc".to_string())
+        );
+        assert_eq!(request_id_of(r#"{"operation":"health"}"#), None);
+        assert_eq!(request_id_of("not json"), None);
+    }
+
     use super::{check_envelope, run_io, ErrorCode};
     use std::io::Cursor;
 

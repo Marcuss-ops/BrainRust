@@ -52,10 +52,17 @@ static NER_WORKER: OnceLock<Result<SyncSender<ModelRequest>, String>> = OnceLock
 /// still counts until the model actually finishes: that backlog is real.
 static NER_QUEUED: AtomicUsize = AtomicUsize::new(0);
 static NER_TIMEOUTS: AtomicU64 = AtomicU64::new(0);
+static NER_LAST_QUEUE_WAIT_MICROS: AtomicU64 = AtomicU64::new(0);
+static NER_LAST_RUN_MICROS: AtomicU64 = AtomicU64::new(0);
+static NER_QUEUE_WAIT_MICROS_TOTAL: AtomicU64 = AtomicU64::new(0);
+static NER_RUN_MICROS_TOTAL: AtomicU64 = AtomicU64::new(0);
+static NER_QUEUE_SAMPLES: AtomicU64 = AtomicU64::new(0);
+static NER_RUN_SAMPLES: AtomicU64 = AtomicU64::new(0);
 
 struct ModelRequest {
     source: String,
     language: String,
+    enqueued_at: std::time::Instant,
     response: Sender<Result<Vec<Candidate>, String>>,
 }
 
@@ -87,6 +94,7 @@ pub(super) fn candidates(source: &str, language: &str) -> Result<(bool, Vec<Cand
         .send(ModelRequest {
             source: source.to_string(),
             language: language.to_string(),
+            enqueued_at: std::time::Instant::now(),
             response,
         })
         .is_err()
@@ -137,6 +145,15 @@ pub struct NerStatus {
     pub queued_requests: usize,
     /// Requests abandoned because the deadline expired.
     pub timeouts: u64,
+    /// Microseconds the last request waited in the queue before inference.
+    pub last_queue_wait_micros: u64,
+    /// Microseconds the last inference actually ran.
+    pub last_run_micros: u64,
+    /// Cumulative queue wait and run time, with their sample counts.
+    pub queue_wait_micros_total: u64,
+    pub run_micros_total: u64,
+    pub queued_samples: u64,
+    pub run_samples: u64,
 }
 
 pub fn status() -> NerStatus {
@@ -149,6 +166,12 @@ pub fn status() -> NerStatus {
         queue_capacity: queue_capacity(),
         queued_requests: NER_QUEUED.load(Ordering::Relaxed),
         timeouts: NER_TIMEOUTS.load(Ordering::Relaxed),
+        last_queue_wait_micros: NER_LAST_QUEUE_WAIT_MICROS.load(Ordering::Relaxed),
+        last_run_micros: NER_LAST_RUN_MICROS.load(Ordering::Relaxed),
+        queue_wait_micros_total: NER_QUEUE_WAIT_MICROS_TOTAL.load(Ordering::Relaxed),
+        run_micros_total: NER_RUN_MICROS_TOTAL.load(Ordering::Relaxed),
+        queued_samples: NER_QUEUE_SAMPLES.load(Ordering::Relaxed),
+        run_samples: NER_RUN_SAMPLES.load(Ordering::Relaxed),
     }
 }
 
@@ -243,12 +266,23 @@ fn spawn_worker(model_dir: PathBuf) -> Result<SyncSender<ModelRequest>, String> 
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| load_model(&model_dir)))
                     .unwrap_or_else(|_| Err("GLiNER2.5 runtime failed to load".to_string()));
             while let Ok(request) = incoming.recv() {
+                let dequeued_at = std::time::Instant::now();
+                let queue_wait_micros =
+                    dequeued_at.duration_since(request.enqueued_at).as_micros() as u64;
+                NER_LAST_QUEUE_WAIT_MICROS.store(queue_wait_micros, Ordering::Relaxed);
+                NER_QUEUE_WAIT_MICROS_TOTAL.fetch_add(queue_wait_micros, Ordering::Relaxed);
+                NER_QUEUE_SAMPLES.fetch_add(1, Ordering::Relaxed);
+                let run_started = std::time::Instant::now();
                 let candidates = model
                     .as_mut()
                     .map_err(|error| error.clone())
                     .and_then(|model| {
                         extract_candidates(model, &request.source, &request.language)
                     });
+                let run_micros = run_started.elapsed().as_micros() as u64;
+                NER_LAST_RUN_MICROS.store(run_micros, Ordering::Relaxed);
+                NER_RUN_MICROS_TOTAL.fetch_add(run_micros, Ordering::Relaxed);
+                NER_RUN_SAMPLES.fetch_add(1, Ordering::Relaxed);
                 let _ = request.response.send(candidates);
                 // Released only after the answer, so the counter reflects the
                 // real backlog including an inference that overran its deadline.
@@ -569,6 +603,7 @@ mod tests {
             .send(ModelRequest {
                 source: "Alice met Bob".to_string(),
                 language: "en".to_string(),
+                enqueued_at: std::time::Instant::now(),
                 response,
             })
             .expect("request");

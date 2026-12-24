@@ -26,6 +26,8 @@ pub(super) fn has_suspicious_asr_digit_fusion(text: &str) -> bool {
     })
 }
 
+use semantic_core::lexicon::{QuantityKind, ScaleWords};
+
 pub(super) fn classify_value_type(
     text: &str,
     gazetteer_eligible: bool,
@@ -42,14 +44,7 @@ pub(super) fn classify_value_type(
     if has_organization_marker(text, proper_noun, language) {
         return "ORG".to_string();
     }
-    let currency_words = [
-        "dollar", "dollars", "dollaro", "dollari", "dólar", "dólares", "dolares", "euro", "euros",
-        "pound", "pounds", "libra", "libras", "yen", "yenes", "iene", "usd", "eur", "gbp", "jpy",
-    ];
-    let has_currency_word = text
-        .split(|ch: char| !ch.is_alphanumeric())
-        .map(str::to_lowercase)
-        .any(|word| currency_words.contains(&word.as_str()));
+    let has_currency_word = has_currency_token(text);
     if text.chars().any(|c| matches!(c, '$' | '£' | '€' | '¥')) || has_currency_word {
         return "MONEY".to_string();
     }
@@ -269,7 +264,9 @@ pub(super) fn scale_word_follows(source_text: &str, end: usize) -> bool {
         .words
         .iter()
         .chain(scale.english_scale_words.iter())
-        .any(|word| tail.starts_with(word.as_str()) && has_word_boundary(&tail, word.len()))
+        .any(|word| {
+            tail.starts_with(word.as_str()) && ScaleWords::has_word_boundary(&tail, word.len())
+        })
 }
 
 /// Find source-grounded numeric spans ignored by the noun-phrase tokenizer.
@@ -340,6 +337,47 @@ fn currency_prefix(source_text: &str, bytes: &[u8], number_start: usize) -> (usi
     (number_start, "NUMBER")
 }
 
+/// True when the surface contains a currency word from the shared lexicon
+/// table (`currency_words` plus the MONEY entries of `quantity_suffixes`).
+fn has_currency_token(text: &str) -> bool {
+    let scale = &semantic_core::lexicon::lexicon().scale_words;
+    text.split(|ch: char| !ch.is_alphanumeric())
+        .map(str::to_lowercase)
+        .any(|word| {
+            scale.currency_words.iter().any(|known| known == &word)
+                || scale
+                    .quantity_suffixes
+                    .iter()
+                    .any(|entry| entry.kind == QuantityKind::Money && entry.suffix == word)
+        })
+}
+
+/// Maps a unit word to the MONEY/PERCENT kind through the shared table.
+fn unit_kind(unit: &str, scale: &semantic_core::lexicon::ScaleWords) -> Option<&'static str> {
+    let classified = scale
+        .quantity_suffix(&unit.to_lowercase())
+        .map(|(_, kind)| kind);
+    if classified == Some(QuantityKind::Money)
+        || scale.currency_words.iter().any(|currency| currency == unit)
+        || unit.contains("dollar")
+        || unit.contains("euro")
+        || unit.contains("pound")
+        || unit == "yen"
+    {
+        Some("MONEY")
+    } else if classified == Some(QuantityKind::Percent)
+        || scale
+            .percentage_words
+            .iter()
+            .any(|percentage| percentage == unit)
+        || unit == "%"
+    {
+        Some("PERCENT")
+    } else {
+        None
+    }
+}
+
 /// Scale words, units and measurements extend the number's span and type.
 fn quantity_suffix(
     source_text: &str,
@@ -354,25 +392,18 @@ fn quantity_suffix(
         suffix += 1;
     }
     let tail = source_text[suffix..].to_lowercase();
-    let local_scale = semantic_core::lexicon::lexicon()
-        .scale_words
-        .words
-        .iter()
-        .find(|word| tail.starts_with(word.as_str()) && has_word_boundary(&tail, word.len()));
-    let unit = semantic_core::lexicon::lexicon()
-        .scale_words
-        .unit_words
-        .iter()
-        .find(|unit| tail.starts_with(unit.as_str()) && has_word_boundary(&tail, unit.len()));
+    let scale = &semantic_core::lexicon::lexicon().scale_words;
+    let local_scale = scale.words.iter().find(|word| {
+        tail.starts_with(word.as_str()) && ScaleWords::has_word_boundary(&tail, word.len())
+    });
+    let unit = scale.unit_words.iter().find(|unit| {
+        tail.starts_with(unit.as_str()) && ScaleWords::has_word_boundary(&tail, unit.len())
+    });
     let unit = unit.filter(|_| local_scale.is_none());
     // A physical measurement ("12 km", "20 °C") is a quantity, not a
     // count: it gets its own type so charts and bullets can tell it apart.
     let measurement = if unit.is_none() && local_scale.is_none() {
-        semantic_core::lexicon::lexicon()
-            .scale_words
-            .measurement_units
-            .iter()
-            .find(|unit| tail.starts_with(unit.as_str()) && has_word_boundary(&tail, unit.len()))
+        scale.measurement_unit(&tail)
     } else {
         None
     };
@@ -382,25 +413,13 @@ fn quantity_suffix(
     if measurement.is_some() {
         kind = "MEASUREMENT";
     }
-    if let Some(scale) = local_scale {
-        end = suffix + scale.len();
+    if let Some(scale_word) = local_scale {
+        end = suffix + scale_word.len();
     }
-    if let Some(unit) = unit.filter(|unit| has_word_boundary(&tail, unit.len())) {
+    if let Some(unit) = unit.filter(|unit| ScaleWords::has_word_boundary(&tail, unit.len())) {
         end = suffix + unit.len();
-        if unit.contains("dollar")
-            || unit.contains("euro")
-            || unit.contains("pound")
-            || *unit == "yen"
-        {
-            kind = "MONEY";
-        } else if semantic_core::lexicon::lexicon()
-            .scale_words
-            .percentage_words
-            .iter()
-            .any(|percentage| percentage == unit)
-            || *unit == "%"
-        {
-            kind = "PERCENT";
+        if let Some(unit_kind) = unit_kind(unit, scale) {
+            kind = unit_kind;
         } else if matches!(unit.as_str(), "million" | "billion" | "trillion") {
             let remainder = source_text[end..].trim_start();
             let lower = remainder.to_lowercase();
@@ -410,7 +429,7 @@ fn quantity_suffix(
                 .iter()
                 .find(|currency| {
                     lower.starts_with(currency.as_str())
-                        && has_word_boundary(&lower, currency.len())
+                        && ScaleWords::has_word_boundary(&lower, currency.len())
                 })
             {
                 let whitespace = source_text[end..].len() - remainder.len();
@@ -565,13 +584,6 @@ fn quantity_candidate(
         month_first,
     )
 }
-fn has_word_boundary(text: &str, end: usize) -> bool {
-    text.get(end..)
-        .and_then(|tail| tail.chars().next())
-        .map(|next| !next.is_alphanumeric())
-        .unwrap_or(true)
-}
-
 fn numeric_date_span(source: &str, start: usize) -> Option<(usize, usize)> {
     let bytes = source.as_bytes();
     let mut cursor = start;
@@ -631,7 +643,7 @@ fn month_after_day(source: &str, number_end: usize) -> Option<usize> {
         .month_typing_names
         .iter()
         .find(|month| lower.starts_with(month.as_str()))?;
-    if !has_word_boundary(&lower, month.len()) {
+    if !ScaleWords::has_word_boundary(&lower, month.len()) {
         return None;
     }
     Some(number_end + source[number_end..].len() - tail.len() + month.len())

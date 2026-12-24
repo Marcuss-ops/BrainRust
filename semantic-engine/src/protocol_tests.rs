@@ -548,3 +548,40 @@ fn error_envelopes_carry_a_machine_readable_code() {
     assert_eq!(execution["error_code"], "execution");
     assert_eq!(execution["error"], "split_sentences language is required");
 }
+
+#[test]
+fn request_id_round_trips_and_absent_id_keeps_the_historical_shape() {
+    let worker = Worker::new(4);
+    let with_id: serde_json::Value = serde_json::from_str(
+        &worker.handle_line(r#"{"request_id":"req-42","operation":"health"}"#),
+    )
+    .unwrap();
+    assert_eq!(with_id["request_id"], "req-42");
+    assert!(with_id["elapsed_micros"].as_u64().is_some());
+
+    let without_id: serde_json::Value =
+        serde_json::from_str(&worker.handle_line(r#"{"operation":"health"}"#)).unwrap();
+    assert!(without_id.get("request_id").is_none());
+    assert!(without_id.get("elapsed_micros").is_none());
+}
+
+#[test]
+fn health_reports_ner_queue_and_run_timings() {
+    let worker = Worker::new(1);
+    let health: serde_json::Value =
+        serde_json::from_str(&worker.handle_line(r#"{"operation":"health"}"#)).unwrap();
+    let ner = &health["ner"];
+    for field in [
+        "last_queue_wait_micros",
+        "last_run_micros",
+        "queue_wait_micros_total",
+        "run_micros_total",
+        "queued_samples",
+        "run_samples",
+    ] {
+        assert!(
+            ner.get(field).is_some(),
+            "health.ner missing {field}: {ner}"
+        );
+    }
+}

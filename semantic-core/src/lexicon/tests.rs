@@ -251,3 +251,40 @@ fn override_fingerprint_tracks_nested_file_content() {
     assert_ne!(first, fingerprint(&root));
     std::fs::remove_dir_all(root).expect("cleanup");
 }
+
+#[test]
+fn quantity_suffix_table_prefers_the_most_specific_entry() {
+    let scale = &lexicon().scale_words;
+    assert_eq!(
+        scale
+            .quantity_suffix("per cento dei voti")
+            .map(|(_, kind)| kind),
+        Some(QuantityKind::Percent)
+    );
+    assert_eq!(
+        scale.quantity_suffix("percento").map(|(_, kind)| kind),
+        Some(QuantityKind::Percent)
+    );
+    assert_eq!(
+        scale.quantity_suffix("dollars").map(|(_, kind)| kind),
+        Some(QuantityKind::Money)
+    );
+    assert_eq!(
+        scale.quantity_suffix("years").map(|(_, kind)| kind),
+        Some(QuantityKind::Time)
+    );
+    assert_eq!(
+        scale.quantity_suffix("рублей").map(|(_, kind)| kind),
+        Some(QuantityKind::Money)
+    );
+}
+
+#[test]
+fn quantity_suffix_boundary_rejects_word_continuation() {
+    let scale = &lexicon().scale_words;
+    assert!(scale.quantity_suffix("persons").is_none());
+    assert!(scale.quantity_suffix("yearsold").is_none());
+    assert!(ScaleWords::has_word_boundary("year", 4));
+    assert!(!ScaleWords::has_word_boundary("years", 4));
+    assert_eq!(scale.measurement_unit("km and more"), Some("km"));
+}

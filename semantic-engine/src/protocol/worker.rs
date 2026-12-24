@@ -102,77 +102,26 @@ impl Worker {
                 return error_response(ErrorCode::Decode, &format!("invalid request: {err}"))
             }
         };
+        let started = std::time::Instant::now();
+        let mut response = self.dispatch(&envelope, line);
+        let elapsed = started.elapsed();
+        attach_request_trace(&mut response, envelope.request_id.as_deref(), elapsed);
+        if std::env::var_os("BRAINRUST_TRACE").is_some() {
+            // Structured one-line trace: id, operation, duration. No request
+            // text and no user path ever reach the log (BR-RES-08).
+            eprintln!(
+                "{{ \"request_id\": \"{}\", \"operation\": \"{}\", \"elapsed_micros\": {} }}",
+                envelope.request_id.as_deref().unwrap_or("-"),
+                envelope.operation,
+                elapsed.as_micros()
+            );
+        }
+        response
+    }
+
+    fn dispatch(&self, envelope: &Envelope, line: &str) -> String {
         match envelope.operation.as_str() {
-            "health" => {
-                let lexicon = semantic_core::lexicon::provenance();
-                let models = visualner::model_status();
-                let ner = visualner::ner_status();
-                // The cache lock is only taken for this read: health never holds
-                // it across analysis work, so it cannot delay a request.
-                let cache = self.lock_cache();
-                let (hits, misses) = cache.stats();
-                let (max_entries, max_bytes) = cache.capacity();
-                json!({
-                    "ok": true,
-                    "schema_version": SCHEMA_VERSION,
-                    "manifest_versions": semantic_core::PRODUCIBLE_SCHEMA_VERSIONS,
-                    "entity_index_version": semantic_core::entity_linker::entity_index_version(),
-                    "entity_index_entries": semantic_core::entity_linker::entity_index().entry_count(),
-                    "entity_linker_version": semantic_core::entity_linker::linker_version(),
-                    "entity_linker_weights_sha256": semantic_core::entity_linker::linker_weights_sha256(),
-                    "lexicon": {
-                        "version": lexicon.version,
-                        "source": lexicon.source(),
-                        "override_dir": lexicon.override_dir,
-                        "tables_from_override": lexicon.overrides_loaded,
-                        "tables_failed": lexicon.overrides_failed,
-                    },
-                    // Kept for older probes; `udpipe` is the diagnostic view.
-                    "udpipe_model_slots": models.cached_slots,
-                    "udpipe": {
-                        "cached_slots": models.cached_slots,
-                        "loaded_languages": models.loaded_languages,
-                        "failed_languages": models.failed_languages,
-                        "installed_languages": models.installed_languages,
-                        "missing_languages": models.missing_languages,
-                    },
-                    "ner": {
-                        "mode": ner.mode,
-                        "model_installed": ner.model_installed,
-                        "model_dir": ner.model_dir,
-                        "worker_started": ner.worker_started,
-                        // Effective queue/timeout values, not the requested
-                        // ones: they are what a diagnosis has to reason about.
-                        "queue_capacity": ner.queue_capacity,
-                        "queued_requests": ner.queued_requests,
-                        "timeouts": ner.timeouts,
-                    },
-                    "cache": {
-                        "entries": cache.len(),
-                        "bytes": cache.bytes(),
-                        "hits": hits,
-                        "misses": misses,
-                        "max_entries": max_entries,
-                        "max_bytes": max_bytes,
-                        "disk_enabled": self.disk.is_some(),
-                        "scene_cache_enabled": self.scene_cache.is_some(),
-                    },
-                    "disk_cache": self.disk_cache_status(),
-                    "scene_cache": self.scene_cache_status(),
-                    "disk_unavailable_reason": &self.disk_open_error,
-                    "scene_unavailable_reason": &self.scene_open_error,
-                    "scene_cache_open_errors": crate::cache::scene::open_errors(),
-                    // Effective concurrency, not the requested environment:
-                    // a clamped value is the one that actually runs.
-                    "resources": {
-                        "cpus": self.budget.cpus,
-                        "ndjson_workers": self.budget.ndjson_workers,
-                        "rayon_threads": rayon::current_num_threads().max(1),
-                        "ort_threads": visualner::ner_ort_threads(),
-                    },
-                })
-                .to_string()
-            }
+            "health" => self.health_line(),
             "analyze_script" => self.analyze(line),
             "lexicon_profile" => lexicon_profile_line(line),
             "quality_gate" => script_qa::protocol::handle_line(line),
@@ -187,6 +136,83 @@ impl Worker {
                 &format!("unknown operation: {other}"),
             ),
         }
+    }
+
+    fn health_line(&self) -> String {
+        let lexicon = semantic_core::lexicon::provenance();
+        let models = visualner::model_status();
+        let ner = visualner::ner_status();
+        // The cache lock is only taken for this read: health never holds
+        // it across analysis work, so it cannot delay a request.
+        let cache = self.lock_cache();
+        let (hits, misses) = cache.stats();
+        let (max_entries, max_bytes) = cache.capacity();
+        json!({
+            "ok": true,
+            "schema_version": SCHEMA_VERSION,
+            "manifest_versions": semantic_core::PRODUCIBLE_SCHEMA_VERSIONS,
+            "entity_index_version": semantic_core::entity_linker::entity_index_version(),
+            "entity_index_entries": semantic_core::entity_linker::entity_index().entry_count(),
+            "entity_linker_version": semantic_core::entity_linker::linker_version(),
+            "entity_linker_weights_sha256": semantic_core::entity_linker::linker_weights_sha256(),
+            "lexicon": {
+                "version": lexicon.version,
+                "source": lexicon.source(),
+                "override_dir": lexicon.override_dir,
+                "tables_from_override": lexicon.overrides_loaded,
+                "tables_failed": lexicon.overrides_failed,
+            },
+            // Kept for older probes; `udpipe` is the diagnostic view.
+            "udpipe_model_slots": models.cached_slots,
+            "udpipe": {
+                "cached_slots": models.cached_slots,
+                "loaded_languages": models.loaded_languages,
+                "failed_languages": models.failed_languages,
+                "installed_languages": models.installed_languages,
+                "missing_languages": models.missing_languages,
+            },
+            "ner": {
+                "mode": ner.mode,
+                "model_installed": ner.model_installed,
+                "model_dir": ner.model_dir,
+                "worker_started": ner.worker_started,
+                // Effective queue/timeout values, not the requested
+                // ones: they are what a diagnosis has to reason about.
+                "queue_capacity": ner.queue_capacity,
+                "queued_requests": ner.queued_requests,
+                "timeouts": ner.timeouts,
+                "last_queue_wait_micros": ner.last_queue_wait_micros,
+                "last_run_micros": ner.last_run_micros,
+                "queue_wait_micros_total": ner.queue_wait_micros_total,
+                "run_micros_total": ner.run_micros_total,
+                "queued_samples": ner.queued_samples,
+                "run_samples": ner.run_samples,
+            },
+            "cache": {
+                "entries": cache.len(),
+                "bytes": cache.bytes(),
+                "hits": hits,
+                "misses": misses,
+                "max_entries": max_entries,
+                "max_bytes": max_bytes,
+                "disk_enabled": self.disk.is_some(),
+                "scene_cache_enabled": self.scene_cache.is_some(),
+            },
+            "disk_cache": self.disk_cache_status(),
+            "scene_cache": self.scene_cache_status(),
+            "disk_unavailable_reason": &self.disk_open_error,
+            "scene_unavailable_reason": &self.scene_open_error,
+            "scene_cache_open_errors": crate::cache::scene::open_errors(),
+            // Effective concurrency, not the requested environment:
+            // a clamped value is the one that actually runs.
+            "resources": {
+                "cpus": self.budget.cpus,
+                "ndjson_workers": self.budget.ndjson_workers,
+                "rayon_threads": rayon::current_num_threads().max(1),
+                "ort_threads": visualner::ner_ort_threads(),
+            },
+        })
+        .to_string()
     }
 
     fn disk_cache_status(&self) -> Option<serde_json::Value> {
@@ -242,18 +268,22 @@ impl Worker {
         // wire and flight key, and the SHA-256 key for the persistent store.
         // A serialization failure is an encode error, never an empty body that
         // would make every request share one cache entry.
-        let body = match request_body(&request, &analyzers) {
-            Ok(body) => body,
-            Err(err) => return error_response(ErrorCode::Encode, &err),
-        };
-        // The fingerprint identifies the analysis; the version suffix keeps the
-        // in-memory cache from serving v3 bytes to a v4 caller. v3 keeps the
-        // historical key (empty suffix), so existing entries stay valid.
-        let fingerprint = fingerprint_body(&body);
-        let key = format!("{fingerprint}{}", version.cache_suffix());
+        let (body, fingerprint, key, fingerprint_micros) =
+            match analysis_identity(&request, &analyzers, version) {
+                Ok(identity) => identity,
+                Err(err) => return error_response(ErrorCode::Encode, &err),
+            };
+        let cache_started = std::time::Instant::now();
         if let Some((manifest, encoded)) = self.lock_cache().get_encoded(&key) {
+            trace_analysis_stages(
+                fingerprint_micros,
+                cache_started.elapsed().as_micros() as u64,
+                0,
+                0,
+            );
             return manifest_response_bytes(&encoded, manifest.as_ref(), true);
         }
+        let cache_lookup_micros = cache_started.elapsed().as_micros() as u64;
         // The canonical entry lives under the bare fingerprint (the v3 key) and
         // is version-independent. A v4 caller that missed its own representation
         // re-projects those bytes instead of running the analysis again.
@@ -270,22 +300,10 @@ impl Worker {
             .disk
             .as_ref()
             .map(|_| DiskCache::key_from_body(&body, request.language.trim()));
-        if let (Some(disk), Some(disk_key)) = (self.disk.as_ref(), disk_key.as_deref()) {
-            if let Some(manifest) = disk.load(disk_key, &fingerprint) {
-                let encoded = match Self::encode_manifest(manifest.as_ref(), version, None) {
-                    Ok(encoded) => encoded,
-                    Err(err) => return error_response(ErrorCode::Encode, &err),
-                };
-                // A poisoned manifest mutex is recovered, not treated as a
-                // disabled cache: silently skipping the store made a panic in
-                // another thread look like a legitimate miss (BR-RES-07).
-                self.lock_cache().insert_encoded(
-                    key.clone(),
-                    Arc::clone(&manifest),
-                    Arc::clone(&encoded),
-                );
-                return manifest_response_bytes(&encoded, manifest.as_ref(), true);
-            }
+        if let Some(response) =
+            self.serve_disk_cache(disk_key.as_deref(), &fingerprint, &key, version)
+        {
+            return response;
         }
 
         // The closure runs only for the leader. It stores the result before
@@ -296,17 +314,26 @@ impl Worker {
         // identity: a v3 and a v4 request for the same script share one
         // analysis and differ only in the encoder applied afterwards.
         let reused = std::cell::Cell::new(false);
+        let analysis_started = std::time::Instant::now();
         let (result, leader) = self.run_single_flight(&fingerprint, || {
             self.analyze_canonical(&request, &fingerprint, disk_key.as_deref(), &reused)
         });
+        let analysis_micros = analysis_started.elapsed().as_micros() as u64;
         let (manifest, canonical_v3) = match result {
             Ok(outcome) => outcome,
             Err(message) => return error_response(ErrorCode::Execution, &message),
         };
+        let encode_started = std::time::Instant::now();
         let encoded = match Self::encode_manifest(manifest.as_ref(), version, Some(&canonical_v3)) {
             Ok(encoded) => encoded,
             Err(err) => return error_response(ErrorCode::Encode, &err),
         };
+        trace_analysis_stages(
+            fingerprint_micros,
+            cache_lookup_micros,
+            analysis_micros,
+            encode_started.elapsed().as_micros() as u64,
+        );
         // The key carries the version, so the leader and a waiter of another
         // version each store their own representation, never the other's.
         self.lock_cache()
@@ -330,6 +357,33 @@ impl Worker {
             Ok(encoded) => encoded,
             Err(err) => return Some(error_response(ErrorCode::Encode, &err)),
         };
+        self.lock_cache().insert_encoded(
+            key.to_string(),
+            Arc::clone(&manifest),
+            Arc::clone(&encoded),
+        );
+        Some(manifest_response_bytes(&encoded, manifest.as_ref(), true))
+    }
+
+    /// Tries the persistent store; a hit is re-encoded for the wire version,
+    /// published in memory and returned. `None` means no usable disk entry.
+    fn serve_disk_cache(
+        &self,
+        disk_key: Option<&str>,
+        fingerprint: &str,
+        key: &str,
+        version: semantic_core::ManifestVersion,
+    ) -> Option<String> {
+        let disk = self.disk.as_ref()?;
+        let disk_key = disk_key?;
+        let manifest = disk.load(disk_key, fingerprint)?;
+        let encoded = match Self::encode_manifest(manifest.as_ref(), version, None) {
+            Ok(encoded) => encoded,
+            Err(err) => return Some(error_response(ErrorCode::Encode, &err)),
+        };
+        // A poisoned manifest mutex is recovered, not treated as a disabled
+        // cache: silently skipping the store made a panic in another thread
+        // look like a legitimate miss (BR-RES-07).
         self.lock_cache().insert_encoded(
             key.to_string(),
             Arc::clone(&manifest),
@@ -458,6 +512,68 @@ impl Worker {
     pub fn run_stdio(&self) -> io::Result<()> {
         ndjson_stdio::run_stdio_parallel(|line| self.handle_line(line), self.budget.ndjson_workers)
     }
+}
+
+/// Request bytes, analysis fingerprint and wire cache key in one step. A
+/// serialization failure is an encode error, never an empty body that would
+/// make every request share one cache entry.
+fn analysis_identity(
+    request: &semantic_core::ScriptRequest,
+    analyzers: &semantic_core::AnalyzerVersions,
+    version: semantic_core::ManifestVersion,
+) -> Result<(Vec<u8>, String, String, u64), String> {
+    let fingerprint_started = std::time::Instant::now();
+    let body = request_body(request, analyzers)?;
+    // The fingerprint identifies the analysis; the version suffix keeps the
+    // in-memory cache from serving v3 bytes to a v4 caller. v3 keeps the
+    // historical key (empty suffix), so existing entries stay valid.
+    let fingerprint = fingerprint_body(&body);
+    let fingerprint_micros = fingerprint_started.elapsed().as_micros() as u64;
+    let key = format!("{fingerprint}{}", version.cache_suffix());
+    Ok((body, fingerprint, key, fingerprint_micros))
+}
+
+/// Adds the additive trace fields only when the caller supplied a request_id;
+/// a response without an id stays byte-identical to the historical one.
+fn attach_request_trace(
+    response: &mut String,
+    request_id: Option<&str>,
+    elapsed: std::time::Duration,
+) {
+    if request_id.is_none() {
+        return;
+    }
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(response) else {
+        return;
+    };
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+    if let Some(id) = request_id {
+        object.insert("request_id".to_string(), serde_json::json!(id));
+    }
+    object.insert(
+        "elapsed_micros".to_string(),
+        serde_json::json!(elapsed.as_micros() as u64),
+    );
+    *response = value.to_string();
+}
+
+/// Stage timings are diagnostic only: emitted on stderr when BRAINRUST_TRACE
+/// is set, never injected into the JSON response, so golden responses stay
+/// byte-identical.
+fn trace_analysis_stages(
+    fingerprint_micros: u64,
+    cache_lookup_micros: u64,
+    analysis_micros: u64,
+    encode_micros: u64,
+) {
+    if std::env::var_os("BRAINRUST_TRACE").is_none() {
+        return;
+    }
+    eprintln!(
+        "{{ \"stage\": \"analyze_script\", \"fingerprint_micros\": {fingerprint_micros}, \"cache_lookup_micros\": {cache_lookup_micros}, \"analysis_micros\": {analysis_micros}, \"encode_micros\": {encode_micros} }}"
+    );
 }
 
 #[cfg(test)]

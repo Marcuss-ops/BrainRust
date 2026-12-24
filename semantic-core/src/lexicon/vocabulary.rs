@@ -1,7 +1,7 @@
 //! Typed surface vocabularies: visual objects, gazetteer places, scale
 //! words, location cues and the generated CLDR month table.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Per-language visual-object vocabulary (typed OBJECT candidates).
@@ -87,6 +87,40 @@ pub struct EntityGazetteer {
     pub product_substrings: Vec<String>,
 }
 
+/// Type of a quantity inferred from its unit suffix. The closed subset of
+/// kinds that `visualner` used to carry as bare strings; `as_wire` keeps the
+/// wire value byte-identical to the historical ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub enum QuantityKind {
+    #[serde(rename = "NUMBER")]
+    Number,
+    #[serde(rename = "PERCENT")]
+    Percent,
+    #[serde(rename = "MONEY")]
+    Money,
+    #[serde(rename = "TIME")]
+    Time,
+}
+
+impl QuantityKind {
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Number => "NUMBER",
+            Self::Percent => "PERCENT",
+            Self::Money => "MONEY",
+            Self::Time => "TIME",
+        }
+    }
+}
+
+/// One entry of the `suffix -> kind` table. The order of the table in
+/// `scale_words.json` is the matching contract (most specific first).
+#[derive(Debug, Clone, Deserialize)]
+pub struct QuantitySuffix {
+    pub suffix: String,
+    pub kind: QuantityKind,
+}
+
 /// Scaled-quantity vocabulary: scale words ("2 Millionen"), the English
 /// singular chain ("2 million"), measurement units and currencies.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -101,6 +135,41 @@ pub struct ScaleWords {
     /// on a word boundary after a number.
     #[serde(default)]
     pub measurement_units: Vec<String>,
+    /// Unit suffixes of spelled numbers ("per cent" -> PERCENT, "years" ->
+    /// TIME). Single source of truth for both the digits and the words path.
+    #[serde(default)]
+    pub quantity_suffixes: Vec<QuantitySuffix>,
+}
+
+impl ScaleWords {
+    /// Classifies the tail of a spelled number. Returns the matched suffix
+    /// and its kind for the first entry with a non-alphanumeric boundary.
+    pub fn quantity_suffix(&self, tail_lower: &str) -> Option<(&str, QuantityKind)> {
+        self.quantity_suffixes.iter().find_map(|entry| {
+            (tail_lower.starts_with(entry.suffix.as_str())
+                && Self::has_word_boundary(tail_lower, entry.suffix.len()))
+            .then_some((entry.suffix.as_str(), entry.kind))
+        })
+    }
+
+    /// Shared word-boundary predicate: the character after `end` is not
+    /// alphanumeric (or the string ended).
+    pub fn has_word_boundary(text: &str, end: usize) -> bool {
+        text.get(end..)
+            .and_then(|tail| tail.chars().next())
+            .is_none_or(|next| !next.is_alphanumeric())
+    }
+
+    /// Physical measurement unit after a number ("12 km", "20 °C").
+    pub fn measurement_unit(&self, tail_lower: &str) -> Option<&str> {
+        self.measurement_units
+            .iter()
+            .find(|unit| {
+                tail_lower.starts_with(unit.as_str())
+                    && Self::has_word_boundary(tail_lower, unit.len())
+            })
+            .map(String::as_str)
+    }
 }
 
 /// Locale-scoped inflected surfaces for places whose canonical name is in the

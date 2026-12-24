@@ -15,69 +15,136 @@ fn config_failure(operation: Operation, input: &str, error: impl ToString) -> Bo
     Box::new(Response::failure(operation, Some(input.to_string()), error))
 }
 
-pub(super) fn execute(request: Request, operation: Operation) -> Response {
+/// Validated, owned I/O paths of one transform request. Owning the strings
+/// keeps `execute` free of borrow lifetimes while the helpers below shape
+/// their own failure envelopes.
+struct TransformPaths {
+    input: String,
+    output: String,
+    ffmpeg: String,
+}
+
+/// Validates the request paths and creates the output directory. The only
+/// owner of the "source/output missing" envelopes: `execute` no longer needs
+/// to know their shape or their order.
+fn resolve_paths(request: &Request, operation: Operation) -> Result<TransformPaths, Box<Response>> {
     let input = match request.source_path.as_deref() {
         Some(path)
             if !path.is_empty()
                 && (operation == Operation::RemuxHls || Path::new(path).is_file()) =>
         {
-            path
+            path.to_string()
         }
         Some(path) => {
-            return Response::failure(
+            return Err(Box::new(Response::failure(
                 operation,
                 Some(path.to_string()),
                 format!("source file is not readable: {path}"),
-            )
+            )))
         }
-        None => return Response::failure(operation, None, "source_path is required".to_string()),
+        None => {
+            return Err(Box::new(Response::failure(
+                operation,
+                None,
+                "source_path is required".to_string(),
+            )))
+        }
     };
     let output = match request.output_path.as_deref() {
-        Some(path) if !path.is_empty() => path,
+        Some(path) if !path.is_empty() => path.to_string(),
         _ => {
-            return Response::failure(
+            return Err(Box::new(Response::failure(
                 operation,
-                Some(input.to_string()),
+                Some(input.clone()),
                 "output_path is required".to_string(),
-            )
+            )))
         }
     };
-    if let Some(parent) = Path::new(output).parent() {
+    if let Some(parent) = Path::new(&output).parent() {
         if let Err(error) = fs::create_dir_all(parent) {
-            return Response::failure(
+            return Err(Box::new(Response::failure(
                 operation,
-                Some(input.to_string()),
+                Some(input.clone()),
                 format!("create output directory: {error}"),
-            );
+            )));
         }
     }
-    let ffmpeg = request.ffmpeg_path.as_deref().unwrap_or("ffmpeg");
-    let mut command = FFmpegRunner::from_ffmpeg_path(ffmpeg).ffmpeg();
+    Ok(TransformPaths {
+        input,
+        output,
+        ffmpeg: request
+            .ffmpeg_path
+            .as_deref()
+            .unwrap_or("ffmpeg")
+            .to_string(),
+    })
+}
+
+/// Records the copyright treatment only after the output exists and the
+/// operation actually succeeded. The behavior (including `unwrap_or_default`
+/// and `unwrap_or(false)`) is unchanged: BR-RES-07 owns those failure paths.
+fn attach_transform_receipt(
+    request: &Request,
+    operation: Operation,
+    ffmpeg: &str,
+    output: &str,
+    response: &mut Response,
+) {
+    if !response.ok || operation != Operation::CutAndNormalize {
+        return;
+    }
+    let Some(copyright) = request.copyright.as_ref() else {
+        return;
+    };
+    let sha256 = crate::hash::sha256_file(output).unwrap_or_default();
+    let ffprobe = crate::probe::ffprobe_path(ffmpeg);
+    let audio_present = crate::probe::probe_file(&ffprobe, output)
+        .map(|metadata| metadata.has_audio)
+        .unwrap_or(false);
+    let no_audio = request.no_audio.unwrap_or(false);
+    response.transform_receipt = Some(crate::protocol::TransformReceipt::applied(
+        copyright,
+        audio_present,
+        no_audio,
+        sha256,
+    ));
+}
+
+pub(super) fn execute(request: Request, operation: Operation) -> Response {
+    let paths = match resolve_paths(&request, operation) {
+        Ok(paths) => paths,
+        Err(response) => return *response,
+    };
+    let mut command = FFmpegRunner::from_ffmpeg_path(&paths.ffmpeg).ffmpeg();
     command.args(["-hide_banner", "-loglevel", "error", "-y"]);
-    let metadata = match configure_transform(&request, operation, ffmpeg, input, &mut command) {
+    let metadata = match configure_transform(
+        &request,
+        operation,
+        &paths.ffmpeg,
+        &paths.input,
+        &mut command,
+    ) {
         Ok(metadata) => metadata,
         Err(response) => return *response,
     };
-    let part = part_path(output);
+    let part = part_path(&paths.output);
     command.args(["-movflags", "+faststart", &part]);
     let result = command.output();
-    let mut response = finish_run(operation, input, &part, output, result, metadata);
-    if response.ok && operation == Operation::CutAndNormalize {
-        if let Some(copyright) = request.copyright.as_ref() {
-            let sha256 = crate::hash::sha256_file(output).unwrap_or_default();
-            let ffprobe = crate::probe::ffprobe_path(ffmpeg);
-            let audio_present = crate::probe::probe_file(&ffprobe, output)
-                .map(|m| m.has_audio)
-                .unwrap_or(false);
-            let no_audio = request.no_audio.unwrap_or(false);
-            response.transform_receipt = Some(crate::protocol::TransformReceipt::applied(
-                copyright,
-                audio_present,
-                no_audio,
-                sha256,
-            ));
-        }
-    }
+    let mut response = finish_run(
+        operation,
+        &paths.input,
+        &part,
+        &paths.output,
+        result,
+        metadata,
+    );
+    attach_transform_receipt(
+        &request,
+        operation,
+        &paths.ffmpeg,
+        &paths.output,
+        &mut response,
+    );
     response
 }
 

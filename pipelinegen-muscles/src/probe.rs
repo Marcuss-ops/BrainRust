@@ -112,15 +112,10 @@ pub(crate) struct ValidatedOutput {
     pub has_audio: bool,
 }
 
-pub(crate) fn validate_output(
-    ffprobe: &str,
-    path: &str,
-    no_audio: bool,
-    expected_duration: f64,
-    profile: &config::VideoProfile,
-    encoder: &EncoderPolicy,
-) -> Result<ValidatedOutput, MuscleError> {
-    let raw = match run_ffprobe(ffprobe, path, true) {
+/// Single JSON decoding point for ffprobe output: the `FfprobeFailure`
+/// mapping and the parse error live here for every caller.
+fn probe_json(ffprobe: &str, path: &str, show_data: bool) -> Result<ProbeOutput, MuscleError> {
+    let raw = match run_ffprobe(ffprobe, path, show_data) {
         Ok(raw) => raw,
         Err(FfprobeFailure::Spawn(error)) => {
             return Err(MuscleError::generic(format!(
@@ -133,8 +128,19 @@ pub(crate) fn validate_output(
             )))
         }
     };
-    let probe: ProbeOutput = serde_json::from_slice(&raw)
-        .map_err(|error| MuscleError::generic(format!("ffprobe parse failed: {error}")))?;
+    serde_json::from_slice(&raw)
+        .map_err(|error| MuscleError::generic(format!("ffprobe parse failed: {error}")))
+}
+
+fn first_stream<'a>(probe: &'a ProbeOutput, kind: &str) -> Option<&'a ProbeStream> {
+    probe
+        .streams
+        .iter()
+        .find(|stream| stream.codec_type.as_deref() == Some(kind))
+}
+
+/// Duration check with the expected value (BR-NEW-02 fail-closed boundary).
+fn checked_duration(probe: &ProbeOutput, expected_duration: f64) -> Result<f64, MuscleError> {
     let duration = probe
         .format
         .duration
@@ -147,84 +153,115 @@ pub(crate) fn validate_output(
             "duration violation: got {duration:.3}s, expected {expected_duration:.3}s"
         )));
     }
-    let video = probe
-        .streams
-        .iter()
-        .find(|stream| stream.codec_type.as_deref() == Some("video"))
-        .ok_or_else(|| MuscleError::generic("no video stream"))?;
-    let video_extradata_sha256 = video
+    Ok(duration)
+}
+
+fn video_extradata_hash(video: &ProbeStream) -> Result<String, MuscleError> {
+    video
         .extradata
         .as_deref()
         .and_then(hash_ffprobe_extradata)
-        .ok_or_else(|| MuscleError::generic("ffprobe returned no valid H.264 extradata"))?;
-    if video.width != Some(profile.width)
-        || video.height != Some(profile.height)
-        || !video_codec_matches(video.codec_name.as_deref(), &encoder.codec)
-        || video.pix_fmt.as_deref() != Some("yuv420p")
-        || !frame_rate_matches(
+        .ok_or_else(|| MuscleError::generic("ffprobe returned no valid H.264 extradata"))
+}
+
+fn check_canonical_video(
+    video: &ProbeStream,
+    profile: &config::VideoProfile,
+    encoder: &EncoderPolicy,
+) -> Result<(), MuscleError> {
+    let matches = video.width == Some(profile.width)
+        && video.height == Some(profile.height)
+        && video_codec_matches(video.codec_name.as_deref(), &encoder.codec)
+        && video.pix_fmt.as_deref() == Some("yuv420p")
+        && frame_rate_matches(
             parse_frame_rate(video.avg_frame_rate.as_deref().unwrap_or("")),
             profile.fps_float(),
-        )
-    {
+        );
+    if !matches {
         return Err(MuscleError::generic("canonical video profile violation"));
     }
-    // The assembly contract is a bitstream identity, not a codec name. Every
-    // fact below changes either the SPS/PPS or the timestamps that
-    // `concat -c copy` reuses from the first segment, while the nominal
-    // geometry can stay identical. A cached cut written before this gate is
-    // rejected here and re-encoded by the caller, which is the cache
-    // invalidation the encoder-profile change requires.
-    if video.profile.as_deref() != Some("High")
-        || video.level != Some(40)
-        || video.refs != Some(1)
-        || video.has_b_frames.unwrap_or(1) != 0
-        || video.time_base.as_deref() != Some("1/90000")
-        || video.sample_aspect_ratio.as_deref() != Some("1:1")
-        || video.color_range.as_deref() != Some("tv")
-        || video.color_space.as_deref() != Some("bt709")
-        || video.color_transfer.as_deref() != Some("bt709")
-        || video.color_primaries.as_deref() != Some("bt709")
-    {
-        return Err(MuscleError::generic(
-            format!(
-                "canonical H.264 bitstream violation (High 4.0, refs 1, no B-frames, 1/90000, 1:1 SAR, bt709/tv required); actual profile={:?} level={:?} refs={:?} b_frames={:?} time_base={:?} sar={:?} range={:?} space={:?} transfer={:?} primaries={:?}",
-                video.profile,
-                video.level,
-                video.refs,
-                video.has_b_frames,
-                video.time_base,
-                video.sample_aspect_ratio,
-                video.color_range,
-                video.color_space,
-                video.color_transfer,
-                video.color_primaries,
-            ),
-        ));
+    Ok(())
+}
+
+/// The assembly contract is a bitstream identity, not a codec name. Every
+/// fact below changes either the SPS/PPS or the timestamps that `concat -c
+/// copy` reuses from the first segment, while the nominal geometry can stay
+/// identical.
+fn check_canonical_bitstream(video: &ProbeStream) -> Result<(), MuscleError> {
+    let matches = video.profile.as_deref() == Some("High")
+        && video.level == Some(40)
+        && video.refs == Some(1)
+        && video.has_b_frames.unwrap_or(1) == 0
+        && video.time_base.as_deref() == Some("1/90000")
+        && video.sample_aspect_ratio.as_deref() == Some("1:1")
+        && video.color_range.as_deref() == Some("tv")
+        && video.color_space.as_deref() == Some("bt709")
+        && video.color_transfer.as_deref() == Some("bt709")
+        && video.color_primaries.as_deref() == Some("bt709");
+    if !matches {
+        return Err(MuscleError::generic(format!(
+            "canonical H.264 bitstream violation (High 4.0, refs 1, no B-frames, 1/90000, 1:1 SAR, bt709/tv required); actual profile={:?} level={:?} refs={:?} b_frames={:?} time_base={:?} sar={:?} range={:?} space={:?} transfer={:?} primaries={:?}",
+            video.profile,
+            video.level,
+            video.refs,
+            video.has_b_frames,
+            video.time_base,
+            video.sample_aspect_ratio,
+            video.color_range,
+            video.color_space,
+            video.color_transfer,
+            video.color_primaries,
+        )));
     }
-    let audio = probe
-        .streams
-        .iter()
-        .find(|stream| stream.codec_type.as_deref() == Some("audio"));
+    Ok(())
+}
+
+/// Returns whether an audio stream is present as the contract requires.
+fn check_canonical_audio(
+    probe: &ProbeOutput,
+    no_audio: bool,
+    profile: &config::VideoProfile,
+) -> Result<bool, MuscleError> {
+    let audio = first_stream(probe, "audio");
     if no_audio {
         if audio.is_some() {
             return Err(MuscleError::generic(
                 "audio stream present with no_audio=true",
             ));
         }
-    } else {
-        let audio = audio.ok_or_else(|| MuscleError::generic("audio stream is missing"))?;
-        let expected_sample_rate = profile.sample_rate.to_string();
-        if audio.codec_name.as_deref() != Some(profile.audio_codec.as_str())
-            || audio.sample_rate.as_deref() != Some(expected_sample_rate.as_str())
-            || audio.channels != Some(profile.channels)
-        {
-            return Err(MuscleError::generic("canonical audio profile violation"));
-        }
+        return Ok(false);
     }
+    let audio = audio.ok_or_else(|| MuscleError::generic("audio stream is missing"))?;
+    let expected_sample_rate = profile.sample_rate.to_string();
+    if audio.codec_name.as_deref() != Some(profile.audio_codec.as_str())
+        || audio.sample_rate.as_deref() != Some(expected_sample_rate.as_str())
+        || audio.channels != Some(profile.channels)
+    {
+        return Err(MuscleError::generic("canonical audio profile violation"));
+    }
+    Ok(true)
+}
+
+pub(crate) fn validate_output(
+    ffprobe: &str,
+    path: &str,
+    no_audio: bool,
+    expected_duration: f64,
+    profile: &config::VideoProfile,
+    encoder: &EncoderPolicy,
+) -> Result<ValidatedOutput, MuscleError> {
+    let probe = probe_json(ffprobe, path, true)?;
+    let duration = checked_duration(&probe, expected_duration)?;
+    let video =
+        first_stream(&probe, "video").ok_or_else(|| MuscleError::generic("no video stream"))?;
+    let video_extradata_sha256 = video_extradata_hash(video)?;
+    check_canonical_video(video, profile, encoder)?;
+    check_canonical_bitstream(video)?;
+    let has_audio = check_canonical_audio(&probe, no_audio, profile)?;
     Ok(ValidatedOutput {
         duration_sec: duration,
         video_extradata_sha256,
-        has_audio: audio.is_some(),
+        has_audio,
     })
 }
 
@@ -356,21 +393,7 @@ fn probe(request: Request) -> Response {
 }
 
 pub(crate) fn probe_file(ffprobe: &str, path: &str) -> Result<MediaMetadata, MuscleError> {
-    let raw = match run_ffprobe(ffprobe, path, true) {
-        Ok(raw) => raw,
-        Err(FfprobeFailure::Spawn(error)) => {
-            return Err(MuscleError::generic(format!(
-                "ffprobe failed to start: {error}"
-            )))
-        }
-        Err(FfprobeFailure::Exit(status)) => {
-            return Err(MuscleError::generic(format!(
-                "ffprobe exited with {status}"
-            )))
-        }
-    };
-    let probe: ProbeOutput = serde_json::from_slice(&raw)
-        .map_err(|error| MuscleError::generic(format!("ffprobe parse failed: {error}")))?;
+    let probe = probe_json(ffprobe, path, true)?;
     let duration_sec = probe
         .format
         .duration

@@ -23,73 +23,116 @@ pub(crate) fn execute(request: Request) -> Response {
 
 fn cut_batch(request: Request) -> Response {
     let source_path = request.source_path.clone();
-    let source = match request.source_path.as_deref() {
-        Some(value) if !value.is_empty() && Path::new(value).is_file() => value,
-        Some(value) => {
-            return Response::failure(
-                Operation::CutBatch,
-                source_path,
-                format!("source file is not readable: {value}"),
-            );
-        }
-        None => {
-            return Response::failure(
-                Operation::CutBatch,
-                source_path,
-                "source_path is required".to_string(),
-            )
-        }
+    let source = match resolve_batch_source(&request) {
+        Ok(source) => source,
+        Err(response) => return *response,
     };
+    let jobs = request.jobs.as_deref().unwrap_or(&[]);
+    let config = match resolve_batch_config(&request, source) {
+        Ok(config) => config,
+        Err(response) => return *response,
+    };
+    let mut slots = run_cut_pool(&config, jobs, request.copyright.as_ref());
+    let items = collect_batch_items(jobs, &mut slots);
+    batch_response(source_path, items)
+}
 
-    let jobs = request.jobs.unwrap_or_default();
-    let mut items = Vec::with_capacity(jobs.len());
+/// Validates the batch source and proves it is readable. The only owner of
+/// the "source missing/not readable" envelopes for the batch lane.
+fn resolve_batch_source(request: &Request) -> Result<String, Box<Response>> {
+    match request.source_path.as_deref() {
+        Some(value) if !value.is_empty() && Path::new(value).is_file() => Ok(value.to_string()),
+        Some(value) => Err(Box::new(Response::failure(
+            Operation::CutBatch,
+            Some(value.to_string()),
+            format!("source file is not readable: {value}"),
+        ))),
+        None => Err(Box::new(Response::failure(
+            Operation::CutBatch,
+            None,
+            "source_path is required".to_string(),
+        ))),
+    }
+}
+
+struct BatchConfig {
+    ffmpeg: String,
+    ffprobe: String,
+    profile: config::VideoProfile,
+    encoder: config::EncoderPolicy,
+    max_parallel: usize,
+    gpu_cut: bool,
+    decode_accelerator: Option<crate::gpu::DecodeAccelerator>,
+    no_audio: bool,
+    source: String,
+}
+
+/// Validates profile/encoder/policy and resolves the decoder before any work:
+/// a bad policy fails the whole batch, never one clip.
+fn resolve_batch_config(request: &Request, source: String) -> Result<BatchConfig, Box<Response>> {
     let ffmpeg = request
         .ffmpeg_path
+        .clone()
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "ffmpeg".to_string());
-    let profile = match request.media.profile() {
-        Ok(value) => value,
-        Err(error) => return Response::failure(Operation::CutBatch, source_path, error),
-    };
-    let encoder = match request.media.encoder() {
-        Ok(value) => value,
-        Err(error) => return Response::failure(Operation::CutBatch, source_path, error),
-    };
-    let max_parallel = match request.media.parallel_cuts() {
-        Ok(value) => value,
-        Err(error) => {
-            return Response::failure(Operation::CutBatch, source_path, error.to_string())
-        }
-    };
+    let profile = request.media.profile().map_err(|error| {
+        Box::new(Response::failure(
+            Operation::CutBatch,
+            Some(source.clone()),
+            error,
+        ))
+    })?;
+    let encoder = request.media.encoder().map_err(|error| {
+        Box::new(Response::failure(
+            Operation::CutBatch,
+            Some(source.clone()),
+            error,
+        ))
+    })?;
+    let max_parallel = request.media.parallel_cuts().map_err(|error| {
+        Box::new(Response::failure(
+            Operation::CutBatch,
+            Some(source.clone()),
+            error.to_string(),
+        ))
+    })?;
+    let decode_policy = request.media.decode_policy().map_err(|error| {
+        Box::new(Response::failure(
+            Operation::CutBatch,
+            Some(source.clone()),
+            error.to_string(),
+        ))
+    })?;
     let ffprobe = ffprobe_path(&ffmpeg);
-    // Decode acceleration is policy-driven AND capability-aware: the Go-owned
-    // decode policy decides WHAT is wanted (auto from the encoder family, CPU
-    // only, or one explicit backend), the local ffmpeg -hwaccels listing may
-    // veto it (observable CPU fallback), and the geometry probe below keeps
-    // the GPU path to already-conformant sources. Validation happens before
-    // any work so a typo fails the batch instead of silently changing lanes.
-    let decode_policy = match request.media.decode_policy() {
-        Ok(value) => value,
-        Err(error) => {
-            return Response::failure(Operation::CutBatch, source_path, error.to_string())
-        }
-    };
     let (decode_accelerator, _) =
         crate::gpu::resolve_decode_for(encoder.codec.trim(), &ffmpeg, &decode_policy);
-    let gpu_cut = gpu_cut_eligibility(decode_accelerator, &profile, source, &ffprobe);
+    let gpu_cut = gpu_cut_eligibility(decode_accelerator, &profile, &source, &ffprobe);
+    Ok(BatchConfig {
+        ffmpeg,
+        ffprobe,
+        profile,
+        encoder,
+        max_parallel,
+        gpu_cut,
+        decode_accelerator,
+        no_audio: request.no_audio.unwrap_or(false),
+        source,
+    })
+}
 
-    // Continuous bounded worker pool. A wave join stalls every slot until the
-    // slowest cut of the wave finishes, so a batch that mixes a 10 s clip with
-    // a 180 s clip runs at the slow clip's rate. Here each worker claims the
-    // next pending job the moment it is free, while the ORIGINAL index of every
-    // result is preserved — request order is part of the stock publication
-    // contract and keeps clip ordinals deterministic.
-    let no_audio = request.no_audio.unwrap_or(false);
+/// Continuous bounded worker pool: every worker claims the next pending job
+/// the moment it is free, while the ORIGINAL index of every result is
+/// preserved (request order is part of the stock publication contract).
+fn run_cut_pool(
+    config: &BatchConfig,
+    jobs: &[CutJob],
+    copyright: Option<&crate::config::CopyrightTransform>,
+) -> Vec<Option<CutItem>> {
     let total = jobs.len();
     let cursor = std::sync::Mutex::new(0usize);
     let collected: std::sync::Mutex<Vec<Option<CutItem>>> =
         std::sync::Mutex::new((0..total).map(|_| None).collect());
-    let workers = max_parallel.min(total);
+    let workers = config.max_parallel.min(total);
     thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| loop {
@@ -111,28 +154,23 @@ fn cut_batch(request: Request) -> Response {
                 // the persistent media worker nor hide which clip failed.
                 let item = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     cut_one(CutOneRequest {
-                        ffmpeg: &ffmpeg,
-                        source,
+                        ffmpeg: &config.ffmpeg,
+                        source: &config.source,
                         job: &jobs[index],
-                        encoder: &encoder,
-                        profile: profile.clone(),
-                        no_audio,
-                        ffprobe: &ffprobe,
-                        gpu_cut,
-                        decode_accelerator,
-                        copyright: request.copyright.as_ref(),
+                        encoder: &config.encoder,
+                        profile: config.profile.clone(),
+                        no_audio: config.no_audio,
+                        ffprobe: &config.ffprobe,
+                        gpu_cut: config.gpu_cut,
+                        decode_accelerator: config.decode_accelerator,
+                        copyright,
                     })
                 }))
-                .unwrap_or_else(|_| CutItem {
-                    job_id: jobs[index].job_id.clone(),
-                    output_path: None,
-                    status: "failed".to_string(),
-                    size_bytes: 0,
-                    duration_sec: 0.0,
-                    sha256: None,
-                    video_extradata_sha256: None,
-                    transform_receipt: None,
-                    error: Some("cut worker thread panicked".to_string()),
+                .unwrap_or_else(|_| {
+                    cut_failure(
+                        &jobs[index].job_id,
+                        "cut worker thread panicked".to_string(),
+                    )
                 });
                 collected
                     .lock()
@@ -140,33 +178,33 @@ fn cut_batch(request: Request) -> Response {
             });
         }
     });
-
-    let mut slots = collected
+    collected
         .into_inner()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    for (index, slot) in slots.iter_mut().enumerate() {
-        // A missing slot means the pool never ran that index. Reporting it as
-        // failed (instead of dropping it) keeps the result list aligned with
-        // the request, so the caller can never mistake a skipped clip for a
-        // successful one.
-        items.push(slot.take().unwrap_or_else(|| CutItem {
-            job_id: jobs[index].job_id.clone(),
-            output_path: None,
-            status: "failed".to_string(),
-            size_bytes: 0,
-            duration_sec: 0.0,
-            sha256: None,
-            video_extradata_sha256: None,
-            transform_receipt: None,
-            error: Some("cut job was never executed".to_string()),
-        }));
-    }
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
+/// Turns the result slots into request-aligned items: a missing slot is a job
+/// that was never executed, reported as failed instead of dropped.
+fn collect_batch_items(jobs: &[CutJob], slots: &mut [Option<CutItem>]) -> Vec<CutItem> {
+    slots
+        .iter_mut()
+        .enumerate()
+        .map(|(index, slot)| {
+            slot.take().unwrap_or_else(|| {
+                cut_failure(
+                    &jobs[index].job_id,
+                    "cut job was never executed".to_string(),
+                )
+            })
+        })
+        .collect()
+}
+
+/// Decides the envelope: all failed keeps the per-job items in a failure
+/// envelope; otherwise the batch succeeds.
+fn batch_response(source_path: Option<String>, items: Vec<CutItem>) -> Response {
     let all_failed = !items.is_empty() && items.iter().all(|item| item.status == "failed");
     if all_failed {
-        // The partial-failure envelope still carries the per-job items, so it
-        // cannot use `Response::failure` (which starts empty); only the
-        // operation name is derived instead of typed as a literal.
         Response {
             ok: false,
             operation: Operation::CutBatch.as_str().to_string(),
@@ -197,21 +235,9 @@ struct CutOneRequest<'a> {
     copyright: Option<&'a crate::config::CopyrightTransform>,
 }
 
-fn cut_one(request: CutOneRequest<'_>) -> CutItem {
-    let CutOneRequest {
-        ffmpeg,
-        source,
-        job,
-        encoder,
-        profile,
-        no_audio,
-        ffprobe,
-        gpu_cut,
-        decode_accelerator,
-        copyright,
-    } = request;
-    let failed = |message: String| CutItem {
-        job_id: job.job_id.clone(),
+fn cut_failure(job_id: &str, message: String) -> CutItem {
+    CutItem {
+        job_id: job_id.to_string(),
         output_path: None,
         status: "failed".to_string(),
         size_bytes: 0,
@@ -220,124 +246,160 @@ fn cut_one(request: CutOneRequest<'_>) -> CutItem {
         video_extradata_sha256: None,
         transform_receipt: None,
         error: Some(message),
-    };
+    }
+}
 
+/// Validates the job fields before touching the filesystem.
+/// Returns the cut duration in seconds.
+fn validate_cut_job(job: &CutJob) -> Result<f64, Box<CutItem>> {
     if job.output_path.is_empty() {
-        return failed("output_path is required".to_string());
+        return Err(Box::new(cut_failure(
+            &job.job_id,
+            "output_path is required".to_string(),
+        )));
     }
     if !job.start_sec.is_finite() || !job.end_sec.is_finite() || job.start_sec < 0.0 {
-        return failed("invalid cut timestamps".to_string());
+        return Err(Box::new(cut_failure(
+            &job.job_id,
+            "invalid cut timestamps".to_string(),
+        )));
     }
     let duration = job.end_sec - job.start_sec;
     if duration <= 0.0 {
-        return failed("end_sec must be greater than start_sec".to_string());
+        return Err(Box::new(cut_failure(
+            &job.job_id,
+            "end_sec must be greater than start_sec".to_string(),
+        )));
     }
+    Ok(duration)
+}
 
-    // Deterministic output paths are resumable execution artifacts. Reuse a
-    // non-empty existing output only after the same canonical validation used
-    // for a newly cut file; corrupt or partial files are regenerated.
-    if let Ok(metadata) = fs::metadata(&job.output_path) {
-        if metadata.len() > 0 && copyright.is_none() {
-            if let Ok(validated) = validate_output(
-                ffprobe,
-                &job.output_path,
-                no_audio,
-                duration,
-                &profile,
-                encoder,
-            ) {
-                if let Ok(sha256) = sha256_file(&job.output_path) {
-                    return CutItem {
-                        job_id: job.job_id.clone(),
-                        output_path: Some(job.output_path.clone()),
-                        status: "validated".to_string(),
-                        size_bytes: metadata.len(),
-                        duration_sec: validated.duration_sec,
-                        sha256: Some(sha256),
-                        video_extradata_sha256: Some(validated.video_extradata_sha256),
-                        transform_receipt: None,
-                        error: None,
-                    };
-                }
-            }
-            let _ = fs::remove_file(&job.output_path);
+/// Reuses a deterministic output only after the same canonical validation as
+/// a new cut; corrupt or partial files are removed and regenerated.
+fn reuse_validated_output(request: &CutOneRequest<'_>, duration: f64) -> Option<CutItem> {
+    let metadata = fs::metadata(&request.job.output_path).ok()?;
+    if metadata.len() == 0 || request.copyright.is_some() {
+        return None;
+    }
+    if let Ok(validated) = validate_output(
+        request.ffprobe,
+        &request.job.output_path,
+        request.no_audio,
+        duration,
+        &request.profile,
+        request.encoder,
+    ) {
+        if let Ok(sha256) = sha256_file(&request.job.output_path) {
+            return Some(CutItem {
+                job_id: request.job.job_id.clone(),
+                output_path: Some(request.job.output_path.clone()),
+                status: "validated".to_string(),
+                size_bytes: metadata.len(),
+                duration_sec: validated.duration_sec,
+                sha256: Some(sha256),
+                video_extradata_sha256: Some(validated.video_extradata_sha256),
+                transform_receipt: None,
+                error: None,
+            });
         }
     }
+    let _ = fs::remove_file(&request.job.output_path);
+    None
+}
 
-    let output = Path::new(&job.output_path);
+/// Maps the audio stream and applies the copyright filter when requested.
+fn append_cut_audio(command: &mut crate::process::ProcessCommand, request: &CutOneRequest<'_>) {
+    if request.no_audio {
+        return;
+    }
+    command.args(["-map", "0:a:0?"]);
+    if let Some(copyright) = request.copyright {
+        if copyright.old_tv_audio {
+            command.args(["-af", crate::config::copyright_audio_filter()]);
+        }
+    }
+}
+
+/// Builds the ffmpeg command for one cut: timestamps, delivery filter,
+/// copyright filter, encoder args, audio codec and faststart.
+fn build_cut_command(
+    request: &CutOneRequest<'_>,
+    duration: f64,
+) -> Result<crate::process::ProcessCommand, Box<CutItem>> {
+    let output = Path::new(&request.job.output_path);
     if let Some(parent) = output.parent() {
-        if let Err(error) = fs::create_dir_all(parent) {
-            return failed(format!("create output directory: {error}"));
-        }
+        fs::create_dir_all(parent).map_err(|error| {
+            Box::new(cut_failure(
+                &request.job.job_id,
+                format!("create output directory: {error}"),
+            ))
+        })?;
     }
-    let part_path = part_path(&job.output_path);
-    let mut command = FFmpegRunner::from_ffmpeg_path(ffmpeg).ffmpeg();
+    let part = part_path(&request.job.output_path);
+    let mut command = FFmpegRunner::from_ffmpeg_path(request.ffmpeg).ffmpeg();
     command.args(["-hide_banner", "-loglevel", "error", "-y"]);
-    command.args(decode_preamble(decode_accelerator));
+    command.args(decode_preamble(request.decode_accelerator));
     command
-        .args(["-ss", &job.start_sec.to_string()])
-        .args(["-i", source])
+        .args(["-ss", &request.job.start_sec.to_string()])
+        .args(["-i", request.source])
         .args(["-t", &duration.to_string()])
         .args(["-map", "0:v:0?"]);
     // A stock clip is a packet-copy input of the assembly: its SAR must be
     // 1:1 like every other fragment, even when the source pixels are already
-    // on the delivery grid. Non-square source pixels otherwise survive the
-    // cut and the assembly gate rejects the clip after it was published.
-    let mut video_filter = if !gpu_cut {
-        // fps first: a 1080p60 source must be reduced to the delivery rate
-        // BEFORE scale/pad, otherwise every discarded frame pays the spatial
-        // filters. The retained frames are identical, so the certified avcC
-        // does not change; only the wasted work disappears. The chain (with
-        // setsar=1 last) is owned by config::delivery_filter.
+    // on the delivery grid.
+    let mut video_filter = if !request.gpu_cut {
+        // fps first: reducing a 1080p60 source to the delivery rate before
+        // scale/pad discards frames before the spatial filters.
         crate::config::delivery_filter(
-            profile.fps_num,
-            profile.fps_den,
-            profile.width,
-            profile.height,
+            request.profile.fps_num,
+            request.profile.fps_den,
+            request.profile.width,
+            request.profile.height,
         )
     } else {
         "setsar=1".to_string()
     };
-    if let Some(copyright) = copyright {
+    if let Some(copyright) = request.copyright {
         video_filter = crate::config::copyright_video_filter(
             &video_filter,
             copyright,
             duration,
-            profile.fps_num,
-            profile.fps_den,
-            profile.width,
-            profile.height,
+            request.profile.fps_num,
+            request.profile.fps_den,
+            request.profile.width,
+            request.profile.height,
         );
     }
     command.args(["-vf", &video_filter]);
-    if !no_audio {
-        command.args(["-map", "0:a:0?"]);
-        if let Some(copyright) = copyright {
-            if copyright.old_tv_audio {
-                command.args(["-af", crate::config::copyright_audio_filter()]);
-            }
-        }
-    }
-    if let Err(error) = encoder::append_video_args(&mut command, encoder, &profile, None) {
-        return failed(error.to_string());
-    }
+    append_cut_audio(&mut command, request);
+    encoder::append_video_args(&mut command, request.encoder, &request.profile, None)
+        .map_err(|error| Box::new(cut_failure(&request.job.job_id, error.to_string())))?;
     command.args(["-avoid_negative_ts", "make_zero"]);
-    if no_audio {
+    if request.no_audio {
         command.arg("-an");
     } else {
         command.args([
             "-c:a",
-            profile.audio_codec.as_str(),
+            request.profile.audio_codec.as_str(),
             "-b:a",
-            &profile.audio_bitrate,
+            &request.profile.audio_bitrate,
             "-ar",
-            &profile.sample_rate.to_string(),
+            &request.profile.sample_rate.to_string(),
             "-ac",
-            &profile.channels.to_string(),
+            &request.profile.channels.to_string(),
         ]);
     }
-    command.args(["-movflags", "+faststart", &part_path]);
+    command.args(["-movflags", "+faststart", &part]);
+    Ok(command)
+}
 
+/// Runs the cut command, publishes the part file atomically and returns the
+/// published size. Every failure removes the partial artifact.
+fn run_cut_and_publish(
+    request: &CutOneRequest<'_>,
+    part: &str,
+    command: crate::process::ProcessCommand,
+) -> Result<u64, Box<CutItem>> {
     if let Err(error) = command.output().and_then(|output| {
         if output.status.success() {
             Ok(())
@@ -350,47 +412,69 @@ fn cut_one(request: CutOneRequest<'_>) -> CutItem {
             }))
         }
     }) {
-        let _ = fs::remove_file(&part_path);
-        return failed(format!("ffmpeg cut failed: {error}"));
+        let _ = fs::remove_file(part);
+        return Err(Box::new(cut_failure(
+            &request.job.job_id,
+            format!("ffmpeg cut failed: {error}"),
+        )));
     }
 
-    if let Err(error) = fs::rename(&part_path, &job.output_path) {
-        let _ = fs::remove_file(&part_path);
-        return failed(format!("publish cut output: {error}"));
+    if let Err(error) = fs::rename(part, &request.job.output_path) {
+        let _ = fs::remove_file(part);
+        return Err(Box::new(cut_failure(
+            &request.job.job_id,
+            format!("publish cut output: {error}"),
+        )));
     }
-    let size_bytes = match fs::metadata(&job.output_path) {
-        Ok(metadata) if metadata.len() > 0 => metadata.len(),
-        Ok(_) => return failed("ffmpeg produced an empty output".to_string()),
-        Err(error) => return failed(format!("stat cut output: {error}")),
-    };
+    match fs::metadata(&request.job.output_path) {
+        Ok(metadata) if metadata.len() > 0 => Ok(metadata.len()),
+        Ok(_) => Err(Box::new(cut_failure(
+            &request.job.job_id,
+            "ffmpeg produced an empty output".to_string(),
+        ))),
+        Err(error) => Err(Box::new(cut_failure(
+            &request.job.job_id,
+            format!("stat cut output: {error}"),
+        ))),
+    }
+}
+
+/// Validates the published output, hashes it and builds the final item,
+/// including the copyright receipt when the transform was requested.
+fn finalize_cut(request: &CutOneRequest<'_>, duration: f64, size_bytes: u64) -> CutItem {
+    let path = &request.job.output_path;
     let validated = match validate_output(
-        ffprobe,
-        &job.output_path,
-        no_audio,
+        request.ffprobe,
+        path,
+        request.no_audio,
         duration,
-        &profile,
-        encoder,
+        &request.profile,
+        request.encoder,
     ) {
         Ok(validated) => validated,
         Err(error) => {
-            let _ = fs::remove_file(&job.output_path);
-            return failed(format!("validate cut output: {error}"));
+            let _ = fs::remove_file(path);
+            return cut_failure(&request.job.job_id, format!("validate cut output: {error}"));
         }
     };
-    let sha256 = match sha256_file(&job.output_path) {
+    let sha256 = match sha256_file(path) {
         Ok(sha256) => sha256,
         Err(error) => {
-            let _ = fs::remove_file(&job.output_path);
-            return failed(format!("hash cut output: {error}"));
+            let _ = fs::remove_file(path);
+            return cut_failure(&request.job.job_id, format!("hash cut output: {error}"));
         }
     };
-
-    let transform_receipt = copyright.map(|transform| {
-        TransformReceipt::applied(transform, validated.has_audio, no_audio, sha256.clone())
+    let transform_receipt = request.copyright.map(|transform| {
+        TransformReceipt::applied(
+            transform,
+            validated.has_audio,
+            request.no_audio,
+            sha256.clone(),
+        )
     });
     CutItem {
-        job_id: job.job_id.clone(),
-        output_path: Some(job.output_path.clone()),
+        job_id: request.job.job_id.clone(),
+        output_path: Some(path.clone()),
         status: "validated".to_string(),
         size_bytes,
         duration_sec: validated.duration_sec,
@@ -399,6 +483,26 @@ fn cut_one(request: CutOneRequest<'_>) -> CutItem {
         transform_receipt,
         error: None,
     }
+}
+
+fn cut_one(request: CutOneRequest<'_>) -> CutItem {
+    let duration = match validate_cut_job(request.job) {
+        Ok(duration) => duration,
+        Err(item) => return *item,
+    };
+    if let Some(item) = reuse_validated_output(&request, duration) {
+        return item;
+    }
+    let part = part_path(&request.job.output_path);
+    let command = match build_cut_command(&request, duration) {
+        Ok(command) => command,
+        Err(item) => return *item,
+    };
+    let size_bytes = match run_cut_and_publish(&request, &part, command) {
+        Ok(size_bytes) => size_bytes,
+        Err(item) => return *item,
+    };
+    finalize_cut(&request, duration, size_bytes)
 }
 
 /// Builds the hardware-decode preamble for a cut.

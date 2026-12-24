@@ -219,7 +219,7 @@ pub use orthography::{Abbreviations, EraMarker, Orthography};
 pub use profiles::{DateOrder, LanguageProfile, LanguageProfiles, ScriptProfile, Stopwords};
 pub use vocabulary::{
     EntityGazetteer, LocationCues, MonthAlias, MonthEntry, Months, ObjectVocabulary, OrderedSteps,
-    Place, PlaceInflections, ScaleWords,
+    Place, PlaceInflections, QuantityKind, QuantitySuffix, ScaleWords,
 };
 
 /// The complete loaded lexicon.

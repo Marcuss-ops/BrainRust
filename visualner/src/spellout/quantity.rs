@@ -3,67 +3,10 @@
 pub(super) fn quantity_suffix(source: &str, end: usize) -> Option<(&'static str, &'static str)> {
     let tail = source.get(end..)?.trim_start();
     let lower = tail.to_lowercase();
-    let suffixes = [
-        ("percent", "PERCENT"),
-        ("per cent", "PERCENT"),
-        ("per cento", "PERCENT"),
-        ("pour cent", "PERCENT"),
-        ("por cento", "PERCENT"),
-        ("percento", "PERCENT"),
-        ("prozent", "PERCENT"),
-        ("процентов", "PERCENT"),
-        ("процента", "PERCENT"),
-        ("процент", "PERCENT"),
-        ("dollars", "MONEY"),
-        ("dollar", "MONEY"),
-        ("euros", "MONEY"),
-        ("euro", "MONEY"),
-        ("pounds", "MONEY"),
-        ("pound", "MONEY"),
-        ("yen", "MONEY"),
-        ("рублей", "MONEY"),
-        ("рубля", "MONEY"),
-        ("million", "MONEY"),
-        ("billion", "MONEY"),
-        ("trillion", "MONEY"),
-        ("mille", "NUMBER"),
-        ("milioni", "NUMBER"),
-        ("millions", "NUMBER"),
-        ("orders", "NUMBER"),
-        ("people", "NUMBER"),
-        ("years", "TIME"),
-        ("year", "TIME"),
-        ("days", "TIME"),
-        ("day", "TIME"),
-        ("hours", "TIME"),
-        ("hour", "TIME"),
-        ("minutes", "TIME"),
-        ("minute", "TIME"),
-        ("votes", "NUMBER"),
-        ("ordini", "NUMBER"),
-        ("persone", "NUMBER"),
-        ("ans", "NUMBER"),
-        ("jahre", "NUMBER"),
-        ("bestellungen", "NUMBER"),
-        ("años", "NUMBER"),
-        ("personas", "NUMBER"),
-        ("pessoas", "NUMBER"),
-        ("personnes", "NUMBER"),
-        ("menschen", "NUMBER"),
-        ("mensen", "NUMBER"),
-        ("osób", "NUMBER"),
-        ("человек", "NUMBER"),
-        ("kişi", "NUMBER"),
-        ("insan", "NUMBER"),
-        ("orang", "NUMBER"),
-    ];
-    suffixes.into_iter().find(|(suffix, _)| {
-        lower.starts_with(suffix)
-            && lower
-                .chars()
-                .nth(suffix.chars().count())
-                .is_none_or(|next| !next.is_alphanumeric())
-    })
+    semantic_core::lexicon::lexicon()
+        .scale_words
+        .quantity_suffix(&lower)
+        .map(|(suffix, kind)| (suffix, kind.as_wire()))
 }
 
 /// True when the token immediately after `end` is an open-class word, which

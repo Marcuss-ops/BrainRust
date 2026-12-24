@@ -37,7 +37,7 @@ pub(super) fn plan_segments(master_secs: f64) -> Option<Vec<Segment>> {
     if !master_secs.is_finite() || master_secs < MIN_SPLIT_SECS {
         return None;
     }
-    let rate = crate::config::CANONICAL_SAMPLE_RATE as i64;
+    let rate = crate::config::CANONICAL_SAMPLE_RATE;
     let total_samples = (master_secs * rate as f64).round() as i64;
     if total_samples <= 0 {
         return None;
@@ -77,7 +77,7 @@ pub(super) fn segment_chain(chain: &ChainSpec, segment: Segment) -> Option<Segme
     if overlap_end <= overlap_start {
         return None;
     }
-    let rate = crate::config::CANONICAL_SAMPLE_RATE as i64;
+    let rate = crate::config::CANONICAL_SAMPLE_RATE;
     let source_offset_samples = overlap_start - chain_start;
     let seek_secs =
         chain.source_in_us as f64 / 1_000_000.0 + source_offset_samples as f64 / rate as f64;
@@ -199,6 +199,134 @@ fn render_pcm_block(
     Ok((script_path, output_path))
 }
 
+/// Owns the final streaming encoder (ffmpeg reading `pipe:0`). On an early
+/// return the `Drop` impl kills the process tree, waits and removes the
+/// partial artifact exactly once.
+struct FinalEncoder {
+    child: Option<std::process::Child>,
+    pid: u32,
+    part: String,
+}
+
+impl FinalEncoder {
+    fn new(
+        ffmpeg: &str,
+        rate: &str,
+        total_samples: i64,
+        bitrate: &str,
+        master_secs: f64,
+        part: &str,
+    ) -> Result<Self, RenderError> {
+        let mut encode = FFmpegRunner::from_ffmpeg_path(ffmpeg).ffmpeg();
+        encode.args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "f32le",
+            "-ar",
+            rate,
+            "-ac",
+            "2",
+            "-i",
+            "pipe:0",
+        ]);
+        encode.args([
+            "-af",
+            &format!(
+                "atrim=end_sample={total_samples},alimiter=limit=0.95,aformat=sample_fmts=s16"
+            ),
+            "-c:a",
+            "aac",
+            "-profile:a",
+            "aac_low",
+            "-ar",
+            rate,
+            "-ac",
+            "2",
+            "-b:a",
+            bitrate,
+            "-t",
+            &master_secs.to_string(),
+            part,
+        ]);
+        let mut command = encode.into_command();
+        command
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped());
+        let child = command.spawn().map_err(|error| {
+            RenderError::new(None, format!("start final audio encoder: {error}"))
+        })?;
+        let pid = child.id();
+        Ok(Self {
+            child: Some(child),
+            pid,
+            part: part.to_string(),
+        })
+    }
+
+    fn take_stdin(&mut self) -> Option<std::process::ChildStdin> {
+        self.child.as_mut()?.stdin.take()
+    }
+
+    /// Closes stdin and waits for the encoder within the deadline. On timeout
+    /// the partial artifact is removed here; on success it stays for publish.
+    fn finish(mut self, deadline: std::time::Instant) -> std::io::Result<std::process::Output> {
+        drop(self.take_stdin());
+        let child = self.child.take().expect("encoder already finished");
+        let result = wait_child_with_deadline(child, deadline, "final audio limiter/AAC encode");
+        if result.is_err() {
+            let _ = fs::remove_file(&self.part);
+        }
+        result
+    }
+}
+
+impl Drop for FinalEncoder {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            crate::process::kill_process_tree(self.pid);
+            let _ = child.wait();
+            let _ = fs::remove_file(&self.part);
+        }
+    }
+}
+
+/// Runs the PCM blocks of `[base, end)` concurrently and returns the results
+/// ordered by their original index.
+type PcmBatchEntry = (usize, Result<(String, String), String>);
+
+fn render_pcm_batch(
+    ffmpeg: &str,
+    chains: &[ChainSpec],
+    segments: &[Segment],
+    part: &str,
+    base: usize,
+    end: usize,
+) -> Vec<PcmBatchEntry> {
+    let next = AtomicUsize::new(base);
+    let results = std::sync::Mutex::new(Vec::<PcmBatchEntry>::new());
+    std::thread::scope(|scope| {
+        for _ in base..end {
+            let next = &next;
+            let results = &results;
+            scope.spawn(move || loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                if index >= end {
+                    break;
+                }
+                let result = render_pcm_block(ffmpeg, chains, segments[index], part, index);
+                results.lock().unwrap().push((index, result));
+            });
+        }
+    });
+    let mut batch = results.into_inner().unwrap();
+    batch.sort_by_key(|(index, _)| *index);
+    batch
+}
+
 impl<'a> RenderContext<'a> {
     /// Mixes independent, sample-aligned windows concurrently. Each window is
     /// lossless PCM; only the final streaming pass owns limiter state and AAC.
@@ -215,89 +343,22 @@ impl<'a> RenderContext<'a> {
             .last()
             .map(|segment| segment.end_sample)
             .unwrap_or(0);
-        let mut encode = FFmpegRunner::from_ffmpeg_path(self.ffmpeg).ffmpeg();
-        encode.args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            "-f",
-            "f32le",
-            "-ar",
-            rate.as_str(),
-            "-ac",
-            "2",
-            "-i",
-            "pipe:0",
-        ]);
-        encode.args([
-            "-af",
-            &format!(
-                "atrim=end_sample={total_samples},alimiter=limit=0.95,aformat=sample_fmts=s16"
-            ),
-            "-c:a",
-            "aac",
-            "-profile:a",
-            "aac_low",
-            "-ar",
-            rate.as_str(),
-            "-ac",
-            "2",
-            "-b:a",
+        let mut encoder = FinalEncoder::new(
+            self.ffmpeg,
+            &rate,
+            total_samples,
             &self.plan.canonical_audio_profile.bitrate,
-            "-t",
-            &self.master_secs.to_string(),
+            self.master_secs,
             part,
-        ]);
-        let mut encoder = encode.into_command();
-        encoder
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped());
-        let mut encoder = encoder.spawn().map_err(|error| {
-            RenderError::new(None, format!("start final audio encoder: {error}"))
+        )?;
+        let mut encoder_stdin = encoder.take_stdin().ok_or_else(|| {
+            RenderError::new(None, "final audio encoder stdin unavailable".to_string())
         })?;
-        let encoder_pid = encoder.id();
-        let mut encoder_stdin = match encoder.stdin.take() {
-            Some(stdin) => stdin,
-            None => {
-                crate::process::kill_process_tree(encoder_pid);
-                let _ = encoder.wait();
-                let _ = fs::remove_file(part);
-                return Err(RenderError::new(
-                    None,
-                    "final audio encoder stdin unavailable".to_string(),
-                ));
-            }
-        };
         let workers = block_worker_count();
         let mut scratch = Scratch::default();
         for base in (0..segments.len()).step_by(workers) {
             let end = (base + workers).min(segments.len());
-            let next = AtomicUsize::new(base);
-            let results =
-                std::sync::Mutex::new(Vec::<(usize, Result<(String, String), String>)>::new());
-            std::thread::scope(|scope| {
-                for _ in base..end {
-                    let next = &next;
-                    let results = &results;
-                    let chains = chains;
-                    let segments = segments;
-                    let ffmpeg = self.ffmpeg;
-                    let part = part.to_string();
-                    scope.spawn(move || loop {
-                        let index = next.fetch_add(1, Ordering::Relaxed);
-                        if index >= end {
-                            break;
-                        }
-                        let result =
-                            render_pcm_block(ffmpeg, chains, segments[index], &part, index);
-                        results.lock().unwrap().push((index, result));
-                    });
-                }
-            });
-            let mut batch = results.into_inner().unwrap();
-            batch.sort_by_key(|(index, _)| *index);
+            let batch = render_pcm_batch(self.ffmpeg, chains, segments, part, base, end);
             if let Some((index, Err(error))) = batch.iter().find(|(_, result)| result.is_err()) {
                 for (_, result) in &batch {
                     if let Ok((script, pcm)) = result {
@@ -305,10 +366,6 @@ impl<'a> RenderContext<'a> {
                         fs::remove_file(pcm).ok();
                     }
                 }
-                drop(encoder_stdin);
-                crate::process::kill_process_tree(encoder_pid);
-                let _ = encoder.wait();
-                let _ = fs::remove_file(part);
                 return Err(RenderError::new(
                     None,
                     format!("audio block {index}: {error}"),
@@ -318,21 +375,9 @@ impl<'a> RenderContext<'a> {
                 let (script, pcm) = result.expect("block errors were handled above");
                 scratch.track(script.clone());
                 scratch.track(pcm.clone());
-                let mut input = match fs::File::open(&pcm) {
-                    Ok(input) => input,
-                    Err(error) => {
-                        drop(encoder_stdin);
-                        crate::process::kill_process_tree(encoder_pid);
-                        let _ = encoder.wait();
-                        let _ = fs::remove_file(part);
-                        return Err(RenderError::new(None, format!("open PCM block: {error}")));
-                    }
-                };
+                let mut input = fs::File::open(&pcm)
+                    .map_err(|error| RenderError::new(None, format!("open PCM block: {error}")))?;
                 if let Err(error) = std::io::copy(&mut input, &mut encoder_stdin) {
-                    drop(encoder_stdin);
-                    crate::process::kill_process_tree(encoder_pid);
-                    let _ = encoder.wait();
-                    let _ = fs::remove_file(part);
                     return Err(RenderError::new(
                         None,
                         format!("stream PCM block into final encoder: {error}"),
@@ -349,10 +394,15 @@ impl<'a> RenderContext<'a> {
         // phase aggregation sums mix_ms + aac_encode_ms.
         let mix_ms = 0;
         let deadline = std::time::Instant::now() + audio_render_timeout(self.master_secs);
-        let output = wait_child_with_deadline(encoder, deadline, "final audio limiter/AAC encode");
+        let output = encoder.finish(deadline).map_err(|error| {
+            RenderError::new(
+                None,
+                format!("final audio limiter/AAC encode failed: {error}"),
+            )
+        })?;
         let aac_encode_ms = started.elapsed().as_millis() as i64;
-        match output {
-            Ok(output) if output.status.success() => self.publish(
+        if output.status.success() {
+            self.publish(
                 part,
                 EncodeTiming {
                     encode: Ok(()),
@@ -363,24 +413,16 @@ impl<'a> RenderContext<'a> {
                     segments: Some(segments.len() as u32),
                 },
                 prepare,
-            ),
-            Ok(output) => {
-                let _ = fs::remove_file(part);
-                Err(RenderError::new(
-                    None,
-                    format!(
-                        "final audio limiter/AAC encode failed: {}",
-                        String::from_utf8_lossy(&output.stderr).trim()
-                    ),
-                ))
-            }
-            Err(error) => {
-                let _ = fs::remove_file(part);
-                Err(RenderError::new(
-                    None,
-                    format!("final audio limiter/AAC encode failed: {error}"),
-                ))
-            }
+            )
+        } else {
+            let _ = fs::remove_file(part);
+            Err(RenderError::new(
+                None,
+                format!(
+                    "final audio limiter/AAC encode failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ),
+            ))
         }
     }
 }

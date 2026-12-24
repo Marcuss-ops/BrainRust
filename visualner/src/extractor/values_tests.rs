@@ -348,3 +348,31 @@ fn four_digit_numbers_become_years_only_with_temporal_context() {
         );
     }
 }
+
+#[test]
+fn digits_and_words_agree_on_unit_kind_via_the_shared_table() {
+    // digits path (classify_value_type) and words path (spellout) read the
+    // same lexicon table: the drift that motivated BR-RES-11 stays closed.
+    assert_eq!(
+        classify_value_type("50 euro", false, false, false, "it"),
+        "MONEY"
+    );
+    assert_eq!(
+        classify_value_type("50 рублей", false, false, false, "ru"),
+        "MONEY"
+    );
+    assert_eq!(
+        semantic_core::lexicon::lexicon()
+            .scale_words
+            .quantity_suffix("рублей")
+            .map(|(_, kind)| kind),
+        Some(semantic_core::lexicon::QuantityKind::Money)
+    );
+    assert_eq!(
+        semantic_core::lexicon::lexicon()
+            .scale_words
+            .quantity_suffix("per cento")
+            .map(|(_, kind)| kind),
+        Some(semantic_core::lexicon::QuantityKind::Percent)
+    );
+}
