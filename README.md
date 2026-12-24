@@ -164,6 +164,26 @@ Runtime loader at the bundled library explicitly:
 export ORT_DYLIB_PATH="$VISUALNER_MODEL_DIR/gliner2.5-multi-v1-onnx/libonnxruntime.so.1.23.2"
 ```
 
+### Diagnostics and tracing
+
+Every response echoes `request_id` and `elapsed_micros` when the caller sends a
+`request_id` in the request line; a request without it gets the historical
+byte-identical response. With `BRAINRUST_TRACE=1` the worker also writes one
+structured stderr line per request and, for `analyze_script`, one line per
+stage timing (`fingerprint_micros`, `cache_lookup_micros`, `analysis_micros`,
+`encode_micros`). Logs never contain source text or user paths.
+
+`health.ner` reports queue and execution separately: `last_queue_wait_micros`,
+`last_run_micros`, `queue_wait_micros_total`, `run_micros_total`,
+`queued_samples`, `run_samples`. Use the `*_total`/`*_samples` pair for an
+average and the `last_*` fields for the latest request; a growing
+`queue_wait_micros_total` with flat `run_micros_total` means the single model
+thread is saturated, not slow.
+
+The additive trace fields (`request_id`, `elapsed_micros`) and `health.ner`
+times are stable; `BRAINRUST_TRACE` logs are diagnostic and may gain fields
+without notice.
+
 ### Health and model degradation
 
 The `health` operation is the deployment probe. Besides the lexicon and entity

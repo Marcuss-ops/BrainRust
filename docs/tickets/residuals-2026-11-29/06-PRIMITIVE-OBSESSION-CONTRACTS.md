@@ -1,9 +1,31 @@
 # BR-RES-06 — Primitive obsession nei contratti: unità, valuta, periodo, ricetta
 
 - **Priorità:** P1
-- **Stato:** PARTIAL (2026-12-03)
+- **Stato:** PARTIAL (2026-12-24) — codice completo, resta il consumer Go
 - **Owner:** `semantic-core` (modello), consumer `overlay-compiler` e consumer Go
 - **Origine:** audit 2026-11-29 §5 ("Primitive Obsession — da censire nei contratti").
+
+## Aggiornamento 2026-12-24
+
+Decisione sui campi aperti di `ConsolidatedFact`:
+
+- `predicate` resta `String` (dominio aperto, guidato dai lessici) ma è
+  validato in un unico punto: `validate_predicate` + `deserialize_predicate`
+  (lower_snake_case, non vuoto). Un predicato malformato sul wire ora fallisce
+  la deserializzazione con errore esplicito.
+- `subject_entity_id` richiede non-vuoto (`deserialize_subject_entity_id`).
+- `normalized_value`/`normalized_date` restano `Option<String>` (dominio
+  aperto: valore serializzato e data normalizzata) ma un valore vuoto fallisce
+  la deserializzazione (`deserialize_optional_nonempty`, con `default` per
+  restare opzionali).
+- Il wire è invariato per i valori validi: nessun golden modificato.
+- Test aggiunti: `manifest::predicate_validation_tests`
+  (`predicate_is_validated_in_one_place`,
+  `unknown_predicate_on_the_wire_fails_explicitly`,
+  `empty_normalized_fields_fail_the_deserialization`).
+- `cargo test -p semantic-core --locked` → 307 passed.
+- Non rieseguito: consumer Go (`refactored` `rustexec`), fuori da questo
+  workspace.
 
 ## Verifica 2026-12-03
 
@@ -80,6 +102,28 @@ incomparabili due importi in valute diverse.
 - [ ] il consumer Go compila e i test `rustexec` passano senza modifiche
 - [ ] esiste un test per il valore sconosciuto, con errore esplicito
 - [ ] nessuna nuova dipendenza
+
+## Aggiornamento 2026-12-24
+
+Decisione sui campi aperti di `ConsolidatedFact`:
+
+- `predicate` resta `String` (dominio aperto, guidato dai lessici) ma è
+  validato in un unico punto: `validate_predicate` + `deserialize_predicate`
+  (lower_snake_case, non vuoto). Un predicato malformato sul wire ora fallisce
+  la deserializzazione con errore esplicito.
+- `subject_entity_id` richiede non-vuoto (`deserialize_subject_entity_id`).
+- `normalized_value`/`normalized_date` restano `Option<String>` (dominio
+  aperto: valore serializzato e data normalizzata) ma un valore vuoto fallisce
+  la deserializzazione (`deserialize_optional_nonempty`, con `default` per
+  restare opzionali).
+- Il wire è invariato per i valori validi: nessun golden modificato.
+- Test aggiunti: `manifest::predicate_validation_tests`
+  (`predicate_is_validated_in_one_place`,
+  `unknown_predicate_on_the_wire_fails_explicitly`,
+  `empty_normalized_fields_fail_the_deserialization`).
+- `cargo test -p semantic-core --locked` → 307 passed.
+- Non rieseguito: consumer Go (`refactored` `rustexec`), fuori da questo
+  workspace.
 
 ## Verifica
 

@@ -1,9 +1,25 @@
 # BR-RES-07 — Retry fragili e falsi successi nei percorsi degradati
 
 - **Priorità:** P1
-- **Stato:** PARTIAL (2026-12-03)
+- **Stato:** PARTIAL (2026-12-24) — percorsi NER/render end-to-end restano
 - **Owner:** `semantic-engine`, `visualner`, `pipelinegen-muscles`, `ndjson-stdio`
 - **Origine:** audit 2026-11-29 §5 ("Fragile Retry — da verificare", "False Success — da verificare nei percorsi degradati").
+
+## Aggiornamento 2026-12-24
+
+Nuovo falso successo chiuso: `pipelinegen-muscles/src/transform_operations.rs`
+allega la `TransformReceipt` copyright con `sha256_file(...).unwrap_or_default()`
+e `probe_file(...).unwrap_or(false)`. Un hash o una probe falliti diventavano
+una ricevuta "applicata" con digest vuoto e `audio_present=false`, cioè un
+successo su un sotto-passo saltato. Ora `attach_transform_receipt` risponde con
+`ok=false` ed errore esplicito senza allegare la ricevuta
+(`transform_operations::receipt_tests`, 2 test). La riga è nella tabella
+[`degraded-paths.md`](../../contracts/degraded-paths.md).
+
+Inventario residuo: la tabella `degraded-paths.md` già copre cache, NER,
+probe/render, NDJSON, scene cache e ora la ricevuta copyright. Restano
+dichiarati non verificati end-to-end i percorsi NER/render con i modelli
+installati.
 
 ## Verifica 2026-12-03
 
@@ -65,6 +81,22 @@ senza aver completato il lavoro.
 - [ ] ogni fallback legittimo ha un test che lo distingue da un errore
 - [ ] i retry deterministici sono rimossi o motivati
 - [ ] nessuna nuova dipendenza
+
+## Aggiornamento 2026-12-24
+
+Nuovo falso successo chiuso: `pipelinegen-muscles/src/transform_operations.rs`
+allega la `TransformReceipt` copyright con `sha256_file(...).unwrap_or_default()`
+e `probe_file(...).unwrap_or(false)`. Un hash o una probe falliti diventavano
+una ricevuta "applicata" con digest vuoto e `audio_present=false`, cioè un
+successo su un sotto-passo saltato. Ora `attach_transform_receipt` risponde con
+`ok=false` ed errore esplicito senza allegare la ricevuta
+(`transform_operations::receipt_tests`, 2 test). La riga è nella tabella
+[`degraded-paths.md`](../../contracts/degraded-paths.md).
+
+Inventario residuo: la tabella `degraded-paths.md` già copre cache, NER,
+probe/render, NDJSON, scene cache e ora la ricevuta copyright. Restano
+dichiarati non verificati end-to-end i percorsi NER/render con i modelli
+installati.
 
 ## Verifica
 

@@ -96,11 +96,26 @@ fn attach_transform_receipt(
     let Some(copyright) = request.copyright.as_ref() else {
         return;
     };
-    let sha256 = crate::hash::sha256_file(output).unwrap_or_default();
+    // The receipt is the proof the treatment was applied: a failed hash or a
+    // failed probe must fail the response, never be reported as a successful
+    // receipt with an empty digest (BR-RES-07).
+    let sha256 = match crate::hash::sha256_file(output) {
+        Ok(sha256) => sha256,
+        Err(error) => {
+            response.ok = false;
+            response.error = Some(format!("transform receipt hash failed: {error}"));
+            return;
+        }
+    };
     let ffprobe = crate::probe::ffprobe_path(ffmpeg);
-    let audio_present = crate::probe::probe_file(&ffprobe, output)
-        .map(|metadata| metadata.has_audio)
-        .unwrap_or(false);
+    let audio_present = match crate::probe::probe_file(&ffprobe, output) {
+        Ok(metadata) => metadata.has_audio,
+        Err(error) => {
+            response.ok = false;
+            response.error = Some(format!("transform receipt probe failed: {error}"));
+            return;
+        }
+    };
     let no_audio = request.no_audio.unwrap_or(false);
     response.transform_receipt = Some(crate::protocol::TransformReceipt::applied(
         copyright,
@@ -539,4 +554,67 @@ fn detect_silence_edits(ffmpeg: &str, input: &str) -> Result<Vec<AudioEditMetada
         }
     }
     Ok(edits)
+}
+
+#[cfg(test)]
+mod receipt_tests {
+    use super::attach_transform_receipt;
+    use crate::protocol::{Operation, Request, Response};
+
+    fn response() -> Response {
+        Response {
+            ok: true,
+            operation: "cut_and_normalize".to_string(),
+            source_path: Some("/tmp/source.mp4".to_string()),
+            error: None,
+            metadata: None,
+            preflight: None,
+            transform_receipt: None,
+            items: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_missing_receipt_artifact_is_a_failure_not_a_success() {
+        let request: Request = serde_json::from_value(serde_json::json!({
+            "version": "mediaexec.v2",
+            "operation": "cut_and_normalize",
+            "copyright": {"zoom_percent": 5.0, "mirror": false, "old_tv_audio": false}
+        }))
+        .expect("request");
+        let mut response = response();
+        attach_transform_receipt(
+            &request,
+            Operation::CutAndNormalize,
+            "ffmpeg",
+            "/nonexistent/brainrust-receipt-test.mp4",
+            &mut response,
+        );
+        assert!(
+            !response.ok,
+            "a receipt without a published output must fail"
+        );
+        assert!(response.error.as_deref().unwrap_or("").contains("receipt"));
+        assert!(response.transform_receipt.is_none());
+    }
+
+    #[test]
+    fn no_receipt_is_attached_when_the_operation_is_not_the_copyright_lane() {
+        let request: Request = serde_json::from_value(serde_json::json!({
+            "version": "mediaexec.v2",
+            "operation": "cut_and_normalize",
+            "copyright": {"zoom_percent": 5.0, "mirror": false, "old_tv_audio": false}
+        }))
+        .expect("request");
+        let mut response = response();
+        attach_transform_receipt(
+            &request,
+            Operation::Normalize,
+            "ffmpeg",
+            "/missing.mp4",
+            &mut response,
+        );
+        assert!(response.ok);
+        assert!(response.transform_receipt.is_none());
+    }
 }

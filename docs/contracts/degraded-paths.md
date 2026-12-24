@@ -20,6 +20,7 @@ test distinguishes the degraded case from the healthy one.
 | Malformed `editorial_plan.v2` | deserialization error | `ErrorCode::Decode`, never an empty plan | response line | `protocol_tests` |
 | Wrong `schema_version` | v2 sent as legacy | Explicit decode error, fail closed | response line | `protocol_tests` |
 | Render output validation | missing/invalid artifact, wrong duration or non-finite FPS | `MuscleError` (`duration_matches`/`frame_rate_matches` fail closed on NaN and infinities), the job cannot report success | job error | `pipelinegen-muscles::probe::extradata_tests` |
+| Copyright transform receipt | hash or probe of the published output fails | Response failure, no receipt attached (was: empty digest / `audio_present=false` reported as success) | error message | `transform_operations::receipt_tests` |
 | Scene-cache read | truncated payload / other key | Treated as a miss and the entry removed (fail closed, recompute) | cache misses counter | `cache::scene::tests` |
 
 ## Retries

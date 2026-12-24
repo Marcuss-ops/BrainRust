@@ -12,6 +12,13 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+mod validation;
+use validation::{
+    deserialize_fact_status, deserialize_optional_nonempty, deserialize_predicate,
+    deserialize_recipe, deserialize_subject_entity_id,
+};
+pub use validation::{validate_fact_status, validate_predicate, validate_recipe};
+
 use crate::identity::{CanonicalIdentity, IdentityRegistry, LinkedEntity};
 use crate::narrative::DiscourseProjection;
 use crate::numbers::NumericFact;
@@ -147,55 +154,6 @@ pub struct ConsolidationInventory {
     pub timelines: usize,
 }
 
-/// A fact status is produced by several classifiers (facts, roles, relations)
-/// and is an open set, so it stays a string. The wire shape is validated in
-/// one place instead of every consumer re-checking it.
-pub fn validate_fact_status(status: &str) -> Result<(), String> {
-    if status.is_empty() {
-        return Err("fact status is empty".to_string());
-    }
-    if !status
-        .chars()
-        .all(|character| character.is_ascii_lowercase() || character == '_')
-    {
-        return Err(format!("fact status `{status}` must be lower_snake_case"));
-    }
-    Ok(())
-}
-
-fn deserialize_fact_status<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let status = String::deserialize(deserializer)?;
-    validate_fact_status(&status).map_err(serde::de::Error::custom)?;
-    Ok(status)
-}
-
-/// Recipe ids are an open set: new recipes ship with the renderer. The field
-/// stays a string, but the wire shape is validated in one place instead of in
-/// every consumer.
-pub fn validate_recipe(recipe: &str) -> Result<(), String> {
-    if recipe.is_empty() {
-        return Err("recipe id is empty".to_string());
-    }
-    if !recipe.chars().all(|character| {
-        character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_'
-    }) {
-        return Err(format!("recipe id `{recipe}` must be lower_snake_case"));
-    }
-    Ok(())
-}
-
-fn deserialize_recipe<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let recipe = String::deserialize(deserializer)?;
-    validate_recipe(&recipe).map_err(serde::de::Error::custom)?;
-    Ok(recipe)
-}
-
 /// One canonical fact after duplicate mentions are merged. Every raw fact id is
 /// retained so the inventory stays auditable, while the production view sees a
 /// single claim with one representation decision.
@@ -207,11 +165,21 @@ pub struct ConsolidatedFact {
     pub fact_key: String,
     /// Every raw fact id merged into this canonical fact.
     pub fact_ids: Vec<String>,
+    #[serde(deserialize_with = "deserialize_subject_entity_id")]
     pub subject_entity_id: String,
+    #[serde(deserialize_with = "deserialize_predicate")]
     pub predicate: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_optional_nonempty"
+    )]
     pub normalized_value: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_optional_nonempty"
+    )]
     pub normalized_date: Option<String>,
     #[serde(deserialize_with = "deserialize_fact_status")]
     pub status: String,
@@ -792,3 +760,7 @@ mod contract_validator_tests {
         assert!(serde_json::from_value::<FactRepresentation>(good).is_ok());
     }
 }
+
+#[cfg(test)]
+#[path = "manifest_tests.rs"]
+mod predicate_validation_tests;

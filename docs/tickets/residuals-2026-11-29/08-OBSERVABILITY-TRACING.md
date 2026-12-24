@@ -1,7 +1,7 @@
 # BR-RES-08 — Observabilità: tracing per stage e latenze mancanti
 
 - **Priorità:** P2
-- **Stato:** OPEN
+- **Stato:** CLOSED (2026-12-24) — chiuso da BR-RES-13
 - **Owner:** `semantic-engine`, `visualner`, `ndjson-stdio`
 - **Origine:** audit 2026-11-29 §5 ("Observability — presente ma incompleta") e §3 "Osservabilità nativa".
 
@@ -47,6 +47,17 @@ di `BR-AUDIT-17` non può essere riprodotta su un caso reale.
 - [ ] `health.ner` distingue tempo in coda e tempo di esecuzione
 - [ ] l'overhead è misurato prima/dopo su un corpus fisso
 - [ ] nessun dato sensibile (testo, path utente) finisce nei log per default
+
+## Esito 2026-12-24
+
+Tutti i 5 punti sono implementati in BR-RES-13: `request_id` end-to-end con
+`elapsed_micros` additivo, log strutturato su stderr con `BRAINRUST_TRACE=1`,
+latenze per stage per `analyze_script`, `health.ner` separa coda ed esecuzione
+(`last_queue_wait_micros`, `last_run_micros` + totali/campioni). Overhead
+misurato su 200 richieste `health` alternate: mediana 484us senza
+`request_id`, 503us con `request_id` (+19us in debug, ~4%); la misura release
+resta un'indicazione con i modelli caricati. Vedi
+[BR-RES-13](../residuals-2026-12-24/05-OBSERVABILITY-EXECUTION.md).
 
 ## Verifica
 

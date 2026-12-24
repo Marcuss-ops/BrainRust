@@ -1,7 +1,7 @@
 # BR-RES-13 — Chiude BR-RES-08: `request_id`, latenze per stage, coda vs esecuzione NER
 
 - **Priorità:** P2
-- **Stato:** DONE (2026-12-24)
+- **Stato:** DONE (2026-12-24) — chiude BR-RES-08
 - **Owner:** `semantic-engine`, `ndjson-stdio`, `visualner`
 - **Origine:** esecuzione operativa di [BR-RES-08](../residuals-2026-11-29/08-OBSERVABILITY-TRACING.md)
   (OPEN, 2026-12-03). **Non duplica** BR-RES-08: ne è il piano
@@ -376,3 +376,15 @@ python3 tools/structural_budget.py --check
 - `structural_budget --check` rc 0.
 - Limite dichiarato: l'overhead <1% e la correlazione lato Go restano da
   misurare con i modelli installati (fuori da questo host).
+
+## Aggiornamento 2026-12-24 (chiusura BR-RES-08)
+
+- `README.md`: nuova sezione "Diagnostics and tracing" con i campi stabili
+  (`request_id`, `elapsed_micros`, `health.ner.*`) e quelli diagnostici
+  (`BRAINRUST_TRACE`, stage timings).
+- Overhead misurato con `semantic-engine/tests/health_overhead.rs`
+  (`cargo test -p semantic-engine --test health_overhead -- --ignored --nocapture`):
+  25 round alternati da 20 richieste, mediana 484us plain vs 503us traced
+  (+19us, ~4% in debug; il campo viene inserito per splice senza ri-parsare
+  la risposta, dopo aver misurato che il parse+re-encode costava ~55%).
+- `BR-RES-08` aggiornato a CLOSED.

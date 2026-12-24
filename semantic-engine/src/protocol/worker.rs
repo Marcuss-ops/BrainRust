@@ -534,29 +534,27 @@ fn analysis_identity(
 }
 
 /// Adds the additive trace fields only when the caller supplied a request_id;
-/// a response without an id stays byte-identical to the historical one.
+/// a response without an id stays byte-identical to the historical one. The
+/// fields are spliced right after the opening brace instead of parsing and
+/// re-encoding the whole envelope: parsing a 500-byte health response doubled
+/// the request cost in the BR-RES-13 overhead measurement.
 fn attach_request_trace(
     response: &mut String,
     request_id: Option<&str>,
     elapsed: std::time::Duration,
 ) {
-    if request_id.is_none() {
-        return;
-    }
-    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(response) else {
+    let Some(id) = request_id else {
         return;
     };
-    let Some(object) = value.as_object_mut() else {
+    if !response.starts_with('{') {
         return;
-    };
-    if let Some(id) = request_id {
-        object.insert("request_id".to_string(), serde_json::json!(id));
     }
-    object.insert(
-        "elapsed_micros".to_string(),
-        serde_json::json!(elapsed.as_micros() as u64),
+    let escaped = serde_json::to_string(id).unwrap_or_else(|_| "null".to_string());
+    let insertion = format!(
+        "\"request_id\":{escaped},\"elapsed_micros\":{},",
+        elapsed.as_micros() as u64
     );
-    *response = value.to_string();
+    response.insert_str(1, &insertion);
 }
 
 /// Stage timings are diagnostic only: emitted on stderr when BRAINRUST_TRACE
