@@ -99,10 +99,23 @@ pub fn copyright_video_filter(
         // re-quantizes x/y on every frame and visibly jitters at 1080p. A
         // fixed crop keeps the framing rock-steady while still changing the
         // fingerprint.
+        //
+        // PA §6 (2026-12-26): `delivery_filter` already scales to the output
+        // geometry. Appending a second `scale=...:flags=lanczos` decoded and
+        // resampled the same frame twice. Fuse the crop into that existing
+        // scale instead: one geometric transform, same framing, less CPU.
         let factor = 1.0 + percent / 100.0;
-        filter.push_str(&format!(
-            ",crop=iw/{factor:.6}:ih/{factor:.6},scale={width}:{height}:flags=lanczos"
-        ));
+        let fused = format!(",crop=iw/{factor:.6}:ih/{factor:.6},scale={width}:{height}:flags=lanczos");
+        if let Some(start) = filter.find(",scale=") {
+            let tail = &filter[start + 1..];
+            let end = tail
+                .find(',')
+                .map(|offset| start + 1 + offset)
+                .unwrap_or(filter.len());
+            filter.replace_range(start..end, &fused);
+        } else {
+            filter.push_str(&fused);
+        }
     }
     // Light grain with a fixed pattern (`p`, no temporal `t`): it changes the
     // bytes/fingerprint but does not flicker from frame to frame.
@@ -176,6 +189,24 @@ mod delivery_filter_tests {
             "static crop must not animate: {filter}"
         );
         assert!(filter.contains(",noise=alls=5:allf=p"));
+        assert!(filter.ends_with(",setsar=1"));
+    }
+
+    #[test]
+    fn copyright_filter_scales_only_once_when_base_is_delivery_chain() {
+        let transform = super::CopyrightTransform {
+            zoom_percent: 5.0,
+            mirror: true,
+            old_tv_audio: false,
+        };
+        let filter = super::copyright_video_filter(
+            &super::delivery_filter(24, 1, 1920, 1080),
+            &transform, 4.0, 24, 1, 1920, 1080,
+        );
+        let scales = filter.matches("scale=").count();
+        assert_eq!(scales, 1, "double scale still present: {filter}");
+        assert!(filter.contains(",crop=iw/1.050000:ih/1.050000,scale=1920:1080:flags=lanczos"));
+        assert!(filter.contains(",pad=1920:1080:"), "pad must survive fusion: {filter}");
         assert!(filter.ends_with(",setsar=1"));
     }
 
