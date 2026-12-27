@@ -72,6 +72,20 @@ pub(super) fn plan_extent_us(request: &EditorialPlanV2Request) -> i64 {
     scene_end.max(audio_end)
 }
 
+/// The coverage/gap contract starts with the first authored scene, not the
+/// run's fixed intro. Intro clips remain in `plan_us` and `coverage_percent`
+/// for the global audit, while an intentionally clean intro does not become a
+/// fake editorial desert before narration begins.
+pub(super) fn coverage_start_us(request: &EditorialPlanV2Request) -> i64 {
+    request
+        .scenes
+        .iter()
+        .filter(|scene| scene.duration_us > 0)
+        .map(|scene| scene.timeline_start_us.max(0))
+        .min()
+        .unwrap_or(0)
+}
+
 /// A duration-relative phrase budget. With `phrase_per_minute` unset the fixed
 /// `budgets.phrase_overlays` is authoritative. With it set, the ceiling is
 /// derived from the plan duration and capped by an explicit caller ceiling, so
@@ -128,19 +142,39 @@ pub(super) fn covered_intervals(items: &[PlanItemV2], plan_end_us: i64) -> Vec<(
 }
 
 /// The complement of the covered union inside the plan.
-pub(super) fn uncovered_intervals(covered: &[(i64, i64)], plan_end_us: i64) -> Vec<(i64, i64)> {
+pub(super) fn uncovered_intervals(
+    covered: &[(i64, i64)],
+    coverage_start_us: i64,
+    plan_end_us: i64,
+) -> Vec<(i64, i64)> {
     let mut gaps = Vec::new();
-    let mut cursor = 0_i64;
+    let mut cursor = coverage_start_us.max(0).min(plan_end_us);
     for (start_us, end_us) in covered {
-        if *start_us > cursor {
-            gaps.push((cursor, *start_us));
+        let start_us = (*start_us).max(cursor);
+        if start_us > cursor {
+            gaps.push((cursor, start_us));
         }
-        cursor = cursor.max(*end_us);
+        cursor = cursor.max((*end_us).min(plan_end_us));
     }
     if plan_end_us > cursor {
         gaps.push((cursor, plan_end_us));
     }
     gaps
+}
+
+#[cfg(test)]
+mod tests {
+    use super::uncovered_intervals;
+
+    #[test]
+    fn gap_measurement_starts_at_first_scene_after_clean_intro() {
+        let gaps = uncovered_intervals(&[(52_500_000, 65_000_000)], 48_000_000, 120_000_000);
+        assert_eq!(
+            vec![(48_000_000, 52_500_000), (65_000_000, 120_000_000)],
+            gaps,
+            "the deliberate 0-48 s intro is outside editorial-gap measurement"
+        );
+    }
 }
 
 /// A phrase/quote/bullet candidate carries certified TTS word timing only when
@@ -216,6 +250,7 @@ pub(super) fn close_gaps(
     decisions: &mut Vec<PlanDecisionV2>,
 ) -> (Vec<PlanItemV2>, Vec<PlanItemV2>, i64) {
     let plan_end_us = plan_extent_us(request);
+    let coverage_start_us = coverage_start_us(request);
     let cooldown_us = gap_cooldown_us(request).max(1);
     // The pool holds what MAY be promoted; the caller keeps the full rejected
     // list so the shortfall report still describes every dropped phrase.
@@ -228,7 +263,7 @@ pub(super) fn close_gaps(
     let mut promoted = 0_i64;
     while (promoted as usize) < MAX_GAP_PROMOTIONS {
         let covered = covered_intervals(&items, plan_end_us);
-        let mut open = uncovered_intervals(&covered, plan_end_us);
+        let mut open = uncovered_intervals(&covered, coverage_start_us, plan_end_us);
         // Largest first, then earliest: a 54 s hole is worth more than three
         // 26 s ones, and the order must not depend on hash iteration.
         open.sort_by(|left, right| {
@@ -350,13 +385,15 @@ pub(super) fn measure_coverage(
     gap_promotions: i64,
 ) -> CoverageV2 {
     let plan_end_us = plan_extent_us(request);
+    let coverage_start_us = coverage_start_us(request);
     let covered = covered_intervals(items, plan_end_us);
     let covered_us: i64 = covered
         .iter()
         .map(|(start_us, end_us)| end_us - start_us)
         .sum();
     let empty = |(start_us, end_us): (i64, i64)| end_us.saturating_sub(start_us) > 0;
-    let mut gaps: Vec<CoverageGapV2> = uncovered_intervals(&covered, plan_end_us)
+    let mut gaps: Vec<CoverageGapV2> =
+        uncovered_intervals(&covered, coverage_start_us, plan_end_us)
         .into_iter()
         .filter(|gap| empty(*gap))
         .map(|(start_us, end_us)| CoverageGapV2 {
