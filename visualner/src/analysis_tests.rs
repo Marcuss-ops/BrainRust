@@ -392,6 +392,35 @@ fn spelled_date_parts_do_not_become_numeric_facts() {
 }
 
 #[test]
+fn digits_inside_dates_and_named_entities_are_not_quantities() {
+    let date_source = "The filing was made on December 16, 2026.";
+    let dated = analyze(date_source, &options()).unwrap();
+    assert!(
+        dated
+            .numeric_facts
+            .iter()
+            .all(|fact| { !matches!(fact.surface.as_str(), "16" | "2026") }),
+        "numeric: {:?}",
+        dated.numeric_facts
+    );
+
+    // The NER identity is the owner of the numeric token in this case. It
+    // must not become an independent metric even when the name is not in the
+    // local gazetteer.
+    let name_source = "50 Cent posted a response.";
+    let entity = VisualEntity {
+        text: "50 Cent".into(),
+        r#type: "PERSON".into(),
+        start: 0,
+        end: "50 Cent".len(),
+        score: 1.0,
+        evidence: "50 Cent".into(),
+    };
+    let facts = numeric_facts(name_source, "en", &[], &[], &[entity]);
+    assert!(facts.is_empty(), "numeric: {facts:?}");
+}
+
+#[test]
 fn numeric_facts_parse_units_by_language_convention() {
     let en = analyze(
         "Revenue hit $1,200 and 25% growth.",
@@ -610,7 +639,7 @@ fn overlapping_numeric_spans_yield_one_chart_point() {
         },
     ];
     let sentences = split_sentences(source, "en", None);
-    let facts = numeric_facts(source, "en", &[], &[]);
+    let facts = numeric_facts(source, "en", &[], &[], &[]);
     let points = chart_points(source, "en", &facts, &sentences, &entities);
     let values: Vec<f64> = points.iter().map(|p| p.value).collect();
     assert_eq!(values, vec![25.0, 1200.0]);
@@ -638,7 +667,7 @@ fn inner_number_survives_when_outer_span_has_no_value() {
         },
     ];
     let sentences = split_sentences(source, "en", None);
-    let facts = numeric_facts(source, "en", &[], &[]);
+    let facts = numeric_facts(source, "en", &[], &[], &[]);
     let points = chart_points(source, "en", &facts, &sentences, &entities);
     let values: Vec<f64> = points.iter().map(|p| p.value).collect();
     assert_eq!(values, vec![3.25]);

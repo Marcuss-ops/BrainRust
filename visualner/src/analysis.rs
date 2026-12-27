@@ -222,6 +222,7 @@ fn analyze_with_context_mode(
         &options.language,
         &spelled_candidates,
         &temporal_facts,
+        &entities,
     );
     let chart_points = chart_points(
         source_text,
@@ -249,9 +250,26 @@ fn numeric_facts(
     language: &str,
     spelled: &[crate::spellout::WordNumberCandidate],
     temporal_facts: &[TemporalFact],
+    entities: &[VisualEntity],
 ) -> Vec<NumericFact> {
     let mut out: Vec<NumericFact> = numeric_value_spans(source_text, language)
         .into_iter()
+        // A numeric token owned by a complete calendar date or a named
+        // identity is not a separate quantity. Keeping it here creates
+        // redundant overlays such as "16" beside "December 16, 2026", or
+        // "50" from the stage name "50 Cent".
+        .filter(|span| {
+            !temporal_facts
+                .iter()
+                .any(|fact| span.start >= fact.start_byte && span.end <= fact.end_byte)
+                && !entities.iter().any(|entity| {
+                    matches!(
+                        entity.r#type.as_str(),
+                        "PERSON" | "ORG" | "PRODUCT" | "WORK" | "EVENT"
+                    ) && span.start >= entity.start
+                        && span.end <= entity.end
+                })
+        })
         .filter_map(|span| {
             let surface = source_text.get(span.start..span.end)?;
             let Ok(kind) = NumericKind::from_wire(&span.entity_type) else {
