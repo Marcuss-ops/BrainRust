@@ -273,7 +273,7 @@ pub(super) fn cascade_content_priority(item: &CascadeEntranceItem) -> i32 {
         "IMPORTANT_WORD" | "NUMBER" | "QUOTE" | "LOCATION" | "person_default" | "org_default"
         | "gpe_default" | "concept_default" | "lower_third" | "quote" => 80,
         "IMAGE_OVERLAY" | "PRODUCT" | "LOGO" | "image_popup" => 60,
-        "LIGHT_LEAK" => 20,
+        "LIGHT_LEAK" | "CLIP_TRANSITION" => 20,
         _ => match kind.as_str() {
             "entity_card" | "organization" | "location" | "concept" | "lower_third" | "quote"
             | "important_word" | "number" | "brand_text" => 80,

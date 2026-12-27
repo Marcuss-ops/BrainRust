@@ -108,7 +108,7 @@ pub(super) fn phrase_budget(request: &EditorialPlanV2Request, fixed: i64) -> i64
 /// full-frame background or a decorative light leak is not an editorial card
 /// and must not mask a desert.
 fn counts_as_coverage(item: &PlanItemV2) -> bool {
-    if item.kind == "light_leak" {
+    if matches!(item.kind.as_str(), "light_leak" | "clip_transition") {
         return false;
     }
     let template = item.template_id.trim().to_ascii_lowercase();

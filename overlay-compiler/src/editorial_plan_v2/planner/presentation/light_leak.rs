@@ -36,6 +36,51 @@ fn light_leak_motion(seed: &str, target_id: &str, pool: &[String]) -> String {
     seeded_preset(seed, target_id, target_id, "light_leak", &candidates).unwrap_or_default()
 }
 
+/// Seeded family choice for one clip cut. The request carries only the closed
+/// vocabulary validated by Go; an empty/unknown list falls back to light_leak.
+fn transition_family(seed: &str, clip: &ClipV2, families: &[String]) -> String {
+    let candidates: Vec<String> = families
+        .iter()
+        .map(|family| family.trim().to_ascii_lowercase())
+        .filter(|family| matches!(family.as_str(), "light_leak" | "flash" | "dip_to_black"))
+        .collect();
+    if candidates.is_empty() {
+        return "light_leak".to_string();
+    }
+    let digest = Sha256::digest(
+        format!("{}\0{}\0{}\0family", seed, clip.scene_id, clip.index).as_bytes(),
+    );
+    let mut bytes = [0u8; 8];
+    bytes.copy_from_slice(&digest[..8]);
+    let roll = u64::from_le_bytes(bytes);
+    candidates[(roll % candidates.len() as u64) as usize].clone()
+}
+
+/// Asset-less clip transition (flash or dip_to_black): the renderer lowers it
+/// to a full-canvas shape with an opacity peak over the sealed window.
+fn clip_transition_item(
+    scene: &SceneV2,
+    id: String,
+    group_id: String,
+    start_us: i64,
+    duration_us: i64,
+    family: &str,
+) -> PlanItemV2 {
+    let mut item = scene_item(
+        id.clone(),
+        scene,
+        "clip_transition",
+        "CLIP_TRANSITION",
+        start_us,
+        duration_us,
+        String::new(),
+    );
+    item.group_id = group_id;
+    item.subgroup_id = id;
+    item.params = Some(serde_json::json!({ "transition_type": family }));
+    item
+}
+
 fn short_hash(value: &str) -> String {
     let digest = Sha256::digest(value.as_bytes());
     digest[..8]
@@ -126,9 +171,16 @@ fn clip_start_leaks(
             ))
         );
         let group_id = scene.id.clone();
-        leaks.push(leak_item(
-            request, scene, id, group_id, start_us, duration, seed,
-        ));
+        let family = transition_family(seed, clip, &request.canvas.clip_transition_types);
+        if family == "light_leak" {
+            leaks.push(leak_item(
+                request, scene, id, group_id, start_us, duration, seed,
+            ));
+        } else {
+            leaks.push(clip_transition_item(
+                scene, id, group_id, start_us, duration, &family,
+            ));
+        }
     }
     leaks
 }
@@ -164,7 +216,10 @@ fn overlay_start_leaks(
 ) -> Vec<PlanItemV2> {
     let mut leaks = Vec::new();
     for overlay in items {
-        if overlay.kind == "light_leak" || overlay.duration_us <= 0 || overlay.id.is_empty() {
+        if matches!(overlay.kind.as_str(), "light_leak" | "clip_transition")
+            || overlay.duration_us <= 0
+            || overlay.id.is_empty()
+        {
             continue;
         }
         let Some(scene) = request
@@ -207,7 +262,7 @@ fn overlay_end_leaks(
         .unwrap_or(0);
     let mut leaks = Vec::new();
     for overlay in items {
-        if overlay.kind == "light_leak"
+        if matches!(overlay.kind.as_str(), "light_leak" | "clip_transition")
             || overlay.duration_us <= 0
             || overlay.start_us < 0
             || overlay.id.is_empty()

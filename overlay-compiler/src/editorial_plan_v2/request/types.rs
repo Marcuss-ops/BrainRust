@@ -201,6 +201,10 @@ pub struct CanvasV2 {
     pub light_leak_min_ms: i64,
     #[serde(default)]
     pub light_leak_max_ms: i64,
+    /// Closed family list for clip-cut transitions (light_leak, flash,
+    /// dip_to_black). Empty keeps the legacy light-leak family.
+    #[serde(default)]
+    pub clip_transition_types: Vec<String>,
     /// Certified `phrase.documentary` registry group: the compatible pool the
     /// source-highlight recipe selects from instead of pinning one id.
     #[serde(default)]

@@ -2002,3 +2002,57 @@ fn metrics_overlapping_a_date_are_serialized_after_it_when_scene_has_room() {
     assert_eq!(16_700_000, items[3].start_us);
     assert!(items.iter().all(|item| item.start_us + item.duration_us <= 20_000_000));
 }
+
+#[test]
+fn clip_start_transition_families_emit_clip_transition_items() {
+    let mut request = request();
+    request.canvas.light_leak_on_clip_start = true;
+    request.canvas.clip_transition_types = vec!["flash".to_string(), "dip_to_black".to_string()];
+    let scene_end_us = request.scenes[0].duration_us;
+    let cut_us = scene_end_us / 2;
+    let clip = |index: i64, asset: &str, start_us: i64| super::super::request::ClipV2 {
+        scene_id: "scene-1".to_string(),
+        asset_id: asset.to_string(),
+        index,
+        start_us,
+        duration_us: scene_end_us - start_us,
+        freeze: false,
+    };
+    request.clips = vec![clip(0, "asset-a", 0), clip(1, "asset-b", cut_us)];
+    let compiled = compile_plan(&request).expect("plan");
+    let transitions = compiled
+        .plan
+        .items
+        .iter()
+        .filter(|item| item.kind == "clip_transition")
+        .collect::<Vec<_>>();
+    assert_eq!(2, transitions.len(), "one transition per real clip start");
+    for item in &transitions {
+        assert_eq!("CLIP_TRANSITION", item.template_id);
+        assert!(item.motion_id.is_empty());
+        let family = item
+            .params
+            .as_ref()
+            .and_then(|params| params.get("transition_type"))
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        assert!(matches!(family, "flash" | "dip_to_black"));
+    }
+    let mut repeat = request.clone();
+    let compiled_repeat = compile_plan(&repeat).expect("plan");
+    let repeat_families = compiled_repeat
+        .plan
+        .items
+        .iter()
+        .filter(|item| item.kind == "clip_transition")
+        .map(|item| item.params.clone())
+        .collect::<Vec<_>>();
+    let families = transitions
+        .iter()
+        .map(|item| item.params.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(families, repeat_families, "family choice is deterministic");
+    repeat.canvas.light_leak_on_clip_start = false;
+    let none = compile_plan(&repeat).expect("plan");
+    assert!(!none.plan.items.iter().any(|item| item.kind == "clip_transition"));
+}
