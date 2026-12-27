@@ -51,8 +51,18 @@ pub(super) fn classify_value_type(
     if text.contains('%') || text.to_lowercase().contains("percent") {
         return "PERCENT".to_string();
     }
+    // Some proper names begin with digits ("50 Cent"). Their exact curated
+    // identity must win before the generic numeric surface rule below.
+    let lower = text.to_lowercase();
+    if semantic_core::lexicon::lexicon()
+        .gazetteer
+        .persons
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(&lower))
+    {
+        return "PERSON".to_string();
+    }
     if text.chars().any(|c| c.is_ascii_digit()) {
-        let lower = text.to_lowercase();
         let has_month = semantic_core::lexicon::lexicon()
             .month_typing_names
             .iter()

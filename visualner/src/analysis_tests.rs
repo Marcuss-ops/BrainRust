@@ -403,21 +403,34 @@ fn digits_inside_dates_and_named_entities_are_not_quantities() {
         "numeric: {:?}",
         dated.numeric_facts
     );
+    assert!(
+        dated.entities.iter().all(|entity| {
+            !(entity.r#type == "NUMBER" && matches!(entity.text.as_str(), "16" | "2026"))
+        }),
+        "entities: {:?}",
+        dated.entities
+    );
 
-    // The NER identity is the owner of the numeric token in this case. It
-    // must not become an independent metric even when the name is not in the
-    // local gazetteer.
+    // The stage name is a PERSON identity; its leading digits must not also
+    // become a separate metric or entity card.
     let name_source = "50 Cent posted a response.";
-    let entity = VisualEntity {
-        text: "50 Cent".into(),
-        r#type: "PERSON".into(),
-        start: 0,
-        end: "50 Cent".len(),
-        score: 1.0,
-        evidence: "50 Cent".into(),
-    };
-    let facts = numeric_facts(name_source, "en", &[], &[], &[entity]);
-    assert!(facts.is_empty(), "numeric: {facts:?}");
+    let named = analyze(name_source, &options()).unwrap();
+    assert!(
+        named.entities.iter().any(|entity| {
+            entity.r#type == "PERSON" && entity.text.eq_ignore_ascii_case("50 Cent")
+        }),
+        "entities: {:?}",
+        named.entities
+    );
+    assert!(
+        named
+            .entities
+            .iter()
+            .all(|entity| !(entity.r#type == "NUMBER" && entity.text == "50")),
+        "entities: {:?}",
+        named.entities
+    );
+    assert!(named.numeric_facts.iter().all(|fact| fact.surface != "50"));
 }
 
 #[test]

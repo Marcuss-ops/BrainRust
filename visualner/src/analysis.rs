@@ -157,37 +157,9 @@ fn analyze_with_context_mode(
     } else {
         crate::extractor::extract_with_context_and_spellout
     };
-    let (entities, spelled_candidates, tokens) = extract(source_text, options, context)?;
+    let (mut entities, spelled_candidates, tokens) = extract(source_text, options, context)?;
     // One canonical segmenter for every extractor (semantic-core).
     let sentences = split_sentences(source_text, &options.language, None);
-    let entity_sentence: Vec<Option<usize>> = entities
-        .iter()
-        .map(|entity| sentence_index_of(&sentences, entity.start))
-        .collect();
-
-    let relations = relations(source_text, &entities, &sentences, &entity_sentence);
-    let lower_thirds = entities
-        .iter()
-        .enumerate()
-        .filter_map(|(index, entity)| {
-            let sentence_index = entity_sentence[index]?;
-            Some(LowerThird {
-                entity: index,
-                title: entity.text.clone(),
-                kind: entity.r#type.clone(),
-                sentence_index,
-                evidence: entity.evidence.clone(),
-                start: entity.start,
-                end: entity.end,
-            })
-        })
-        .collect();
-    let bullets = bullets(
-        source_text,
-        entities.as_slice(),
-        &sentences,
-        &entity_sentence,
-    );
     // The date parser never spells a word itself: the locale's ICU RBNF
     // rules locate "tredici", "duemilasette" or "two thousand seven", and
     // semantic-core only resolves the calendar around the month token.
@@ -210,6 +182,38 @@ fn analyze_with_context_mode(
         &options.language,
         &spelled_numbers,
         reference_date,
+    );
+    // Numeric fragments that are part of a complete date or a named identity
+    // do not get their own entity card/metric. Keep the enclosing DATE/PERSON
+    // entity, then derive all index-based projections from the filtered list.
+    let all_entities = entities.clone();
+    entities.retain(|entity| !number_entity_is_owned(entity, &all_entities, &temporal_facts));
+    let entity_sentence: Vec<Option<usize>> = entities
+        .iter()
+        .map(|entity| sentence_index_of(&sentences, entity.start))
+        .collect();
+    let relations = relations(source_text, &entities, &sentences, &entity_sentence);
+    let lower_thirds = entities
+        .iter()
+        .enumerate()
+        .filter_map(|(index, entity)| {
+            let sentence_index = entity_sentence[index]?;
+            Some(LowerThird {
+                entity: index,
+                title: entity.text.clone(),
+                kind: entity.r#type.clone(),
+                sentence_index,
+                evidence: entity.evidence.clone(),
+                start: entity.start,
+                end: entity.end,
+            })
+        })
+        .collect();
+    let bullets = bullets(
+        source_text,
+        entities.as_slice(),
+        &sentences,
+        &entity_sentence,
     );
     // ONE numeric collection, two typed views: `numeric_facts` keeps every
     // grounded value (top-N independent) and `chart_points` is the subset with
@@ -243,6 +247,28 @@ fn analyze_with_context_mode(
         temporal_facts,
         numeric_facts,
     })
+}
+
+fn number_entity_is_owned(
+    entity: &VisualEntity,
+    entities: &[VisualEntity],
+    temporal_facts: &[TemporalFact],
+) -> bool {
+    if entity.r#type != "NUMBER" {
+        return false;
+    }
+    temporal_facts
+        .iter()
+        .any(|fact| entity.start >= fact.start_byte && entity.end <= fact.end_byte)
+        || entities.iter().any(|owner| {
+            owner.start <= entity.start
+                && owner.end >= entity.end
+                && (owner.start < entity.start || owner.end > entity.end)
+                && matches!(
+                    owner.r#type.as_str(),
+                    "PERSON" | "ORG" | "PRODUCT" | "WORK" | "EVENT"
+                )
+        })
 }
 
 fn numeric_facts(
