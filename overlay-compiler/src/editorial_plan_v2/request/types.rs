@@ -193,6 +193,14 @@ pub struct CanvasV2 {
     /// Certified `image.lightleak` registry group (same rule).
     #[serde(default)]
     pub light_leak_motions: Vec<String>,
+    /// Per-cut `clip_effects.transition` contract: an independent seed and an
+    /// inclusive 200..1000 ms duration window. Empty/zero keeps the preset.
+    #[serde(default)]
+    pub light_leak_seed: String,
+    #[serde(default)]
+    pub light_leak_min_ms: i64,
+    #[serde(default)]
+    pub light_leak_max_ms: i64,
     /// Certified `phrase.documentary` registry group: the compatible pool the
     /// source-highlight recipe selects from instead of pinning one id.
     #[serde(default)]

@@ -7,6 +7,30 @@ use crate::ClipV2;
 
 /// The light-leak entrance comes from the request's certified pool; the
 /// planner keeps no second copy of the twelve ids (ANIMRAND-08).
+fn leak_seed(request: &EditorialPlanV2Request) -> String {
+    let explicit = request.canvas.light_leak_seed.trim();
+    if explicit.is_empty() {
+        creative_seed(request)
+    } else {
+        format!("{}\0{}", explicit, request.plan.plan_id)
+    }
+}
+
+/// Seeded duration from the clip_effects window. Values outside 200..1000 ms
+/// are clamped; a zero window keeps the certified preset (CF-06).
+fn clip_leak_duration_us(request: &EditorialPlanV2Request, seed: &str, clip: &ClipV2) -> i64 {
+    let min_ms = request.canvas.light_leak_min_ms.clamp(200, 1000);
+    let max_ms = request.canvas.light_leak_max_ms.clamp(200, 1000);
+    if request.canvas.light_leak_min_ms <= 0 || request.canvas.light_leak_max_ms <= 0 || max_ms < min_ms {
+        return LIGHT_LEAK_MAX_DURATION_US;
+    }
+    let digest = Sha256::digest(format!("{}\0{}\0{}\0duration", seed, clip.scene_id, clip.index).as_bytes());
+    let mut bytes = [0u8; 8];
+    bytes.copy_from_slice(&digest[..8]);
+    let roll = u64::from_le_bytes(bytes);
+    (min_ms * 1000) + ((roll % ((max_ms - min_ms + 1) as u64)) as i64 * 1000)
+}
+
 fn light_leak_motion(seed: &str, target_id: &str, pool: &[String]) -> String {
     let candidates: Vec<&str> = pool.iter().map(String::as_str).collect();
     seeded_preset(seed, target_id, target_id, "light_leak", &candidates).unwrap_or_default()
@@ -24,7 +48,7 @@ pub(crate) fn append_light_leak_items(
     request: &EditorialPlanV2Request,
     mut items: Vec<PlanItemV2>,
 ) -> Vec<PlanItemV2> {
-    let seed = creative_seed(request);
+    let seed = leak_seed(request);
     let seal_duration = request
         .seal
         .as_ref()
@@ -90,7 +114,8 @@ fn clip_start_leaks(
         else {
             continue;
         };
-        let Some((start_us, duration)) = clip_leak_window(clip, seal_duration) else {
+        let duration_request = clip_leak_duration_us(request, seed, clip);
+        let Some((start_us, duration)) = clip_leak_window(clip, seal_duration, duration_request) else {
             continue;
         };
         let id = format!(
@@ -120,8 +145,10 @@ fn clip_wants_leak(clip: &ClipV2, seal_duration: i64) -> bool {
 
 /// Half the leak covers the outgoing clip and half the incoming one, without
 /// moving any spoken frame (lip-sync is untouched); the seal truncates it.
-fn clip_leak_window(clip: &ClipV2, seal_duration: i64) -> Option<(i64, i64)> {
-    let mut duration = clip.duration_us.min(LIGHT_LEAK_MAX_DURATION_US);
+fn clip_leak_window(clip: &ClipV2, seal_duration: i64, requested_duration_us: i64) -> Option<(i64, i64)> {
+    let mut duration = requested_duration_us
+        .min(clip.duration_us)
+        .min(LIGHT_LEAK_MAX_DURATION_US);
     let start_us = (clip.start_us - duration / 2).max(0);
     if seal_duration > 0 {
         duration = duration.min(seal_duration.saturating_sub(start_us));
