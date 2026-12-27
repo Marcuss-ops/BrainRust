@@ -14,12 +14,13 @@ pub(super) fn collect_identities(
     let mut identities: BTreeMap<String, IdentityState> = BTreeMap::new();
     for scene in scenes {
         for identity in &scene.identities {
+            let kind = normalized_named_kind(&identity.canonical_surface, &identity.kind);
             let entry = identities
                 .entry(identity.id.clone())
                 .or_insert_with(|| IdentityState {
                     id: identity.id.clone(),
                     canonical: identity.canonical_surface.clone(),
-                    kind: identity.kind.clone(),
+                    kind: kind.clone(),
                     mentions: Vec::new(),
                     max_score: 0.0,
                 });
@@ -59,6 +60,26 @@ pub(super) fn collect_identities(
         });
     }
     identities
+}
+
+// NER occasionally labels platforms and institutions as people. Correct the
+// small set of high-confidence lexical classes here, before candidates are
+// ranked or image queries are emitted. Unknown names keep the model's type.
+fn normalized_named_kind(surface: &str, kind: &str) -> String {
+    let folded = surface.trim().to_lowercase();
+    if matches!(
+        folded.as_str(),
+        "instagram" | "youtube" | "tiktok" | "facebook" | "x"
+    ) {
+        return "PLATFORM".to_string();
+    }
+    if folded.contains("court") || folded.ends_with(" district") {
+        return "INSTITUTION".to_string();
+    }
+    if matches!(folded.as_str(), "business insider" | "money team") {
+        return "ORG".to_string();
+    }
+    kind.to_string()
 }
 
 pub(super) fn canonical_facts(
@@ -257,7 +278,10 @@ fn named_priority_with_curation(
         "EVENT" | "WORK" => 0.6,
         _ => 0.55,
     };
-    let recurrence = (mentions.saturating_sub(1).min(8) as f32) * 0.018;
+    // Recurrence is the strongest low-cost signal of narrative centrality.
+    // This lets a repeatedly discussed protagonist beat incidental place or
+    // institution mentions when a scene has a tight media budget.
+    let recurrence = (mentions.saturating_sub(1).min(8) as f32) * 0.028;
     let extraction_support = score.clamp(0.0, 1.0) * 0.05;
     let relation_support = (asserted_relations.min(3) as f32) * 0.045;
     let fact_support = (asserted_facts.min(4) as f32) * 0.035;
@@ -266,7 +290,7 @@ fn named_priority_with_curation(
 
 #[cfg(test)]
 mod priority_tests {
-    use super::named_priority;
+    use super::{named_priority, normalized_named_kind};
 
     #[test]
     fn an_incidental_person_does_not_outrank_a_central_place_or_facility() {
@@ -292,5 +316,19 @@ mod priority_tests {
         assert_eq!(named_priority("LOCATION", 2, 0.3, 0, 0), 0.0);
         assert!(named_priority("LOCATION", 5, 0.3, 0, 0) > 0.0);
         assert!(named_priority("LOCATION", 1, 0.3, 1, 0) > 0.0);
+    }
+
+    #[test]
+    fn common_platforms_and_courts_do_not_remain_people() {
+        assert_eq!(normalized_named_kind("Instagram", "PERSON"), "PLATFORM");
+        assert_eq!(
+            normalized_named_kind("District Court", "PERSON"),
+            "INSTITUTION"
+        );
+        assert_eq!(
+            normalized_named_kind("Central District", "PERSON"),
+            "INSTITUTION"
+        );
+        assert_eq!(normalized_named_kind("Business Insider", "PERSON"), "ORG");
     }
 }

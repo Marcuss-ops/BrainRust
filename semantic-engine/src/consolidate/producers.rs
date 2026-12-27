@@ -417,8 +417,15 @@ pub(super) fn push_named_entities(
             }
         }
     }
-    for identity in identities.values() {
+    let consolidated = merge_person_aliases(identities);
+    for identity in &consolidated {
         if !is_named_kind(&identity.kind) {
+            continue;
+        }
+        // A possessive fragment such as "Mayweather's California" is not a
+        // stable subject identity. Keep it in the extraction inventory, but
+        // do not let it spend a production slot or become an image query.
+        if has_possessive_tail(&identity.canonical) {
             continue;
         }
         let Some(anchor) = identity_anchor(identity) else {
@@ -492,6 +499,78 @@ pub(super) fn push_named_entities(
                 "no second external asset search".to_string(),
             ],
         });
+    }
+}
+
+// Fold one-token first-name/surname mentions into the only matching full
+// person identity in this script. This is deliberately document-local and
+// conservative: ambiguous surnames remain separate rather than merging two
+// people. The canonical full name becomes the single query and ranking unit.
+fn merge_person_aliases(identities: &BTreeMap<String, IdentityState>) -> Vec<IdentityState> {
+    let full_people: Vec<&IdentityState> = identities
+        .values()
+        .filter(|identity| {
+            identity.kind == "PERSON" && identity.canonical.split_whitespace().count() >= 2
+        })
+        .collect();
+    let mut merged: BTreeMap<String, IdentityState> = BTreeMap::new();
+    for identity in identities.values() {
+        let target =
+            if identity.kind == "PERSON" && identity.canonical.split_whitespace().count() == 1 {
+                let alias = identity.canonical.to_lowercase();
+                let matches: Vec<&IdentityState> = full_people
+                    .iter()
+                    .copied()
+                    .filter(|person| {
+                        person
+                            .canonical
+                            .split_whitespace()
+                            .any(|part| part.eq_ignore_ascii_case(&alias))
+                    })
+                    .collect();
+                if matches.len() == 1 {
+                    matches[0]
+                } else {
+                    identity
+                }
+            } else {
+                identity
+            };
+        let entry = merged
+            .entry(target.id.clone())
+            .or_insert_with(|| target.clone());
+        if identity.id != target.id {
+            entry.mentions.extend(identity.mentions.iter().cloned());
+            entry.max_score = entry.max_score.max(identity.max_score);
+        }
+    }
+    for identity in merged.values_mut() {
+        identity.mentions.sort_by(|left, right| {
+            left.scene_index
+                .cmp(&right.scene_index)
+                .then_with(|| left.start.cmp(&right.start))
+        });
+        identity.mentions.dedup_by(|left, right| {
+            left.scene_id == right.scene_id && left.start == right.start && left.end == right.end
+        });
+    }
+    merged.into_values().collect()
+}
+
+fn has_possessive_tail(surface: &str) -> bool {
+    let lower = surface.to_lowercase();
+    lower.contains("'s ") || lower.contains("’s ")
+}
+
+#[cfg(test)]
+mod identity_surface_tests {
+    use super::has_possessive_tail;
+
+    #[test]
+    fn possessive_fragments_are_not_production_identities() {
+        assert!(has_possessive_tail("Mayweather's California"));
+        assert!(has_possessive_tail("Jackson’s lawsuit"));
+        assert!(!has_possessive_tail("Floyd Mayweather"));
     }
 }
 
