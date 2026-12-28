@@ -75,10 +75,8 @@ fn cumulative_chain_keeps_a_map_in_an_authored_pause() {
     let mut map = overlay_item("map", "map", "MAP", 22_000_000, 8_000_000);
     map.map = Some(serde_json::json!({"entity_id": "france"}));
 
-    let resolved = resolve_chain_overlaps_with_scene_ends(
-        vec![chain, map],
-        &chain_ends(40_000_000),
-    );
+    let resolved =
+        resolve_chain_overlaps_with_scene_ends(vec![chain, map], &chain_ends(40_000_000));
     let map = resolved
         .iter()
         .find(|item| item.id == "map")
@@ -102,10 +100,8 @@ fn cumulative_chain_moves_a_map_off_a_segment_into_a_pause() {
     let mut map = overlay_item("map", "map", "MAP", 12_000_000, 8_000_000);
     map.map = Some(serde_json::json!({"entity_id": "france"}));
 
-    let resolved = resolve_chain_overlaps_with_scene_ends(
-        vec![chain, map],
-        &chain_ends(40_000_000),
-    );
+    let resolved =
+        resolve_chain_overlaps_with_scene_ends(vec![chain, map], &chain_ends(40_000_000));
     let map = resolved
         .iter()
         .find(|item| item.id == "map")
@@ -366,7 +362,13 @@ fn cumulative_mixed_chain_keeps_spoken_times_and_cross_group_identity() {
     date.template_id = "TIMELINE_DATE_CARD".to_string();
     date.group_id = "date-group".to_string();
     date.subgroup_id = "year".to_string();
-    let mut phrase = chain_phrase("phrase", "Un momento decisivo", 116_000_000, 3_000_000, "motion_a");
+    let mut phrase = chain_phrase(
+        "phrase",
+        "Un momento decisivo",
+        116_000_000,
+        3_000_000,
+        "motion_a",
+    );
     phrase.group_id = "phrase-group".to_string();
     phrase.subgroup_id = "important".to_string();
 
@@ -385,7 +387,10 @@ fn cumulative_mixed_chain_keeps_spoken_times_and_cross_group_identity() {
     assert_eq!((110_000_000, 119_000_000), chain.window_us());
     let params = chain.params.as_ref().expect("cumulative chain params");
     assert_eq!("cumulative", params["chain_mode"].as_str().unwrap());
-    assert_eq!("previous_settled_png_blurred", params["chain_background"].as_str().unwrap());
+    assert_eq!(
+        "previous_settled_png_blurred",
+        params["chain_background"].as_str().unwrap()
+    );
     assert_eq!(12, params["chain_background_blur_px"].as_i64().unwrap());
     assert!(params["chain_cross_group"].as_bool().unwrap());
     assert!(params["chain_preserve_timing"].as_bool().unwrap());
@@ -393,18 +398,27 @@ fn cumulative_mixed_chain_keeps_spoken_times_and_cross_group_identity() {
     assert_eq!(0, params["chain_gap_us"].as_i64().unwrap());
     let segments = params["chain_segments"].as_array().expect("segments");
     assert_eq!(3, segments.len());
-    assert_eq!((110_000_000, 3_000_000), (
-        segments[0]["start_us"].as_i64().unwrap(),
-        segments[0]["duration_us"].as_i64().unwrap(),
-    ));
-    assert_eq!((113_000_000, 3_000_000), (
-        segments[1]["start_us"].as_i64().unwrap(),
-        segments[1]["duration_us"].as_i64().unwrap(),
-    ));
-    assert_eq!((116_000_000, 3_000_000), (
-        segments[2]["start_us"].as_i64().unwrap(),
-        segments[2]["duration_us"].as_i64().unwrap(),
-    ));
+    assert_eq!(
+        (110_000_000, 3_000_000),
+        (
+            segments[0]["start_us"].as_i64().unwrap(),
+            segments[0]["duration_us"].as_i64().unwrap(),
+        )
+    );
+    assert_eq!(
+        (113_000_000, 3_000_000),
+        (
+            segments[1]["start_us"].as_i64().unwrap(),
+            segments[1]["duration_us"].as_i64().unwrap(),
+        )
+    );
+    assert_eq!(
+        (116_000_000, 3_000_000),
+        (
+            segments[2]["start_us"].as_i64().unwrap(),
+            segments[2]["duration_us"].as_i64().unwrap(),
+        )
+    );
     assert_eq!("image-group", segments[0]["group_id"].as_str().unwrap());
     assert_eq!("date-group", segments[1]["group_id"].as_str().unwrap());
     assert_eq!("phrase-group", segments[2]["group_id"].as_str().unwrap());
@@ -416,7 +430,13 @@ fn cumulative_chain_keeps_a_plain_photo_and_a_date_in_one_sequence() {
     let mut date = chain_phrase("date", "1992", 104_000_000, 3_000_000, "date_slide_in");
     date.kind = "timeline_date".to_string();
     date.template_id = "TIMELINE_DATE_CARD".to_string();
-    let phrase = chain_phrase("phrase", "Un momento decisivo", 108_000_000, 3_000_000, "motion_a");
+    let phrase = chain_phrase(
+        "phrase",
+        "Un momento decisivo",
+        108_000_000,
+        3_000_000,
+        "motion_a",
+    );
     let items = vec![image, date, phrase];
     let ends = chain_ends(120_000_000);
 
@@ -545,7 +565,11 @@ fn automatic_settled_backdrop_waits_for_the_previous_entrance() {
         &chain_request(&[("chain_enabled", 1)]),
         &chain_ends(120_000_000),
     );
-    assert_eq!(2, fused.len(), "a photo that is still entering keeps its own window");
+    assert_eq!(
+        2,
+        fused.len(),
+        "a photo that is still entering keeps its own window"
+    );
     assert!(
         fused.iter().all(|item| item
             .params
@@ -602,7 +626,13 @@ fn cumulative_mode_keeps_a_date_card_out_of_entity_attachments() {
     request.scenes[0].text = "Francesco Totti nel 1992.".to_string();
     let mut image = chain_entity_image("totti", "Francesco Totti", 110_000_000, 3_000_000);
     image.group_id = "image-group".to_string();
-    let mut date = overlay_item("date-1992", "number", "TIMELINE_DATE_CARD", 113_000_000, 3_000_000);
+    let mut date = overlay_item(
+        "date-1992",
+        "number",
+        "TIMELINE_DATE_CARD",
+        113_000_000,
+        3_000_000,
+    );
     date.kind = "timeline_date".to_string();
     date.text = "1992".to_string();
     date.group_id = "date-group".to_string();
@@ -617,8 +647,13 @@ fn cumulative_mode_keeps_a_date_card_out_of_entity_attachments() {
 
     let mut items = vec![image, date, phrase];
     let attached = attach_dates_to_entities(&mut items, &request, &mut Vec::new());
-    assert_eq!(0, attached, "cumulative segments keep their own date motion");
-    assert!(items.iter().any(|item| item.template_id == "TIMELINE_DATE_CARD"));
+    assert_eq!(
+        0, attached,
+        "cumulative segments keep their own date motion"
+    );
+    assert!(items
+        .iter()
+        .any(|item| item.template_id == "TIMELINE_DATE_CARD"));
 
     let fused = super::coalesce_chained_overlays(items, &request, &chain_ends(130_000_000));
     assert_eq!(1, fused.len());
@@ -735,8 +770,14 @@ fn cumulative_image_chain_does_not_replace_segment_motions_with_camera_pan() {
     assert_eq!("cumulative", params["chain_mode"].as_str().unwrap());
     assert_eq!("fly_under_fade", params["chain_camera"].as_str().unwrap());
     let segments = params["chain_segments"].as_array().unwrap();
-    assert_eq!("image_focus_reveal", segments[0]["motion_id"].as_str().unwrap());
-    assert_eq!("image_slide_left", segments[1]["motion_id"].as_str().unwrap());
+    assert_eq!(
+        "image_focus_reveal",
+        segments[0]["motion_id"].as_str().unwrap()
+    );
+    assert_eq!(
+        "image_slide_left",
+        segments[1]["motion_id"].as_str().unwrap()
+    );
 }
 
 #[test]
@@ -1140,14 +1181,23 @@ fn general_chain_fuses_date_cards_like_image_cards_and_metric_numbers_chain() {
         .as_array()
         .expect("segments");
     assert_eq!(2, date_segments.len());
-    assert_eq!("TIMELINE_DATE_CARD", date_segments[0]["template_id"].as_str().unwrap());
+    assert_eq!(
+        "TIMELINE_DATE_CARD",
+        date_segments[0]["template_id"].as_str().unwrap()
+    );
     assert_eq!("number", date_segments[0]["kind"].as_str().unwrap());
-    assert_eq!("date_fade_rise", date_segments[0]["motion_id"].as_str().unwrap());
+    assert_eq!(
+        "date_fade_rise",
+        date_segments[0]["motion_id"].as_str().unwrap()
+    );
     // The first card keeps its authored start, the second follows the 400 ms
     // handoff exactly like a captioned image run.
     assert_eq!(1_600_000, date_segments[0]["start_us"].as_i64().unwrap());
     assert_eq!(5_200_000, date_segments[1]["start_us"].as_i64().unwrap());
-    assert_eq!("date_timeline_tick", date_segments[1]["motion_id"].as_str().unwrap());
+    assert_eq!(
+        "date_timeline_tick",
+        date_segments[1]["motion_id"].as_str().unwrap()
+    );
 
     let mut metric_a = chain_phrase("metric-0", "42", 0, 2_000_000, "metric_counter_rise");
     metric_a.kind = "number".to_string();
@@ -1455,14 +1505,24 @@ fn adjacent_short_burst_phrases_fuse_into_one_linked_overlay() {
     ]);
     let items = vec![
         chain_phrase("a", "Un solo uomo", 0, 2_500_000, "short_phrase_burst"),
-        chain_phrase("b", "Cambio di potere", 2_700_000, 2_500_000, "short_phrase_burst"),
+        chain_phrase(
+            "b",
+            "Cambio di potere",
+            2_700_000,
+            2_500_000,
+            "short_phrase_burst",
+        ),
     ];
     let fused = super::coalesce_chained_overlays(
         items,
         &chain_request_with_capabilities(&[("chain_enabled", 1)], capabilities),
         &chain_ends(10_000_000),
     );
-    assert_eq!(1, fused.len(), "adjacent short phrases must share one overlay");
+    assert_eq!(
+        1,
+        fused.len(),
+        "adjacent short phrases must share one overlay"
+    );
     assert_eq!("phrase_chain", fused[0].kind);
     let segments = fused[0].params.as_ref().expect("params")["chain_segments"]
         .as_array()
@@ -1619,6 +1679,35 @@ fn a_date_attached_to_a_chained_entity_card_is_never_replayed_standalone() {
 }
 
 #[test]
+fn exact_date_directive_keeps_its_visible_card_instead_of_attaching_to_entity() {
+    let mut request = chain_request(&[]);
+    request.scenes[0].text = "Maria De Filippi incontra Maurizio Costanzo nel 1989.".to_string();
+    request.canvas.animation_directives = vec![serde_json::json!({
+        "mode": "exact",
+        "target": "date",
+        "scene_ref": "scene-1",
+        "content": "1989",
+        "motion_id": "date_typewriter_timeline_feed",
+        "chain_sequence_id": "timeline",
+        "sequence_index": 0
+    })];
+    let mut date = overlay_item(
+        "date-1989",
+        "number",
+        "TIMELINE_DATE_CARD",
+        1_000_000,
+        5_000_000,
+    );
+    date.text = "1989".to_string();
+    let image = chain_entity_image("maria", "Maria De Filippi", 0, 4_000_000);
+    let mut items = vec![image, date];
+
+    let attached = attach_dates_to_entities(&mut items, &request, &mut Vec::new());
+    assert_eq!(0, attached, "the exact date is a required visible leaf");
+    assert!(items.iter().any(|item| item.id == "date-1989"));
+}
+
+#[test]
 fn a_map_without_a_pause_removes_the_conflicting_chain_instead_of_failing_the_plan() {
     // Dense chain: every segment abuts the next, so an 8s map cannot be moved
     // into a pause or outside the chain inside the scene. The map survives and
@@ -1627,14 +1716,23 @@ fn a_map_without_a_pause_removes_the_conflicting_chain_instead_of_failing_the_pl
         "chain",
         0,
         30_000_000,
-        &[(0, 10_000_000), (10_000_000, 10_000_000), (20_000_000, 10_000_000)],
+        &[
+            (0, 10_000_000),
+            (10_000_000, 10_000_000),
+            (20_000_000, 10_000_000),
+        ],
     );
     let mut map = overlay_item("map", "map", "MAP", 12_000_000, 8_000_000);
     map.map = Some(serde_json::json!({"entity_id": "france"}));
 
-    let resolved = resolve_chain_overlaps_with_scene_ends(vec![chain, map], &chain_ends(30_000_000));
-    assert!(resolved.iter().all(|item| item.kind != "mixed_chain" && item.kind != "image_chain"),
-        "the map must win over the optional chain: {resolved:?}");
+    let resolved =
+        resolve_chain_overlaps_with_scene_ends(vec![chain, map], &chain_ends(30_000_000));
+    assert!(
+        resolved
+            .iter()
+            .all(|item| item.kind != "mixed_chain" && item.kind != "image_chain"),
+        "the map must win over the optional chain: {resolved:?}"
+    );
     assert!(resolved.iter().any(|item| item.id == "map"));
     assert_plan_valid(resolved);
 }
@@ -1664,14 +1762,35 @@ fn exact_chain_sequence_reserves_requested_dates_before_nearest_neighbor_coalesc
         &request,
         &chain_ends(30_000_000),
     );
-    let explicit = items.iter().find(|item| {
-        item.params.as_ref().and_then(|params| params.get("chain_sequence_id"))
-            == Some(&serde_json::json!("timeline-recap"))
-    }).expect("requested timeline chain");
+    let explicit = items
+        .iter()
+        .find(|item| {
+            item.params
+                .as_ref()
+                .and_then(|params| params.get("chain_sequence_id"))
+                == Some(&serde_json::json!("timeline-recap"))
+        })
+        .expect("requested timeline chain");
     assert_eq!("scene-1:chain-sequence:timeline-recap", explicit.id);
-    let children = explicit.params.as_ref().unwrap()["chain_segments"].as_array().unwrap();
-    assert_eq!(vec!["1992", "2000"], children.iter().map(|child| child["text"].as_str().unwrap()).collect::<Vec<_>>());
-    assert!(!children.iter().any(|child| child["text"] == "1996"), "nearer unrequested event must not replace the explicit second date");
+    let children = explicit.params.as_ref().unwrap()["chain_segments"]
+        .as_array()
+        .unwrap();
+    assert_eq!(
+        vec!["1992", "2000"],
+        children
+            .iter()
+            .map(|child| child["text"].as_str().unwrap())
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        !children.iter().any(|child| child["text"] == "1996"),
+        "nearer unrequested event must not replace the explicit second date"
+    );
     let resolved = super::resolve_chain_overlaps_with_scene_ends(items, &chain_ends(30_000_000));
-    assert!(resolved.iter().any(|item| item.id == "scene-1:chain-sequence:timeline-recap"), "automatic overlap must not evict the explicit chain");
+    assert!(
+        resolved
+            .iter()
+            .any(|item| item.id == "scene-1:chain-sequence:timeline-recap"),
+        "automatic overlap must not evict the explicit chain"
+    );
 }

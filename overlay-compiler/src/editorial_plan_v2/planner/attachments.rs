@@ -65,6 +65,27 @@ pub(super) fn attach_dates_to_entities(
         if !is_timeline_date_card(item) {
             continue;
         }
+        if request.canvas.animation_directives.iter().any(|directive| {
+            directive.as_object().is_some_and(|directive| {
+                directive.get("mode").and_then(Value::as_str) == Some("exact")
+                    && directive.get("target").and_then(Value::as_str) == Some("date")
+                    && directive
+                        .get("scene_ref")
+                        .and_then(Value::as_str)
+                        .is_some_and(|scene| scene.trim() == item.scene_id.trim())
+                    && directive
+                        .get("content")
+                        .and_then(Value::as_str)
+                        .is_some_and(|content| {
+                            content.trim().eq_ignore_ascii_case(item.text.trim())
+                        })
+            })
+        }) {
+            // An exact date owns a visible motion and may also be a member of
+            // an authored chain. Attaching it to an entity card would erase
+            // the leaf that the sealed animation contract is required to see.
+            continue;
+        }
         let Some(scene_text) = texts.get(item.scene_id.as_str()) else {
             continue;
         };
