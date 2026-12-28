@@ -29,11 +29,160 @@ pub(super) fn build_base_candidates(
                 selection,
             );
         }
+        append_missing_exact_date_candidates(&mut items, scene, request);
     }
     // Budget text while the candidates are still a flat list: each fragment
     // then passes admission and can never enter a fused chain as one oversized
     // segment. The presentation split remains only a defensive invariant.
     Ok(super::split_long_text_candidates(items))
+}
+
+/// Exact date directives may name a grounded year whose semantic annotation
+/// was deduplicated elsewhere in the script. Recover only a year that appears
+/// verbatim in this scene AND has certified voiceover word timing, so the
+/// required card has a real spoken anchor instead of a guessed placement.
+fn append_missing_exact_date_candidates(
+    items: &mut Vec<PlanItemV2>,
+    scene: &super::super::request::SceneV2,
+    request: &EditorialPlanV2Request,
+) {
+    let Some(timing) = scene
+        .voiceover
+        .as_ref()
+        .and_then(|voiceover| voiceover.timing.as_ref())
+    else {
+        return;
+    };
+    for directive in &request.canvas.animation_directives {
+        let Some(directive) = directive.as_object() else {
+            continue;
+        };
+        if directive.get("mode").and_then(Value::as_str) != Some("exact")
+            || directive.get("target").and_then(Value::as_str) != Some("date")
+            || directive.get("scene_ref").and_then(Value::as_str) != Some(scene.id.as_str())
+        {
+            continue;
+        }
+        let Some(content) = directive
+            .get("content")
+            .and_then(Value::as_str)
+            .map(str::trim)
+        else {
+            continue;
+        };
+        if !is_four_digit_year(content)
+            || !scene
+                .text
+                .split_whitespace()
+                .any(|token| token.trim_matches(|ch: char| !ch.is_ascii_digit()) == content)
+            || items.iter().any(|item| {
+                item.scene_id == scene.id
+                    && item.template_id == crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD
+                    && item.text.trim().eq_ignore_ascii_case(content)
+            })
+        {
+            continue;
+        }
+        let Some(word) = timing.words.iter().find(|word| {
+            word.text.trim_matches(|ch: char| !ch.is_ascii_digit()) == content
+                && word.end_us > word.start_us
+        }) else {
+            continue;
+        };
+        let annotation = TimedAnnotationV2 {
+            text: content.to_string(),
+            annotation_type: "DATE".to_string(),
+            start_ms: word.start_us / 1_000,
+            end_ms: word.end_us / 1_000,
+            start_us: word.start_us,
+            duration_us: word.end_us - word.start_us,
+            score: 1.0,
+            presentation_role: String::new(),
+            editorial_candidate: String::new(),
+        };
+        if let Some(item) = number_item(scene, 0, &annotation, request) {
+            items.push(item);
+        }
+    }
+}
+
+fn is_four_digit_year(value: &str) -> bool {
+    value.len() == 4 && value.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+#[cfg(test)]
+mod exact_date_candidate_tests {
+    use super::append_missing_exact_date_candidates;
+    use crate::editorial_plan_v2::planner::tests::request;
+    use crate::editorial_plan_v2::request::{TimingV2, VoiceoverV2, WordTimingV2};
+
+    #[test]
+    fn exact_dates_are_recovered_only_from_spoken_scene_text_with_word_timing() {
+        let mut request = request();
+        request.canvas.animation_directives = vec![
+            serde_json::json!({"mode":"exact","target":"date","scene_ref":"scene-1","content":"1989","motion_id":"date_typewriter_timeline_feed"}),
+            serde_json::json!({"mode":"exact","target":"date","scene_ref":"scene-1","content":"1995","motion_id":"date_typewriter_timeline_feed"}),
+        ];
+        request.scenes[0].text = "Nel 1989 si incontrano. Nel 1995 si sposano.".to_string();
+        request.scenes[0].duration_ms = 10_000;
+        request.scenes[0].duration_us = 10_000_000;
+        request.scenes[0].voiceover = Some(VoiceoverV2 {
+            timing: Some(TimingV2 {
+                duration_us: 10_000_000,
+                words: vec![
+                    WordTimingV2 {
+                        index: 0,
+                        text: "Nel".to_string(),
+                        start_us: 100_000,
+                        end_us: 200_000,
+                    },
+                    WordTimingV2 {
+                        index: 1,
+                        text: "1989,".to_string(),
+                        start_us: 200_000,
+                        end_us: 500_000,
+                    },
+                    WordTimingV2 {
+                        index: 2,
+                        text: "si".to_string(),
+                        start_us: 500_000,
+                        end_us: 600_000,
+                    },
+                    WordTimingV2 {
+                        index: 3,
+                        text: "incontrano.".to_string(),
+                        start_us: 600_000,
+                        end_us: 900_000,
+                    },
+                    WordTimingV2 {
+                        index: 4,
+                        text: "Nel".to_string(),
+                        start_us: 1_000_000,
+                        end_us: 1_100_000,
+                    },
+                    WordTimingV2 {
+                        index: 5,
+                        text: "1995".to_string(),
+                        start_us: 1_100_000,
+                        end_us: 1_400_000,
+                    },
+                ],
+            }),
+        });
+        let scene = request.scenes[0].clone();
+        let mut items = Vec::new();
+        append_missing_exact_date_candidates(&mut items, &scene, &request);
+        assert_eq!(2, items.len());
+        assert_eq!(
+            vec!["1989", "1995"],
+            items
+                .iter()
+                .map(|item| item.text.as_str())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(200_000, items[0].start_us);
+        assert_eq!(1_100_000, items[1].start_us);
+    }
 }
 
 pub(super) struct RecapCandidates {
