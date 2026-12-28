@@ -41,7 +41,7 @@ pub(super) fn build_base_candidates(
 /// was deduplicated elsewhere in the script. Recover only a year that appears
 /// verbatim in this scene AND has certified voiceover word timing, so the
 /// required card has a real spoken anchor instead of a guessed placement.
-fn append_missing_exact_date_candidates(
+pub(super) fn append_missing_exact_date_candidates(
     items: &mut Vec<PlanItemV2>,
     scene: &super::super::request::SceneV2,
     request: &EditorialPlanV2Request,
@@ -100,7 +100,11 @@ fn append_missing_exact_date_candidates(
             presentation_role: String::new(),
             editorial_candidate: String::new(),
         };
-        if let Some(item) = number_item(scene, 0, &annotation, request) {
+        if let Some(mut item) = number_item(scene, 0, &annotation, request) {
+            if let Some(motion_id) = directive.get("motion_id").and_then(Value::as_str) {
+                item.motion_id = motion_id.trim().to_string();
+                mark_motion_origin(&mut item, ORIGIN_EXPLICIT);
+            }
             items.push(item);
         }
     }

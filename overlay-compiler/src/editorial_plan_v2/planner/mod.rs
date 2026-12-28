@@ -298,6 +298,12 @@ pub fn compile_plan_owned(
     let before_overlap = items.len();
     items = resolve_overlaps(request, items, &mut decisions);
     record_drops(&mut intake, "overlap", before_overlap, items.len());
+    // Exact date/number directives are hard editorial constraints. If ordinary
+    // overlap resolution removed a required date card, restore it from the
+    // certified spoken word boundary before the declared sequence is fused.
+    for scene in &request.scenes {
+        candidates::append_missing_exact_date_candidates(&mut items, scene, request);
+    }
     let scene_ends = request
         .scenes
         .iter()
