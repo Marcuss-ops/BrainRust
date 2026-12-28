@@ -145,7 +145,11 @@ pub fn project_editorial_scenes(
                 .map(str::trim)
                 .filter(|title| !title.is_empty())
             {
-                if valid_title_source(&editorial.title_source) && grounded(text, title) {
+                if valid_title_source(&editorial.title_source)
+                    && grounded(text, title)
+                    && (editorial.title_source.trim() != "extractive_keyphrase"
+                        || title_has_complete_start(text, title))
+                {
                     if let Some((start_us, end_us)) = locate_phrase(timing, title) {
                         if let Some(phrase) = scene_phrase(ScenePhraseInput {
                             text: title,
@@ -235,6 +239,84 @@ fn valid_title_source(source: &str) -> bool {
 
 fn grounded(scene_text: &str, phrase: &str) -> bool {
     !phrase.is_empty() && scene_text.to_lowercase().contains(&phrase.to_lowercase())
+}
+
+// Extractive titles must begin at a sentence boundary or at a syntactically
+// plausible phrase boundary. A fragment beginning after an Italian article or
+// preposition (for example, “il Pubblico Divennero…”) is a cut from the middle
+// of a clause even though it is literally grounded in the source. Topic
+// validated titles remain eligible because their provenance is explicit.
+fn title_has_complete_start(scene_text: &str, title: &str) -> bool {
+    let folded_text = scene_text.to_lowercase();
+    let folded_title = title.to_lowercase();
+    if folded_title.is_empty() {
+        return false;
+    }
+    let mut from = 0;
+    while let Some(relative) = folded_text[from..].find(&folded_title) {
+        let start = from + relative;
+        let end = start + folded_title.len();
+        let left_boundary = start == 0
+            || !folded_text[..start]
+                .chars()
+                .last()
+                .is_some_and(|ch| ch.is_alphanumeric());
+        let right_boundary = end == folded_text.len()
+            || !folded_text[end..]
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_alphanumeric());
+        if left_boundary && right_boundary {
+            let before = folded_text[..start].trim_end();
+            let previous = before.split_whitespace().last().unwrap_or("");
+            let sentence_boundary = before.is_empty()
+                || before
+                    .chars()
+                    .last()
+                    .is_some_and(|ch| ".!?;:\n".contains(ch));
+            let dependent_prefix = matches!(
+                previous.trim_matches(|ch: char| !ch.is_alphanumeric()),
+                "il" | "lo"
+                    | "la"
+                    | "i"
+                    | "gli"
+                    | "le"
+                    | "un"
+                    | "uno"
+                    | "una"
+                    | "di"
+                    | "del"
+                    | "della"
+                    | "dello"
+                    | "dei"
+                    | "degli"
+                    | "delle"
+                    | "a"
+                    | "al"
+                    | "alla"
+                    | "da"
+                    | "dal"
+                    | "dalla"
+                    | "in"
+                    | "nel"
+                    | "nella"
+                    | "con"
+                    | "per"
+                    | "su"
+                    | "sul"
+                    | "sulla"
+                    | "che"
+            );
+            if sentence_boundary || !dependent_prefix {
+                return true;
+            }
+        }
+        from = end;
+        if from >= folded_text.len() {
+            break;
+        }
+    }
+    false
 }
 
 /// One candidate phrase plus the scene window it must stay inside.
@@ -335,7 +417,7 @@ fn locate_phrase(timing: &TimingV2, phrase: &str) -> Option<(i64, i64)> {
 
 #[cfg(test)]
 mod tests {
-    use super::project_editorial_scenes;
+    use super::{project_editorial_scenes, title_has_complete_start};
     use crate::editorial_plan_v2::EditorialPlanV2Request;
 
     const REQUEST: &str = r#"{
@@ -380,6 +462,20 @@ mod tests {
 
     fn request() -> EditorialPlanV2Request {
         serde_json::from_str(REQUEST).expect("fixture request")
+    }
+
+    #[test]
+    fn extractive_title_rejects_a_clause_fragment_after_an_article() {
+        let text = "La capacità di interazione con il pubblico divennero presto evidenti.";
+        assert!(!title_has_complete_start(
+            text,
+            "Pubblico divennero presto evidenti"
+        ));
+        assert!(title_has_complete_start(text, "La capacità di interazione"));
+        assert!(title_has_complete_start(
+            "Il format C'è posta per te ritorna in prima serata.",
+            "C'è posta per te"
+        ));
     }
 
     #[test]

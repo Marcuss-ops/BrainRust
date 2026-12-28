@@ -122,9 +122,11 @@ pub(super) fn admit(
             continue;
         }
         let group = group_for(item);
-        if request.canvas.group_limits.get(group).is_some_and(|limit| {
-            *limit > 0 && group_counts.get(group).copied().unwrap_or(0) >= *limit
-        }) {
+        if group_limit_reached(
+            &request.canvas.group_limits,
+            group,
+            group_counts.get(group).copied().unwrap_or(0),
+        ) {
             drop_candidate(&mut intake, decisions, "group", item);
             continue;
         }
@@ -360,6 +362,14 @@ pub(super) fn category_disabled(request: &EditorialPlanV2Request, item: &PlanIte
 fn group_for(item: &PlanItemV2) -> &'static str {
     match item.kind.as_str() {
         "text_phrase" if role(item) == "scene_bullet" => "bullets",
+        "text_phrase" if role(item) == "chapter_bullet" => "bullets",
+        "text_phrase" if !matches!(role(item), "scene_title" | "chapter_title") => {
+            if super::word_count(&item.text) <= 5 {
+                "short_phrases"
+            } else {
+                "long_phrases"
+            }
+        }
         "text_phrase" => "phrases",
         // Numeric cards have their own admission lane. Sharing `phrases`
         // makes grounded dates and metrics consume the same caller cap as
@@ -370,6 +380,12 @@ fn group_for(item: &PlanItemV2) -> &'static str {
         "entity_card" | "organization" | "location" | "concept" => "entities",
         _ => "phrases",
     }
+}
+
+fn group_limit_reached(limits: &BTreeMap<String, i64>, group: &str, count: i64) -> bool {
+    limits
+        .get(group)
+        .is_some_and(|limit| *limit >= 0 && count >= *limit)
 }
 
 pub(super) fn is_image(item: &PlanItemV2) -> bool {
@@ -953,14 +969,27 @@ pub(super) fn finalize_intake(intake: &mut IntakeV2, items: &[PlanItemV2]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{admission_order, group_for};
+    use super::{admission_order, group_for, group_limit_reached};
     use crate::editorial_plan_v2::response::PlanItemV2;
     use serde_json::json;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn explicit_zero_group_limit_disables_the_group_but_absence_is_unlimited() {
+        let zero = BTreeMap::from([("short_phrases".to_string(), 0)]);
+        let two = BTreeMap::from([("short_phrases".to_string(), 2)]);
+        let absent = BTreeMap::new();
+        assert!(group_limit_reached(&zero, "short_phrases", 0));
+        assert!(group_limit_reached(&two, "short_phrases", 2));
+        assert!(!group_limit_reached(&two, "short_phrases", 1));
+        assert!(!group_limit_reached(&absent, "short_phrases", 99));
+    }
 
     #[test]
     fn numeric_cards_do_not_consume_the_phrase_group_limit() {
         let phrase = PlanItemV2 {
             kind: "text_phrase".to_string(),
+            text: "A grounded phrase with six words".to_string(),
             ..Default::default()
         };
         let number = PlanItemV2 {
@@ -969,7 +998,7 @@ mod tests {
             ..Default::default()
         };
 
-        assert_eq!("phrases", group_for(&phrase));
+        assert_eq!("long_phrases", group_for(&phrase));
         assert_eq!("numbers", group_for(&number));
     }
 
