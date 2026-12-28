@@ -75,12 +75,22 @@ pub(super) fn append_missing_exact_date_candidates(
                 .text
                 .split_whitespace()
                 .any(|token| token.trim_matches(|ch: char| !ch.is_ascii_digit()) == content)
-            || items.iter().any(|item| {
-                item.scene_id == scene.id
-                    && item.template_id == crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD
-                    && item.text.trim().eq_ignore_ascii_case(content)
-            })
         {
+            continue;
+        }
+        // A semantic date can already be present while still carrying an
+        // automatic entrance. Exact directives own both its visible motion
+        // and chain eligibility, so normalize the existing candidate instead
+        // of treating presence alone as proof that the directive was applied.
+        if let Some(item) = items.iter_mut().find(|item| {
+            item.scene_id == scene.id
+                && item.template_id == crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD
+                && item.text.trim().eq_ignore_ascii_case(content)
+        }) {
+            if let Some(motion_id) = directive.get("motion_id").and_then(Value::as_str) {
+                item.motion_id = motion_id.trim().to_string();
+                mark_motion_origin(item, ORIGIN_EXPLICIT);
+            }
             continue;
         }
         let Some(word) = timing.words.iter().find(|word| {
@@ -207,6 +217,8 @@ fn schedule_exact_date_sequences(
 
 #[cfg(test)]
 mod exact_date_candidate_tests {
+    use std::collections::BTreeMap;
+
     use super::{
         append_missing_exact_date_candidates, assign_numeric_motions, schedule_exact_date_sequences,
     };
@@ -321,6 +333,98 @@ mod exact_date_candidate_tests {
             .iter()
             .filter(|item| item.text == "1995" && item.id != "1995-after")
             .all(|item| item.motion_id != "date_typewriter_timeline_feed"));
+    }
+
+    #[test]
+    fn exact_date_directive_promotes_existing_automatic_candidate() {
+        let mut request = request();
+        request.canvas.animation_directives = vec![
+            serde_json::json!({"mode":"exact","target":"date","scene_ref":"scene-1","content":"1989","motion_id":"date_typewriter_timeline_feed","chain_sequence_id":"timeline","sequence_index":0}),
+            serde_json::json!({"mode":"exact","target":"date","scene_ref":"scene-1","content":"1995","motion_id":"date_typewriter_timeline_feed","chain_sequence_id":"timeline","sequence_index":1}),
+        ];
+        request.scenes[0].text = "Nel 1989 si incontrano. Nel 1995 si sposano.".to_string();
+        request.scenes[0].duration_ms = 10_000;
+        request.scenes[0].duration_us = 10_000_000;
+        request.scenes[0].voiceover = Some(VoiceoverV2 {
+            timing: Some(TimingV2 {
+                duration_us: 10_000_000,
+                words: vec![
+                    WordTimingV2 {
+                        index: 0,
+                        text: "1989,".to_string(),
+                        start_us: 200_000,
+                        end_us: 500_000,
+                    },
+                    WordTimingV2 {
+                        index: 1,
+                        text: "1995".to_string(),
+                        start_us: 1_100_000,
+                        end_us: 1_400_000,
+                    },
+                ],
+            }),
+        });
+        let date_1989 = PlanItemV2 {
+            id: "date-1989".to_string(),
+            scene_id: "scene-1".to_string(),
+            kind: "number".to_string(),
+            template_id: crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD.to_string(),
+            text: "1989".to_string(),
+            start_us: 200_000,
+            duration_us: 5_000_000,
+            motion_id: "date_slide_in".to_string(),
+            params: Some(serde_json::json!({"motion_origin":"auto"})),
+            ..Default::default()
+        };
+        let mut date_1995 = date_1989.clone();
+        date_1995.id = "date-1995".to_string();
+        date_1995.text = "1995".to_string();
+        date_1995.start_us = 1_100_000;
+        let scene = request.scenes[0].clone();
+
+        let mut items = vec![date_1989.clone(), date_1995.clone()];
+        append_missing_exact_date_candidates(&mut items, &scene, &request);
+
+        assert_eq!(
+            2,
+            items.len(),
+            "existing date cards should be promoted in place"
+        );
+        assert!(items
+            .iter()
+            .all(|item| item.motion_id == "date_typewriter_timeline_feed"));
+        assert!(items.iter().all(|item| {
+            item.params
+                .as_ref()
+                .and_then(|params| params.get("motion_origin"))
+                .and_then(serde_json::Value::as_str)
+                == Some("explicit")
+        }));
+        assert!(items[1].start_us >= items[0].start_us + items[0].duration_us + 500_000);
+
+        request.canvas.animation_counts = BTreeMap::from([
+            ("chain_gap_ms".to_string(), 5_000),
+            ("chain_max_segments".to_string(), 2),
+        ]);
+        let planned = super::super::coalesce_chained_overlays(
+            items,
+            &request,
+            &BTreeMap::from([("scene-1".to_string(), 10_000_000)]),
+        );
+        let exact_chain = planned
+            .iter()
+            .find(|item| item.id == "scene-1:chain-sequence:timeline")
+            .expect("promoted exact dates form their declared chain");
+        let segments = exact_chain.params.as_ref().unwrap()["chain_segments"]
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            vec!["1989", "1995"],
+            segments
+                .iter()
+                .map(|segment| segment["text"].as_str().unwrap())
+                .collect::<Vec<_>>()
+        );
     }
 }
 
