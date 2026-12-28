@@ -104,10 +104,84 @@ fn append_missing_exact_date_candidates(
             items.push(item);
         }
     }
+    schedule_exact_date_sequences(items, scene, request);
 }
 
 fn is_four_digit_year(value: &str) -> bool {
     value.len() == 4 && value.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn schedule_exact_date_sequences(
+    items: &mut [PlanItemV2],
+    scene: &super::super::request::SceneV2,
+    request: &EditorialPlanV2Request,
+) {
+    let mut groups: BTreeMap<String, Vec<(usize, String)>> = BTreeMap::new();
+    for directive in &request.canvas.animation_directives {
+        let Some(directive) = directive.as_object() else {
+            continue;
+        };
+        if directive.get("mode").and_then(Value::as_str) != Some("exact")
+            || directive.get("target").and_then(Value::as_str) != Some("date")
+            || directive.get("scene_ref").and_then(Value::as_str) != Some(scene.id.as_str())
+        {
+            continue;
+        }
+        let Some(id) = directive
+            .get("chain_sequence_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        else {
+            continue;
+        };
+        let Some(index) = directive.get("sequence_index").and_then(Value::as_u64) else {
+            continue;
+        };
+        let Some(content) = directive.get("content").and_then(Value::as_str) else {
+            continue;
+        };
+        groups
+            .entry(id.to_string())
+            .or_default()
+            .push((index as usize, content.trim().to_string()));
+    }
+
+    let scene_end = scene.timeline_start_us.saturating_add(scene.duration_us);
+    for members in groups.values_mut() {
+        members.sort_by_key(|(index, _)| *index);
+        if members.len() < 2 {
+            continue;
+        }
+        let mut previous_end: Option<i64> = None;
+        for (_, content) in members.iter() {
+            let Some(item_index) = items.iter().enumerate().find_map(|(index, item)| {
+                (item.scene_id == scene.id
+                    && item.template_id == crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD
+                    && item.text.trim().eq_ignore_ascii_case(content))
+                .then_some(index)
+            }) else {
+                continue;
+            };
+            let item = &mut items[item_index];
+            let min_gap_us = previous_end
+                .map(|end| end.saturating_add(500_000_i64))
+                .unwrap_or(item.start_us);
+            let start_us = item.start_us.max(min_gap_us).max(scene.timeline_start_us);
+            let available_us = scene_end.saturating_sub(start_us);
+            if available_us < 2_000_000 {
+                continue;
+            }
+            item.start_us = start_us;
+            item.duration_us = item.duration_us.max(5_000_000).min(available_us);
+            item.start_ms = start_us / 1_000;
+            item.end_ms = start_us
+                .saturating_add(item.duration_us)
+                .saturating_add(999)
+                / 1_000;
+            previous_end = Some(item.start_us.saturating_add(item.duration_us));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -120,8 +194,8 @@ mod exact_date_candidate_tests {
     fn exact_dates_are_recovered_only_from_spoken_scene_text_with_word_timing() {
         let mut request = request();
         request.canvas.animation_directives = vec![
-            serde_json::json!({"mode":"exact","target":"date","scene_ref":"scene-1","content":"1989","motion_id":"date_typewriter_timeline_feed"}),
-            serde_json::json!({"mode":"exact","target":"date","scene_ref":"scene-1","content":"1995","motion_id":"date_typewriter_timeline_feed"}),
+            serde_json::json!({"mode":"exact","target":"date","scene_ref":"scene-1","content":"1989","motion_id":"date_typewriter_timeline_feed","chain_sequence_id":"timeline","sequence_index":0}),
+            serde_json::json!({"mode":"exact","target":"date","scene_ref":"scene-1","content":"1995","motion_id":"date_typewriter_timeline_feed","chain_sequence_id":"timeline","sequence_index":1}),
         ];
         request.scenes[0].text = "Nel 1989 si incontrano. Nel 1995 si sposano.".to_string();
         request.scenes[0].duration_ms = 10_000;
@@ -181,7 +255,7 @@ mod exact_date_candidate_tests {
                 .collect::<Vec<_>>()
         );
         assert_eq!(200_000, items[0].start_us);
-        assert_eq!(1_100_000, items[1].start_us);
+        assert_eq!(5_700_000, items[1].start_us);
     }
 }
 
