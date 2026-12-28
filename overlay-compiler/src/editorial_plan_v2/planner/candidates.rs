@@ -162,7 +162,24 @@ fn schedule_exact_date_sequences(
             let Some(item_index) = items.iter().enumerate().find_map(|(index, item)| {
                 (item.scene_id == scene.id
                     && item.template_id == crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD
-                    && item.text.trim().eq_ignore_ascii_case(content))
+                    && item.text.trim().eq_ignore_ascii_case(content)
+                    && request.canvas.animation_directives.iter().any(|raw| {
+                        let Some(directive) = raw.as_object() else {
+                            return false;
+                        };
+                        directive.get("mode").and_then(Value::as_str) == Some("exact")
+                            && directive.get("target").and_then(Value::as_str) == Some("date")
+                            && directive.get("scene_ref").and_then(Value::as_str)
+                                == Some(scene.id.as_str())
+                            && directive
+                                .get("content")
+                                .and_then(Value::as_str)
+                                .is_some_and(|value| value.trim().eq_ignore_ascii_case(content))
+                            && directive
+                                .get("motion_id")
+                                .and_then(Value::as_str)
+                                .is_some_and(|motion| item.motion_id.trim() == motion.trim())
+                    }))
                 .then_some(index)
             }) else {
                 continue;
@@ -190,8 +207,11 @@ fn schedule_exact_date_sequences(
 
 #[cfg(test)]
 mod exact_date_candidate_tests {
-    use super::append_missing_exact_date_candidates;
+    use super::{
+        append_missing_exact_date_candidates, assign_numeric_motions, schedule_exact_date_sequences,
+    };
     use crate::editorial_plan_v2::planner::tests::request;
+    use crate::editorial_plan_v2::planner::PlanItemV2;
     use crate::editorial_plan_v2::request::{TimingV2, VoiceoverV2, WordTimingV2};
 
     #[test]
@@ -260,6 +280,47 @@ mod exact_date_candidate_tests {
         );
         assert_eq!(200_000, items[0].start_us);
         assert_eq!(5_700_000, items[1].start_us);
+    }
+
+    #[test]
+    fn exact_sequence_selects_the_matching_date_occurrence_after_previous_member() {
+        let mut request = request();
+        request.canvas.animation_directives = vec![
+            serde_json::json!({"mode":"exact","target":"date","scene_ref":"scene-1","content":"1989","motion_id":"date_typewriter_timeline_feed","chain_sequence_id":"timeline","sequence_index":0}),
+            serde_json::json!({"mode":"exact","target":"date","scene_ref":"scene-1","content":"1995","motion_id":"date_typewriter_timeline_feed","chain_sequence_id":"timeline","sequence_index":1}),
+        ];
+        request.scenes[0].duration_us = 100_000_000;
+        request.scenes[0].duration_ms = 100_000;
+        let card = |id: &str, text: &str, start_us: i64| PlanItemV2 {
+            id: id.to_string(),
+            scene_id: "scene-1".to_string(),
+            kind: "number".to_string(),
+            template_id: crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD.to_string(),
+            text: text.to_string(),
+            start_us,
+            duration_us: 5_000_000,
+            ..Default::default()
+        };
+        let mut items = vec![
+            card("1995-before", "1995", 1_465_916),
+            card("1995-middle", "1995", 39_612_916),
+            card("1989", "1989", 54_351_541),
+            card("1995-after", "1995", 56_442_458),
+        ];
+
+        assign_numeric_motions(&mut items, &request);
+        schedule_exact_date_sequences(&mut items, &request.scenes[0], &request);
+
+        let exact_1995 = items
+            .iter()
+            .find(|item| item.id == "1995-after")
+            .expect("chronologically matching repeated year");
+        assert_eq!("date_typewriter_timeline_feed", exact_1995.motion_id);
+        assert_eq!(59_851_541, exact_1995.start_us);
+        assert!(items
+            .iter()
+            .filter(|item| item.text == "1995" && item.id != "1995-after")
+            .all(|item| item.motion_id != "date_typewriter_timeline_feed"));
     }
 }
 
@@ -977,13 +1038,36 @@ pub(super) fn assign_numeric_motions(items: &mut [PlanItemV2], request: &Editori
 }
 
 fn apply_exact_numeric_directives(items: &mut [PlanItemV2], request: &EditorialPlanV2Request) {
-    for directive in &request.canvas.animation_directives {
-        let Some(directive) = directive.as_object() else {
-            continue;
-        };
-        if directive.get("mode").and_then(Value::as_str) != Some("exact") {
-            continue;
-        }
+    let mut directives = request
+        .canvas
+        .animation_directives
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|directive| directive.get("mode").and_then(Value::as_str) == Some("exact"))
+        .collect::<Vec<_>>();
+    directives.sort_by(|left, right| {
+        let left_chain = left
+            .get("chain_sequence_id")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let right_chain = right
+            .get("chain_sequence_id")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        left_chain.cmp(right_chain).then_with(|| {
+            left.get("sequence_index")
+                .and_then(Value::as_u64)
+                .unwrap_or(u64::MAX)
+                .cmp(
+                    &right
+                        .get("sequence_index")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(u64::MAX),
+                )
+        })
+    });
+    let mut last_sequence_start: BTreeMap<String, i64> = BTreeMap::new();
+    for directive in directives {
         let target = directive
             .get("target")
             .and_then(Value::as_str)
@@ -1012,9 +1096,38 @@ fn apply_exact_numeric_directives(items: &mut [PlanItemV2], request: &EditorialP
                 .then_some(index)
             })
             .collect();
-        if let [index] = matches.as_slice() {
-            items[*index].motion_id = motion_id.trim().to_string();
-            mark_motion_origin(&mut items[*index], ORIGIN_EXPLICIT);
+        if matches.is_empty() {
+            continue;
+        }
+        let sequence_id = directive
+            .get("chain_sequence_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty());
+        let after = sequence_id.and_then(|id| last_sequence_start.get(id).copied());
+        // A date may be spoken more than once in one scene. Exact directives
+        // identify one visible occurrence: choose the earliest matching word
+        // at or after the prior member of this declared sequence, falling back
+        // to the first occurrence only when the requested order is impossible.
+        // This keeps a repeated year from making an otherwise clear chronology
+        // ambiguous or causing every duplicate to inherit the exact motion.
+        let selected = matches
+            .iter()
+            .copied()
+            .filter(|index| after.is_none_or(|start| items[*index].start_us >= start))
+            .min_by_key(|index| items[*index].start_us)
+            .or_else(|| {
+                matches
+                    .iter()
+                    .copied()
+                    .min_by_key(|index| items[*index].start_us)
+            });
+        if let Some(index) = selected {
+            items[index].motion_id = motion_id.trim().to_string();
+            mark_motion_origin(&mut items[index], ORIGIN_EXPLICIT);
+            if let Some(id) = sequence_id {
+                last_sequence_start.insert(id.to_string(), items[index].start_us);
+            }
         }
     }
 }

@@ -1747,12 +1747,14 @@ fn exact_chain_sequence_reserves_requested_dates_before_nearest_neighbor_coalesc
     let mut date_1992 = chain_phrase("date-1992", "1992", 10_000_000, 2_500_000, "date_slide_in");
     date_1992.kind = "number".to_string();
     date_1992.template_id = "TIMELINE_DATE_CARD".to_string();
+    date_1992.params = Some(serde_json::json!({"motion_origin":"explicit"}));
     let mut date_1996 = chain_phrase("date-1996", "1996", 10_500_000, 2_500_000, "date_slide_in");
     date_1996.kind = "number".to_string();
     date_1996.template_id = "TIMELINE_DATE_CARD".to_string();
     let mut date_2000 = chain_phrase("date-2000", "2000", 12_000_000, 2_500_000, "date_slide_in");
     date_2000.kind = "number".to_string();
     date_2000.template_id = "TIMELINE_DATE_CARD".to_string();
+    date_2000.params = Some(serde_json::json!({"motion_origin":"explicit"}));
     let mut date_2001 = chain_phrase("date-2001", "2001", 11_000_000, 2_500_000, "date_slide_in");
     date_2001.kind = "number".to_string();
     date_2001.template_id = "TIMELINE_DATE_CARD".to_string();
@@ -1792,5 +1794,65 @@ fn exact_chain_sequence_reserves_requested_dates_before_nearest_neighbor_coalesc
             .iter()
             .any(|item| item.id == "scene-1:chain-sequence:timeline-recap"),
         "automatic overlap must not evict the explicit chain"
+    );
+}
+
+#[test]
+fn exact_chain_uses_the_pinned_occurrence_when_a_date_repeats_in_scene() {
+    let mut request = chain_request(&[("chain_gap_ms", 5_000), ("chain_max_segments", 2)]);
+    request.canvas.animation_directives = vec![
+        serde_json::json!({"scope":"element","scene_ref":"scene-1","target":"date","mode":"exact","content":"1989","motion_id":"date_typewriter_timeline_feed","chain_sequence_id":"timeline","sequence_index":0}),
+        serde_json::json!({"scope":"element","scene_ref":"scene-1","target":"date","mode":"exact","content":"1995","motion_id":"date_typewriter_timeline_feed","chain_sequence_id":"timeline","sequence_index":1}),
+    ];
+    let date = |id: &str, text: &str, start_us: i64, motion: &str| {
+        let mut item = chain_phrase(id, text, start_us, 5_000_000, motion);
+        item.kind = "number".to_string();
+        item.template_id = "TIMELINE_DATE_CARD".to_string();
+        if motion == "date_typewriter_timeline_feed" {
+            item.params = Some(serde_json::json!({"motion_origin":"explicit"}));
+        }
+        item
+    };
+    let items = vec![
+        date("1995-early", "1995", 1_465_916, "date_slide_in"),
+        date("1995-middle", "1995", 39_612_916, "date_slide_in"),
+        date("1989", "1989", 54_351_541, "date_typewriter_timeline_feed"),
+        {
+            let mut duplicate = date(
+                "1995-auto-same-motion",
+                "1995",
+                56_442_458,
+                "date_typewriter_timeline_feed",
+            );
+            duplicate.params = Some(serde_json::json!({"motion_origin":"auto"}));
+            duplicate
+        },
+        date(
+            "1995-after",
+            "1995",
+            59_851_541,
+            "date_typewriter_timeline_feed",
+        ),
+    ];
+
+    let planned = super::coalesce_chained_overlays(items, &request, &chain_ends(100_000_000));
+
+    let explicit = planned
+        .iter()
+        .find(|item| item.id == "scene-1:chain-sequence:timeline")
+        .expect("the pinned repeated-year occurrence forms the required chain");
+    let segments = explicit.params.as_ref().unwrap()["chain_segments"]
+        .as_array()
+        .unwrap();
+    assert_eq!(
+        vec!["1989", "1995"],
+        segments
+            .iter()
+            .map(|segment| segment["text"].as_str().unwrap())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        "date_typewriter_timeline_feed",
+        segments[1]["motion_id"].as_str().unwrap()
     );
 }

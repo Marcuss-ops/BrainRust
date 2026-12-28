@@ -196,6 +196,7 @@ struct RequiredSequenceMember {
     sequence_index: usize,
     scene_id: String,
     content: String,
+    motion_id: String,
 }
 
 // Reserve exact sequence members before proximity coalescing. Incomplete,
@@ -236,11 +237,21 @@ fn reserve_exact_chain_sequences(
             .and_then(Value::as_str)
             .unwrap_or_default()
             .trim();
+        let motion_id = object
+            .get("motion_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim();
         let index = object
             .get("sequence_index")
             .and_then(Value::as_u64)
             .map(|value| value as usize);
-        if mode != "exact" || scene.is_empty() || content.is_empty() || index.is_none() {
+        if mode != "exact"
+            || scene.is_empty()
+            || content.is_empty()
+            || motion_id.is_empty()
+            || index.is_none()
+        {
             continue;
         }
         groups
@@ -250,6 +261,7 @@ fn reserve_exact_chain_sequences(
                 sequence_index: index.expect("checked above"),
                 scene_id: scene.to_string(),
                 content: content.to_string(),
+                motion_id: motion_id.to_string(),
             });
     }
     if groups.is_empty() {
@@ -284,7 +296,9 @@ fn reserve_exact_chain_sequences(
                 .enumerate()
                 .filter_map(|(index, item)| {
                     (item.scene_id == member.scene_id
-                        && item.text.trim().eq_ignore_ascii_case(&member.content))
+                        && item.text.trim().eq_ignore_ascii_case(&member.content)
+                        && item.motion_id.trim() == member.motion_id
+                        && motion_origin(item) == Some(ORIGIN_EXPLICIT))
                     .then_some(index)
                 })
                 .collect();
