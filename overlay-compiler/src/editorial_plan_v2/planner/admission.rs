@@ -64,14 +64,19 @@ fn admission_order(candidates: &[PlanItemV2]) -> Vec<usize> {
     order.sort_by(|left, right| {
         let left_item = &candidates[*left];
         let right_item = &candidates[*right];
+        let left_is_phrase = left_item.kind == "text_phrase";
+        let right_is_phrase = right_item.kind == "text_phrase";
         admission_rank(left_item)
             .cmp(&admission_rank(right_item))
+            // Keep all phrase candidates in one contiguous ordering class.
+            // Comparing priority only when BOTH items are phrases, then falling
+            // back to request order for mixed pairs, is non-transitive (A < B,
+            // B < C, C < A) and makes slice::sort panic on real plans.
+            .then_with(|| right_is_phrase.cmp(&left_is_phrase))
             // When the phrase ceiling is tight, retain the editorially
-            // strongest grounded phrase. Request order is only the stable
-            // tie-breaker; otherwise an early generic sentence can consume
-            // the slot ahead of an explicitly important phrase later on.
+            // strongest grounded phrase. Request order is the stable tie-breaker.
             .then_with(|| {
-                if left_item.kind == "text_phrase" && right_item.kind == "text_phrase" {
+                if left_is_phrase && right_is_phrase {
                     editorial_priority(right_item).total_cmp(&editorial_priority(left_item))
                 } else {
                     std::cmp::Ordering::Equal
@@ -973,6 +978,30 @@ mod tests {
     use crate::editorial_plan_v2::response::PlanItemV2;
     use serde_json::json;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn admission_order_is_total_for_mixed_phrase_and_date_candidates() {
+        // This arrangement formed a comparator cycle: the first phrase beat
+        // the date by request order, the date beat the second phrase by request
+        // order, and the higher-priority second phrase beat the first phrase.
+        let candidates = vec![
+            PlanItemV2 {
+                kind: "text_phrase".to_string(),
+                params: Some(json!({"priority": 1.0})),
+                ..Default::default()
+            },
+            PlanItemV2 {
+                kind: "timeline_date".to_string(),
+                ..Default::default()
+            },
+            PlanItemV2 {
+                kind: "text_phrase".to_string(),
+                params: Some(json!({"priority": 2.0})),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(vec![2, 0, 1], admission_order(&candidates));
+    }
 
     #[test]
     fn explicit_zero_group_limit_disables_the_group_but_absence_is_unlimited() {
