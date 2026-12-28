@@ -496,15 +496,12 @@ fn charts_and_chapter_recaps_reach_the_final_plan() {
             == Some(true)),
         "the chart card is marked in params"
     );
-    assert!(
-        plan.items.iter().any(|item| item
-            .params
-            .as_ref()
-            .and_then(|params| params.get("editorial_role"))
-            .and_then(|role| role.as_str())
-            == Some("scene_bullet")),
-        "the anchored scene bullet survives when it duplicates the chapter bullet"
-    );
+    let bullet_count = plan
+        .items
+        .iter()
+        .filter(|item| item.params.as_ref().and_then(|params| params.get("editorial_role")).and_then(|role| role.as_str()).is_some_and(|role| matches!(role, "scene_bullet" | "chapter_bullet")))
+        .count();
+    assert_eq!(1, bullet_count, "duplicate chapter and scene bullets collapse to one visible card");
     assert!(
         plan.items.iter().all(|item| item.text != "Nike corre"),
         "the canvas disabled the titles category"

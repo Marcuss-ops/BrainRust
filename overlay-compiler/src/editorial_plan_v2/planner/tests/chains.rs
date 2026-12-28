@@ -1638,3 +1638,40 @@ fn a_map_without_a_pause_removes_the_conflicting_chain_instead_of_failing_the_pl
     assert!(resolved.iter().any(|item| item.id == "map"));
     assert_plan_valid(resolved);
 }
+
+#[test]
+fn exact_chain_sequence_reserves_requested_dates_before_nearest_neighbor_coalescing() {
+    let mut request = chain_request(&[("chain_gap_ms", 5_000), ("chain_max_segments", 2)]);
+    request.canvas.animation_directives = vec![
+        serde_json::json!({"scope":"element","scene_ref":"scene-1","target":"date","mode":"exact","content":"1992","motion_id":"date_slide_in","chain_sequence_id":"timeline-recap","sequence_index":0}),
+        serde_json::json!({"scope":"element","scene_ref":"scene-1","target":"date","mode":"exact","content":"2000","motion_id":"date_slide_in","chain_sequence_id":"timeline-recap","sequence_index":1}),
+    ];
+    let mut date_1992 = chain_phrase("date-1992", "1992", 10_000_000, 2_500_000, "date_slide_in");
+    date_1992.kind = "number".to_string();
+    date_1992.template_id = "TIMELINE_DATE_CARD".to_string();
+    let mut date_1996 = chain_phrase("date-1996", "1996", 10_500_000, 2_500_000, "date_slide_in");
+    date_1996.kind = "number".to_string();
+    date_1996.template_id = "TIMELINE_DATE_CARD".to_string();
+    let mut date_2000 = chain_phrase("date-2000", "2000", 12_000_000, 2_500_000, "date_slide_in");
+    date_2000.kind = "number".to_string();
+    date_2000.template_id = "TIMELINE_DATE_CARD".to_string();
+    let mut date_2001 = chain_phrase("date-2001", "2001", 11_000_000, 2_500_000, "date_slide_in");
+    date_2001.kind = "number".to_string();
+    date_2001.template_id = "TIMELINE_DATE_CARD".to_string();
+
+    let items = super::coalesce_chained_overlays(
+        vec![date_1992, date_1996, date_2000, date_2001],
+        &request,
+        &chain_ends(30_000_000),
+    );
+    let explicit = items.iter().find(|item| {
+        item.params.as_ref().and_then(|params| params.get("chain_sequence_id"))
+            == Some(&serde_json::json!("timeline-recap"))
+    }).expect("requested timeline chain");
+    assert_eq!("scene-1:chain-sequence:timeline-recap", explicit.id);
+    let children = explicit.params.as_ref().unwrap()["chain_segments"].as_array().unwrap();
+    assert_eq!(vec!["1992", "2000"], children.iter().map(|child| child["text"].as_str().unwrap()).collect::<Vec<_>>());
+    assert!(!children.iter().any(|child| child["text"] == "1996"), "nearer unrequested event must not replace the explicit second date");
+    let resolved = super::resolve_chain_overlaps_with_scene_ends(items, &chain_ends(30_000_000));
+    assert!(resolved.iter().any(|item| item.id == "scene-1:chain-sequence:timeline-recap"), "automatic overlap must not evict the explicit chain");
+}

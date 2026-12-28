@@ -14,42 +14,6 @@
     "duration_ms": 3000,
     "items": [
       {
-        "id": "static__nike-corre-al-museo__phrase__01",
-        "scene_id": "s1",
-        "kind": "text_phrase",
-        "start_ms": 100,
-        "end_ms": 1300,
-        "start_us": 100000,
-        "duration_us": 1200000,
-        "template_id": "IMPORTANT_PHRASE",
-        "motion_params": {
-          "enter_frames": 8
-        },
-        "text": "Nike corre al museo.",
-        "style": {
-          "fill": "#000000",
-          "font_family": "playfair_display_italic",
-          "font_size": 72.0,
-          "glow": {
-            "color": "#FFFFFF"
-          }
-        },
-        "params": {
-          "editorial_candidate": "bullet",
-          "editorial_role": "scene_bullet",
-          "fill": "#000000",
-          "font_family": "playfair_display_italic",
-          "font_size_px": 72.0,
-          "glow_color": "#FFFFFF",
-          "glow_size": 10.0,
-          "height": 600.0,
-          "position": "center",
-          "priority": 0.99,
-          "timing_anchor": "word_timing",
-          "width": 1700.0
-        }
-      },
-      {
         "id": "entity-reveal-push__nike__entity_image__01",
         "scene_id": "s1",
         "entity_id": "org:nike",
@@ -95,6 +59,42 @@
           "position_y": 0.0,
           "priority": 0.95,
           "width": 820.0
+        }
+      },
+      {
+        "id": "static__nike-corre-al-museo__phrase__01",
+        "scene_id": "s1",
+        "kind": "text_phrase",
+        "start_ms": 100,
+        "end_ms": 1300,
+        "start_us": 100000,
+        "duration_us": 1200000,
+        "template_id": "IMPORTANT_PHRASE",
+        "motion_params": {
+          "enter_frames": 8
+        },
+        "text": "Nike corre al museo.",
+        "style": {
+          "fill": "#000000",
+          "font_family": "playfair_display_italic",
+          "font_size": 72.0,
+          "glow": {
+            "color": "#FFFFFF"
+          }
+        },
+        "params": {
+          "editorial_candidate": "bullet",
+          "editorial_role": "scene_bullet",
+          "fill": "#000000",
+          "font_family": "playfair_display_italic",
+          "font_size_px": 72.0,
+          "glow_color": "#FFFFFF",
+          "glow_size": 10.0,
+          "height": 600.0,
+          "position": "center",
+          "priority": 0.99,
+          "timing_anchor": "word_timing",
+          "width": 1700.0
         }
       }
     ],

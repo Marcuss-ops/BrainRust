@@ -14,21 +14,6 @@
     "duration_ms": 6000,
     "items": [
       {
-        "id": "static__museo__important-word__01",
-        "scene_id": "s1",
-        "kind": "important_word",
-        "start_ms": 1000,
-        "end_ms": 1300,
-        "start_us": 1000000,
-        "duration_us": 300000,
-        "template_id": "IMPORTANT_WORD",
-        "text": "museo",
-        "params": {
-          "priority": 0.6,
-          "timing_anchor": "word_timing"
-        }
-      },
-      {
         "id": "image-scale-reveal__s1-image-0__image__01",
         "scene_id": "s1",
         "kind": "image",
@@ -105,6 +90,21 @@
           "position_y": 0.0,
           "priority": 0.95,
           "width": 820.0
+        }
+      },
+      {
+        "id": "static__museo__important-word__01",
+        "scene_id": "s1",
+        "kind": "important_word",
+        "start_ms": 1000,
+        "end_ms": 1300,
+        "start_us": 1000000,
+        "duration_us": 300000,
+        "template_id": "IMPORTANT_WORD",
+        "text": "museo",
+        "params": {
+          "priority": 0.6,
+          "timing_anchor": "word_timing"
         }
       },
       {

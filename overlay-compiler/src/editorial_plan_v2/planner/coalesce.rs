@@ -55,11 +55,7 @@ pub(super) fn coalesce_chained_overlays(
     request: &EditorialPlanV2Request,
     scene_ends: &BTreeMap<String, i64>,
 ) -> Vec<PlanItemV2> {
-    let Some((max_gap_us, max_segments, handoff_us)) =
-        chain_config(&request.canvas.animation_counts)
-    else {
-        return items;
-    };
+    let chain_settings = chain_config(&request.canvas.animation_counts);
     // Chain admission is a declared capability (ED-08). The producer ships the
     // full catalog in every request; an undeclared text motion, or a request
     // without a catalog, is deliberately not chain admitted. There is no
@@ -76,9 +72,36 @@ pub(super) fn coalesce_chained_overlays(
     // Cumulative is an explicit opt-in. It keeps the source windows intact and
     // allows plain photos and timeline dates to participate in a mixed chain.
     let cumulative = cumulative::cumulative_enabled(&request.canvas.animation_counts);
-    if items.len() < 2 {
-        return items;
+    let (reserved, reserved_chains) = reserve_exact_chain_sequences(
+        items,
+        request,
+        scene_ends,
+        capabilities,
+        &request.canvas.editorial_bullet_styles,
+    );
+    let Some((max_gap_us, max_segments, handoff_us)) = chain_settings else {
+        let mut out = reserved;
+        out.extend(reserved_chains);
+        out.sort_by(|left, right| {
+            left.window_us()
+                .0
+                .cmp(&right.window_us().0)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        return out;
+    };
+    if reserved.len() < 2 {
+        let mut out = reserved;
+        out.extend(reserved_chains);
+        out.sort_by(|left, right| {
+            left.window_us()
+                .0
+                .cmp(&right.window_us().0)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        return out;
     }
+    let items = reserved;
     let has_images = items.iter().any(|item| chain_family(&item.kind) == "image");
     if has_images {
         // A plain photo that sits next to a different overlay family is the
@@ -131,9 +154,18 @@ pub(super) fn coalesce_chained_overlays(
                 .cmp(&right.window_us().0)
                 .then_with(|| left.id.cmp(&right.id))
         });
-        return apply_chain_camera(out, chain_camera, cumulative);
+        let mut out = apply_chain_camera(out, chain_camera, cumulative);
+        let exact = apply_chain_camera(reserved_chains, chain_camera, cumulative);
+        out.extend(exact);
+        out.sort_by(|left, right| {
+            left.window_us()
+                .0
+                .cmp(&right.window_us().0)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        return out;
     }
-    apply_chain_camera(
+    let mut out = apply_chain_camera(
         coalesce_chain_subset(
             items,
             max_gap_us,
@@ -148,7 +180,167 @@ pub(super) fn coalesce_chained_overlays(
         ),
         chain_camera,
         cumulative,
-    )
+    );
+    out.extend(reserved_chains);
+    out.sort_by(|left, right| {
+        left.window_us()
+            .0
+            .cmp(&right.window_us().0)
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    out
+}
+
+#[derive(Debug, Clone)]
+struct RequiredSequenceMember {
+    sequence_index: usize,
+    scene_id: String,
+    content: String,
+}
+
+// Reserve exact sequence members before proximity coalescing. Incomplete,
+// ambiguous, out-of-order, or unfit requests stay unconsumed; PipelineGen's
+// sealed-plan conformance check then rejects the missing chain rather than
+// silently substituting a nearby event.
+fn reserve_exact_chain_sequences(
+    mut items: Vec<PlanItemV2>,
+    request: &EditorialPlanV2Request,
+    scene_ends: &BTreeMap<String, i64>,
+    capabilities: Option<&Catalog>,
+    bullet_pins: &[EditorialBulletStyleV2],
+) -> (Vec<PlanItemV2>, Vec<PlanItemV2>) {
+    let mut groups: BTreeMap<String, Vec<RequiredSequenceMember>> = BTreeMap::new();
+    for directive in &request.canvas.animation_directives {
+        let Some(object) = directive.as_object() else {
+            continue;
+        };
+        let Some(id) = object
+            .get("chain_sequence_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        else {
+            continue;
+        };
+        let mode = object
+            .get("mode")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let scene = object
+            .get("scene_ref")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim();
+        let content = object
+            .get("content")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim();
+        let index = object
+            .get("sequence_index")
+            .and_then(Value::as_u64)
+            .map(|value| value as usize);
+        if mode != "exact" || scene.is_empty() || content.is_empty() || index.is_none() {
+            continue;
+        }
+        groups
+            .entry(id.to_string())
+            .or_default()
+            .push(RequiredSequenceMember {
+                sequence_index: index.expect("checked above"),
+                scene_id: scene.to_string(),
+                content: content.to_string(),
+            });
+    }
+    if groups.is_empty() {
+        return (items, Vec::new());
+    }
+
+    let handoff_us = chain_config(&request.canvas.animation_counts)
+        .map(|(_, _, handoff)| handoff)
+        .unwrap_or(CHAIN_HANDOFF_US);
+    let cumulative = cumulative_mode_enabled(&request.canvas.animation_counts);
+    let mut reserved_indices = BTreeSet::new();
+    let mut chains = Vec::new();
+    for (sequence_id, mut members) in groups {
+        members.sort_by_key(|member| member.sequence_index);
+        if members.len() < 2
+            || members
+                .iter()
+                .enumerate()
+                .any(|(index, member)| member.sequence_index != index)
+            || members
+                .iter()
+                .any(|member| member.scene_id != members[0].scene_id)
+        {
+            continue;
+        }
+        let mut selected = Vec::with_capacity(members.len());
+        let mut selected_indices = Vec::with_capacity(members.len());
+        let mut valid = true;
+        for member in &members {
+            let matches: Vec<usize> = items
+                .iter()
+                .enumerate()
+                .filter_map(|(index, item)| {
+                    (item.scene_id == member.scene_id
+                        && item.text.trim().eq_ignore_ascii_case(&member.content))
+                    .then_some(index)
+                })
+                .collect();
+            if matches.len() != 1 || reserved_indices.contains(&matches[0]) {
+                valid = false;
+                break;
+            }
+            let index = matches[0];
+            if !chainable(&items[index], capabilities, bullet_pins, cumulative) {
+                valid = false;
+                break;
+            }
+            selected_indices.push(index);
+            selected.push(items[index].clone());
+        }
+        if !valid
+            || selected
+                .windows(2)
+                .any(|pair| pair[0].window_us().0 > pair[1].window_us().0)
+        {
+            continue;
+        }
+        let scene_id = members[0].scene_id.clone();
+        let fitted = cumulative::fit_group_to_scene_end(
+            &selected,
+            scene_ends.get(&scene_id).copied(),
+            handoff_us,
+            cumulative,
+        );
+        if fitted != selected.len() {
+            continue;
+        }
+        let mut chain = fuse_chain(
+            &selected,
+            chains.len() as u64,
+            handoff_us,
+            &request.canvas.image_motions,
+            &creative_seed(request),
+            cumulative,
+        );
+        chain.id = format!("{}:chain-sequence:{}", scene_id, sequence_id);
+        if let Some(params) = chain.params.as_mut().and_then(Value::as_object_mut) {
+            params.insert("chain_sequence_id".to_string(), json!(sequence_id));
+        }
+        for index in selected_indices {
+            reserved_indices.insert(index);
+        }
+        chains.push(chain);
+    }
+    let mut remaining = Vec::with_capacity(items.len().saturating_sub(reserved_indices.len()));
+    for (index, item) in items.drain(..).enumerate() {
+        if !reserved_indices.contains(&index) {
+            remaining.push(item);
+        }
+    }
+    (remaining, chains)
 }
 
 /// Reserves every fused chain window against the rest of the plan.
@@ -212,7 +404,16 @@ fn surviving_chain_windows(items: &[PlanItemV2]) -> (Vec<(i64, i64)>, BTreeSet<u
             (is_chain_kind(&item.kind) && end > start).then_some((index, start, end))
         })
         .collect();
-    chains.sort_by_key(|(_, start, end)| (*start, *end));
+    // Explicit editorial sequences own their requested interval ahead of an
+    // overlapping automatic proximity chain. Otherwise an unrelated nearby
+    // pair could evict the required chronology after it was correctly fused.
+    chains.sort_by_key(|(index, start, end)| {
+        let explicit = items[*index]
+            .params
+            .as_ref()
+            .is_some_and(|params| params.get("chain_sequence_id").is_some());
+        (!explicit, *start, *end)
+    });
     let mut kept: Vec<(i64, i64)> = Vec::with_capacity(chains.len());
     let mut dropped: BTreeSet<usize> = BTreeSet::new();
     for (index, start, end) in chains {
