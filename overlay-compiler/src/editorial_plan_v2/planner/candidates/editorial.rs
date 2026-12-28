@@ -162,7 +162,7 @@ pub(crate) fn append_annotations(
 /// Certified numeric presentation lanes. Template, motion lane and typography
 /// travel together, so a new family is one variant instead of another
 /// `is_date || is_metric` chain in the middle of the item builder.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NumericLane {
     Date,
     Metric,
@@ -170,9 +170,9 @@ pub(crate) enum NumericLane {
 }
 
 impl NumericLane {
-    fn classify(annotation_type: &str) -> Self {
+    fn classify(annotation_type: &str, text: &str) -> Self {
         let family = annotation_type.trim().to_ascii_uppercase();
-        if matches!(family.as_str(), "DATE" | "TIME") {
+        if matches!(family.as_str(), "DATE" | "TIME") || looks_like_year(text) {
             Self::Date
         } else if matches!(
             family.as_str(),
@@ -226,6 +226,11 @@ impl NumericLane {
             Self::Plain => 112.0,
         }
     }
+}
+
+fn looks_like_year(text: &str) -> bool {
+    let text = text.trim();
+    text.len() == 4 && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// A metric card that lives less than this is a flash, not a readable stat.
@@ -320,7 +325,7 @@ pub(crate) fn number_item(
     annotation: &TimedAnnotationV2,
     _request: &EditorialPlanV2Request,
 ) -> Option<PlanItemV2> {
-    let lane = NumericLane::classify(&annotation.annotation_type);
+    let lane = NumericLane::classify(&annotation.annotation_type, &annotation.text);
     let scene_end = scene.timeline_start_us.saturating_add(scene.duration_us);
     let mut start_us = annotation.start_us.max(scene.timeline_start_us);
     if lane == NumericLane::Date {
@@ -384,6 +389,22 @@ pub(crate) fn number_item(
         "font_size_px": lane.font_size(),
     }));
     Some(item)
+}
+
+#[cfg(test)]
+mod numeric_lane_tests {
+    use super::NumericLane;
+
+    #[test]
+    fn bare_four_digit_years_use_the_date_lane_even_when_tagged_as_numbers() {
+        assert_eq!(NumericLane::Date, NumericLane::classify("NUMBER", "1989"));
+        assert_eq!(NumericLane::Date, NumericLane::classify("NUMBER", " 1995 "));
+        assert_eq!(NumericLane::Metric, NumericLane::classify("NUMBER", "95"));
+        assert_eq!(
+            NumericLane::Metric,
+            NumericLane::classify("NUMBER", "2023 persone")
+        );
+    }
 }
 
 #[derive(Serialize)]

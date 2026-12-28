@@ -42,6 +42,12 @@ fn admission_rank(item: &PlanItemV2) -> u8 {
     if is_map(item) {
         return 0;
     }
+    // A readable timeline date is an explicit fact card. Admit it before
+    // flexible phrase overlays so a dense scene cannot spend its whole
+    // per-scene ceiling before an exact date/number chain is reserved.
+    if is_timeline_date_card(item) {
+        return 1;
+    }
     match item.kind.as_str() {
         "entity_image" | "entity_card" | "organization" | "location" | "concept" => 0,
         "image" | "product" | "logo" => 1,
@@ -1001,6 +1007,23 @@ mod tests {
             },
         ];
         assert_eq!(vec![2, 0, 1], admission_order(&candidates));
+    }
+
+    #[test]
+    fn timeline_dates_are_admitted_before_flexible_phrases() {
+        let candidates = vec![
+            PlanItemV2 {
+                kind: "text_phrase".to_string(),
+                ..Default::default()
+            },
+            PlanItemV2 {
+                kind: "number".to_string(),
+                template_id: "TIMELINE_DATE_CARD".to_string(),
+                text: "1989".to_string(),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(vec![1, 0], admission_order(&candidates));
     }
 
     #[test]
