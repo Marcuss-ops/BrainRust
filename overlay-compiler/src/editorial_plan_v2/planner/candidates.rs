@@ -681,6 +681,7 @@ pub(super) fn assign_long_phrase_motions(
 /// lane's pool is exhausted. Selection is seeded by the run's `motion_seed`,
 /// so a replay reproduces the same order while each new run rotates.
 pub(super) fn assign_numeric_motions(items: &mut [PlanItemV2], request: &EditorialPlanV2Request) {
+    apply_exact_numeric_directives(items, request);
     // The request's motion_seed is shared by runs that pin one entropy value.
     // `creative_seed` mixes in the plan id, so that pin cannot freeze the
     // numeric entrances across different plans while a replay of the same plan
@@ -745,6 +746,49 @@ pub(super) fn assign_numeric_motions(items: &mut [PlanItemV2], request: &Editori
         cursors.insert(family_key, (motion_index + 1) % ordered.len());
         item.motion_id = motion.to_string();
         mark_motion_origin(item, ORIGIN_AUTO);
+    }
+}
+
+fn apply_exact_numeric_directives(items: &mut [PlanItemV2], request: &EditorialPlanV2Request) {
+    for directive in &request.canvas.animation_directives {
+        let Some(directive) = directive.as_object() else {
+            continue;
+        };
+        if directive.get("mode").and_then(Value::as_str) != Some("exact") {
+            continue;
+        }
+        let target = directive
+            .get("target")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let template = match target {
+            "date" => crate::editorial_plan_v2::TEMPLATE_TIMELINE_DATE_CARD,
+            "metric" | "number" => "METRIC_STAT_CARD",
+            _ => continue,
+        };
+        let Some(scene_id) = directive.get("scene_ref").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(content) = directive.get("content").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(motion_id) = directive.get("motion_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let matches: Vec<usize> = items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| {
+                (item.scene_id.trim() == scene_id.trim()
+                    && item.template_id == template
+                    && item.text.trim().eq_ignore_ascii_case(content.trim()))
+                .then_some(index)
+            })
+            .collect();
+        if let [index] = matches.as_slice() {
+            items[*index].motion_id = motion_id.trim().to_string();
+            mark_motion_origin(&mut items[*index], ORIGIN_EXPLICIT);
+        }
     }
 }
 

@@ -454,6 +454,28 @@ mod explicit_motion_guard_tests {
         assert_eq!("pinned_image", images[0].motion_id);
     }
 
+    #[test]
+    fn exact_date_directive_pins_the_matching_numeric_candidate_motion() {
+        let mut request = request();
+        request.canvas.animation_directives = vec![serde_json::json!({
+            "mode": "exact",
+            "target": "date",
+            "scene_ref": "scene-1",
+            "content": "1989",
+            "motion_id": "date_typewriter_timeline_feed"
+        })];
+        let mut numbers = vec![PlanItemV2 {
+            id: "date-1989".to_string(),
+            scene_id: "scene-1".to_string(),
+            kind: "number".to_string(),
+            template_id: "TIMELINE_DATE_CARD".to_string(),
+            text: "1989".to_string(),
+            ..Default::default()
+        }];
+        assign_numeric_motions(&mut numbers, &request);
+        assert_eq!("date_typewriter_timeline_feed", numbers[0].motion_id);
+    }
+
     /// BR-RES-05: a captioned entity card used to be stamped with the lane
     /// default (`premium_below_random_v1`, Playfair) even when the producer had
     /// authored a style. The lane now fills only an empty value; this test fails
