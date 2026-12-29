@@ -42,6 +42,34 @@ fn chain_overlap_keeps_resolved_map_items() {
     assert_eq!((2_500_000, 5_500_000), map.window_us());
 }
 
+#[test]
+fn optional_chain_yields_to_overlapping_entity_portrait() {
+    let chain = chain_item("chain", 0, 10_000_000, &[(0, 10_000_000)]);
+    let portrait = overlay_item(
+        "portrait",
+        "entity_image",
+        "ENTITY_IMAGE",
+        6_000_000,
+        1_000_000,
+    );
+
+    let mut decisions = Vec::new();
+    let resolved = resolve_chain_overlaps_with_scene_ends_and_decisions(
+        vec![chain, portrait],
+        &chain_ends(10_000_000),
+        &mut decisions,
+    );
+    assert_eq!(
+        vec!["portrait"],
+        resolved
+            .iter()
+            .map(|item| item.id.as_str())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(1, decisions.len());
+    assert_eq!("ENTITY_IMAGE_PRIORITY", decisions[0].reason_code);
+}
+
 fn assert_plan_valid(items: Vec<PlanItemV2>) {
     let planned = items.len() as i64;
     let plan: crate::editorial_plan_v2::FinalPlanV2 = serde_json::from_value(serde_json::json!({

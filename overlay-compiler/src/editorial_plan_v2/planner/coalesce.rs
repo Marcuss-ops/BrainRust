@@ -375,9 +375,19 @@ pub(super) fn resolve_chain_overlaps(items: Vec<PlanItemV2>) -> Vec<PlanItemV2> 
     resolve_chain_overlaps_with_scene_ends(items, &BTreeMap::new())
 }
 
+#[cfg(test)]
 pub(super) fn resolve_chain_overlaps_with_scene_ends(
     items: Vec<PlanItemV2>,
     scene_ends: &BTreeMap<String, i64>,
+) -> Vec<PlanItemV2> {
+    let mut decisions = Vec::new();
+    resolve_chain_overlaps_with_scene_ends_and_decisions(items, scene_ends, &mut decisions)
+}
+
+pub(super) fn resolve_chain_overlaps_with_scene_ends_and_decisions(
+    items: Vec<PlanItemV2>,
+    scene_ends: &BTreeMap<String, i64>,
+    decisions: &mut Vec<PlanDecisionV2>,
 ) -> Vec<PlanItemV2> {
     let mut items = items;
     let (kept_windows, mut dropped) = surviving_chain_windows(&items);
@@ -391,6 +401,19 @@ pub(super) fn resolve_chain_overlaps_with_scene_ends(
     // grouping. Drop the whole conflicted chain (the validator would reject
     // the plan otherwise) and let the map keep its window.
     dropped.extend(map_conflicted_chains(&items, &dropped));
+    // Verified entity portraits carry identity evidence that is lost when the
+    // optional mixed chain paints over them. Give the portrait its requested
+    // interval and remove only the conflicting chain.
+    let portrait_priority_drops = entity_image_conflicted_chains(&items, &dropped);
+    for index in &portrait_priority_drops {
+        push_decision(
+            decisions,
+            STAGE_OVERLAP,
+            REASON_ENTITY_IMAGE_PRIORITY,
+            &items[*index],
+        );
+    }
+    dropped.extend(portrait_priority_drops);
     // Only surviving chains own timeline windows. A provisional chain that
     // loses to an earlier chain or to a resolved map must not push or suppress
     // a date card.
@@ -458,6 +481,37 @@ fn map_conflicted_chains(items: &[PlanItemV2], dropped: &BTreeSet<usize>) -> BTr
                     && occupied.iter().any(|(start, end)| {
                         let (map_start, map_end) = other.window_us();
                         windows_overlap(*start, *end, map_start, map_end)
+                    })
+            })
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+fn entity_image_conflicted_chains(
+    items: &[PlanItemV2],
+    dropped: &BTreeSet<usize>,
+) -> BTreeSet<usize> {
+    items
+        .iter()
+        .enumerate()
+        .filter(|(index, item)| {
+            is_chain_kind(&item.kind)
+                && !dropped.contains(index)
+                && !item
+                    .params
+                    .as_ref()
+                    .is_some_and(|params| params.get("chain_sequence_id").is_some())
+        })
+        .filter(|(_, chain)| {
+            let occupied = chain_occupied_windows(chain);
+            items.iter().any(|portrait| {
+                portrait.kind.trim() == "entity_image"
+                    && portrait.duration_us > 0
+                    && portrait.scene_id == chain.scene_id
+                    && occupied.iter().any(|(start, end)| {
+                        let (portrait_start, portrait_end) = portrait.window_us();
+                        windows_overlap(*start, *end, portrait_start, portrait_end)
                     })
             })
         })
@@ -583,7 +637,7 @@ fn chain_reservation_keeps(
     if is_chain_kind(&item.kind) || is_background_template(&item.template_id) {
         return true;
     }
-    if is_resolved_map(item) {
+    if is_resolved_map(item) || item.kind.trim() == "entity_image" {
         return true;
     }
     let (start, end) = item.window_us();

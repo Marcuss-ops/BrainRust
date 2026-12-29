@@ -31,6 +31,7 @@ pub(super) const REASON_PER_SCENE_LIMIT: &str = "PER_SCENE_LIMIT";
 
 // Layout lanes: the item existed but could not be placed.
 pub(super) const REASON_OVERLAP_LOST: &str = "OVERLAP_LOST";
+pub(super) const REASON_ENTITY_IMAGE_PRIORITY: &str = "ENTITY_IMAGE_PRIORITY";
 pub(super) const REASON_CLIPPED_OUT: &str = "CLIPPED_OUT";
 /// A phrase card sat entirely inside an entity-card window and there was no
 /// free position for the card that owned the window, so the phrase was
