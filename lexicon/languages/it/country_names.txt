@@ -45,3 +45,4 @@ argentina
 giappone
 cina
 india
+filippine
