@@ -104,6 +104,23 @@ pub(super) fn coalesce_chained_overlays(
     let items = reserved;
     let has_images = items.iter().any(|item| chain_family(&item.kind) == "image");
     if has_images {
+        let entity_image_conflicts: Vec<bool> = items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                is_captioned_entity_image(item)
+                    && items.iter().enumerate().any(|(other_index, other)| {
+                        index != other_index
+                            && !is_captioned_entity_image(other)
+                            && other.scene_id == item.scene_id
+                            && {
+                                let (start, end) = item.window_us();
+                                let (other_start, other_end) = other.window_us();
+                                windows_overlap(start, end, other_start, other_end)
+                            }
+                    })
+            })
+            .collect();
         // A plain photo that sits next to a different overlay family is the
         // image that overlay is composed over, so it must join the chain
         // instead of staying standalone. Photos inside an image run keep the
@@ -111,8 +128,17 @@ pub(super) fn coalesce_chained_overlays(
         // text card).
         let bridging = transition_image_neighbors(&items, max_gap_us);
         let mut standalone_images = Vec::new();
+        let mut standalone_entity_images = Vec::new();
         let mut others = Vec::new();
         for (index, item) in items.into_iter().enumerate() {
+            if is_captioned_entity_image(&item) && entity_image_conflicts[index] {
+                // A verified portrait is a distinct editorial asset. Keeping
+                // it outside proximity chains lets the final chain resolver
+                // place it in a free scene interval instead of truncating it
+                // when a nearby chain reaches its segment cap.
+                standalone_entity_images.push(item);
+                continue;
+            }
             if !cumulative
                 && chain_family(&item.kind) == "image"
                 && !is_captioned_entity_image(&item)
@@ -136,6 +162,7 @@ pub(super) fn coalesce_chained_overlays(
             }
         }
         let mut out = standalone_images;
+        out.extend(standalone_entity_images);
         out.extend(coalesce_chain_subset(
             others,
             max_gap_us,

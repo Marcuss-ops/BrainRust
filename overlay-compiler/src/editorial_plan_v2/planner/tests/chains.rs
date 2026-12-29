@@ -935,6 +935,28 @@ fn general_chain_fuses_captioned_entity_images_into_a_sequence() {
 }
 
 #[test]
+fn captioned_entity_image_overlapping_a_generic_chain_stays_independent() {
+    let mut portrait = chain_entity_image("ada", "Ada Lovelace", 6_000_000, 2_500_000);
+    portrait.asset_refs.push(crate::editorial_plan_v2::AssetRefV2 {
+        asset_id: "ada-portrait".to_string(),
+        url: String::new(),
+        sha256: "a".repeat(64),
+        media_type: "image/jpeg".to_string(),
+    });
+    let location = chain_item("location", 0, 2_500_000, &[(0, 2_500_000)]);
+    let photo = chain_image("photo", 5_000_000, 5_000_000, "image_scale_reveal");
+    let planned = super::coalesce_chained_overlays(
+        vec![location, photo, portrait],
+        &chain_request(&[("chain_enabled", 1)]),
+        &chain_ends(20_000_000),
+    );
+    assert!(
+        planned.iter().any(|item| item.id == "ada" && item.kind == "entity_image"),
+        "the verified portrait must stay independently placeable"
+    );
+}
+
+#[test]
 fn general_chain_fuses_pending_entity_cards_with_verified_entity_images() {
     let verified = chain_entity_image("ada", "Ada Lovelace", 0, 2_000_000);
     let mut pending = chain_entity_image("grace", "Grace Hopper", 2_400_000, 2_000_000);
