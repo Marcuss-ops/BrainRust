@@ -70,6 +70,28 @@ fn optional_chain_yields_to_overlapping_entity_portrait() {
     assert_eq!("ENTITY_IMAGE_PRIORITY", decisions[0].reason_code);
 }
 
+#[test]
+fn explicit_chain_keeps_its_sequence_and_reanchors_overlapping_entity_portrait() {
+    let mut chain = chain_item("timeline", 0, 5_000_000, &[(0, 5_000_000)]);
+    chain.params = Some(serde_json::json!({"chain_sequence_id": "required-dates"}));
+    let portrait = overlay_item(
+        "portrait",
+        "entity_image",
+        "ENTITY_IMAGE",
+        2_000_000,
+        2_500_000,
+    );
+
+    let resolved = resolve_chain_overlaps_with_scene_ends(
+        vec![chain, portrait],
+        &chain_ends(10_000_000),
+    );
+    let timeline = resolved.iter().find(|item| item.id == "timeline").expect("date chain");
+    let portrait = resolved.iter().find(|item| item.id == "portrait").expect("portrait");
+    assert_eq!((0, 5_000_000), timeline.window_us());
+    assert_eq!((5_000_000, 7_500_000), portrait.window_us());
+}
+
 fn assert_plan_valid(items: Vec<PlanItemV2>) {
     let planned = items.len() as i64;
     let plan: crate::editorial_plan_v2::FinalPlanV2 = serde_json::from_value(serde_json::json!({

@@ -418,7 +418,12 @@ pub(super) fn resolve_chain_overlaps_with_scene_ends_and_decisions(
     // loses to an earlier chain or to a resolved map must not push or suppress
     // a date card.
     let owned = chain_ownership(&items, &dropped);
-    let scene_bounds = scene_bounds_of(&items);
+    let mut scene_bounds = scene_bounds_of(&items);
+    for (scene_id, scene_end) in scene_ends {
+        if let Some(bounds) = scene_bounds.get_mut(scene_id) {
+            bounds.1 = bounds.1.max(*scene_end);
+        }
+    }
     relayout_images_and_dates(&mut items, &owned, &scene_bounds);
     items
         .into_iter()
@@ -589,15 +594,15 @@ fn scene_bounds_of(items: &[PlanItemV2]) -> HashMap<String, (i64, i64)> {
     bounds
 }
 
-/// Plain photos and date cards may use the quiet gaps inside a chain; anything
-/// that does not fit is zeroed here and dropped by the final filter.
+/// Photos, entity portraits, and date cards may use quiet gaps around chains;
+/// anything that does not fit is zeroed here and dropped by the final filter.
 fn relayout_images_and_dates(
     items: &mut [PlanItemV2],
     owned: &ChainOwnership,
     scene_bounds: &HashMap<String, (i64, i64)>,
 ) {
     for item in items.iter_mut() {
-        if is_plain_scene_image(item)
+        if (is_plain_scene_image(item) || item.kind.trim() == "entity_image")
             && !fit_image_between_chain_segments(
                 item,
                 &owned.segments,
