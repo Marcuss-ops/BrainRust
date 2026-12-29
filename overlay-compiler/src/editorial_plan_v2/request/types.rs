@@ -608,6 +608,8 @@ pub struct MediaV2 {
 /// The verified assets one canonical entity may render with.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VerifiedEntityAssetV2 {
+    #[serde(default)]
+    pub scene_id: String,
     pub entity_id: String,
     #[serde(default)]
     pub canonical_entity_id: String,

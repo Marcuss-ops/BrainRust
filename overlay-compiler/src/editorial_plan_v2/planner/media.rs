@@ -223,7 +223,7 @@ pub(super) fn append_entity_cards(
             let assets = if images_disabled {
                 Vec::new()
             } else {
-                verified_entity_assets(media, entity)
+                verified_entity_assets(media, &entity_scene.scene_id, entity)
             };
             if assets.is_empty() {
                 // Payloads can raise the text-only fallback ceiling for
@@ -361,9 +361,31 @@ fn entity_window(scene: &SceneV2, entity: &EntityOccurrenceV2) -> Option<(i64, i
 
 pub(super) fn verified_entity_assets(
     media: &MediaV2,
+    scene_id: &str,
     entity: &EntityOccurrenceV2,
 ) -> Vec<AssetRefV2> {
+    // Scene-specific annotation bindings are authoritative. A canonical
+    // identity can occur in many scenes with different curated portraits; a
+    // global canonical fallback here would silently reuse the first portrait
+    // in every occurrence.
     for verified in &media.verified_entity_assets {
+        if verified.scene_id.trim() != scene_id.trim() || verified.scene_id.trim().is_empty() {
+            continue;
+        }
+        let id_matches = !verified.entity_id.is_empty() && verified.entity_id == entity.entity_id;
+        let canonical_matches = !verified.canonical_entity_id.is_empty()
+            && verified.canonical_entity_id == entity.canonical_entity_id;
+        if id_matches || canonical_matches {
+            return verified.assets.clone();
+        }
+    }
+    // Backward-compatible global entries remain available for payloads that
+    // predate scene-scoped media. Never let those override a scene-specific
+    // entry above.
+    for verified in &media.verified_entity_assets {
+        if !verified.scene_id.trim().is_empty() {
+            continue;
+        }
         let id_matches = !verified.entity_id.is_empty() && verified.entity_id == entity.entity_id;
         let canonical_matches = !verified.canonical_entity_id.is_empty()
             && verified.canonical_entity_id == entity.canonical_entity_id;

@@ -3,6 +3,76 @@ use super::*;
 #[cfg(test)]
 mod entity_window_sequencing_tests {
     use super::*;
+    use crate::VerifiedEntityAssetV2;
+
+    #[test]
+    fn verified_entity_assets_are_selected_for_the_exact_scene_occurrence() {
+        let media = MediaV2 {
+            verified_entity_assets: vec![
+                VerifiedEntityAssetV2 {
+                    scene_id: "scene-1".to_string(),
+                    entity_id: "person-maria".to_string(),
+                    canonical_entity_id: "person:maria".to_string(),
+                    assets: vec![AssetRefV2 {
+                        asset_id: "portrait-a".to_string(),
+                        url: String::new(),
+                        sha256: "a".repeat(64),
+                        media_type: "image/jpeg".to_string(),
+                    }],
+                },
+                VerifiedEntityAssetV2 {
+                    scene_id: "scene-2".to_string(),
+                    entity_id: "person-maria".to_string(),
+                    canonical_entity_id: "person:maria".to_string(),
+                    assets: vec![AssetRefV2 {
+                        asset_id: "portrait-b".to_string(),
+                        url: String::new(),
+                        sha256: "b".repeat(64),
+                        media_type: "image/jpeg".to_string(),
+                    }],
+                },
+            ],
+            ..Default::default()
+        };
+        let mut entity = occurrence(50_500_000, 51_500_000);
+        entity.entity_id = "person-maria".to_string();
+        entity.name = "Maria De Filippi".to_string();
+        entity.entity_type = "PERSON".to_string();
+        entity.scene_id = "scene-2".to_string();
+        entity.canonical_entity_id = "person:maria".to_string();
+
+        let selected = verified_entity_assets(&media, "scene-2", &entity);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].asset_id, "portrait-b");
+    }
+
+    #[test]
+    fn global_verified_entity_asset_is_backward_compatible_fallback() {
+        let media = MediaV2 {
+            verified_entity_assets: vec![VerifiedEntityAssetV2 {
+                scene_id: String::new(),
+                entity_id: "person-maria".to_string(),
+                canonical_entity_id: "person:maria".to_string(),
+                assets: vec![AssetRefV2 {
+                    asset_id: "portrait-global".to_string(),
+                    url: String::new(),
+                    sha256: "c".repeat(64),
+                    media_type: "image/jpeg".to_string(),
+                }],
+            }],
+            ..Default::default()
+        };
+        let mut entity = occurrence(50_500_000, 51_500_000);
+        entity.entity_id = "person-maria".to_string();
+        entity.name = "Maria De Filippi".to_string();
+        entity.entity_type = "PERSON".to_string();
+        entity.scene_id = "scene-2".to_string();
+        entity.canonical_entity_id = "person:maria".to_string();
+
+        let selected = verified_entity_assets(&media, "scene-2", &entity);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].asset_id, "portrait-global");
+    }
 
     fn entity_image(id: &str, start_us: i64, duration_us: i64) -> PlanItemV2 {
         PlanItemV2 {
