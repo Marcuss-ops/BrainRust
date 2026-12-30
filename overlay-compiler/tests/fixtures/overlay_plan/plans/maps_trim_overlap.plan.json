@@ -18,8 +18,8 @@
         "scene_id": "s1",
         "kind": "map",
         "start_ms": 0,
-        "end_ms": 1200,
-        "duration_us": 1200000,
+        "end_ms": 2500,
+        "duration_us": 2500000,
         "template_id": "MAP",
         "map": {
           "entity_id": "place:milano",
@@ -36,10 +36,10 @@
         "id": "static__roma__map__01",
         "scene_id": "s1",
         "kind": "map",
-        "start_ms": 1200,
-        "end_ms": 3100,
-        "start_us": 1200000,
-        "duration_us": 1900000,
+        "start_ms": 2500,
+        "end_ms": 3000,
+        "start_us": 2500000,
+        "duration_us": 500000,
         "template_id": "MAP",
         "map": {
           "entity_id": "place:roma",
@@ -160,12 +160,19 @@
     "output_profile_id": "assemblyready.alpha.v1",
     "coverage": {
       "plan_us": 6000000,
-      "covered_us": 6000000,
-      "coverage_percent": 100.0,
+      "covered_us": 5900000,
+      "coverage_percent": 98.33333333333333,
       "target_percent": 25.0,
-      "max_gap_us": 0,
+      "max_gap_us": 100000,
       "threshold_us": 25000000,
       "gaps_over_threshold": 0,
+      "gaps": [
+        {
+          "start_us": 3000000,
+          "end_us": 3100000,
+          "duration_us": 100000
+        }
+      ],
       "phrase_target": 8,
       "phrase_materialized": 0,
       "phrase_per_minute": 0.0,

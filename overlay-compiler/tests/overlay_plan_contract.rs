@@ -321,8 +321,8 @@ fn map_windows_are_trimmed_before_budget_and_resolved_after_layout() {
     }
     let first = windows.first().expect("first map");
     assert!(
-        first.1 - first.0 < 1_500_000,
-        "the earlier map must be trimmed to the next map's frame boundary"
+        first.1 - first.0 >= 2_500_000,
+        "the earlier map must keep the certified readable floor"
     );
 }
 

@@ -34,7 +34,9 @@ pub fn resolve_map_overlaps(request: ResolveMapOverlapsRequest) -> Vec<TimingEdi
     // so no chain is later sealed on top of a stretched map.
     if let Some(policy) = presentation.as_ref() {
         extend_map_presentation(&input, &map_indices, &mut maps, policy);
+        clamp_map_presentation_to_scenes(&input, &map_indices, &mut maps, &request.scene_windows);
         clamp_map_presentation_windows(&mut maps, policy);
+        clamp_map_presentation_to_scenes(&input, &map_indices, &mut maps, &request.scene_windows);
     }
     for (map_position, item_index) in map_indices.iter().enumerate() {
         set_window(&mut edits[*item_index], maps[map_position]);
@@ -66,6 +68,32 @@ pub fn resolve_map_overlaps(request: ResolveMapOverlapsRequest) -> Vec<TimingEdi
         set_window(&mut edits[index], resolved);
     }
     edits
+}
+
+/// A camera beat must remain inside the owning scene. Keep its spoken anchor
+/// and shorten only when the scene ends before the requested presentation.
+pub(super) fn clamp_map_presentation_to_scenes(
+    items: &[TimingItem],
+    map_indices: &[usize],
+    maps: &mut [Window],
+    scene_windows: &BTreeMap<String, [i64; 2]>,
+) {
+    for (position, item_index) in map_indices.iter().enumerate() {
+        let item = &items[*item_index];
+        let Some([scene_start, scene_end]) = scene_windows.get(item.scene_id.trim()).copied()
+        else {
+            continue;
+        };
+        if scene_start < 0 || scene_end <= scene_start {
+            maps[position].duration_us = 0;
+            continue;
+        }
+        maps[position].start_us = maps[position].start_us.max(scene_start);
+        maps[position].duration_us = maps[position]
+            .duration_us
+            .max(0)
+            .min(scene_end.saturating_sub(maps[position].start_us));
+    }
 }
 
 /// Grows a map's spoken window to the certified camera beat. The old Go

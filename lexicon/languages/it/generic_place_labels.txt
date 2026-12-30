@@ -3,6 +3,7 @@
 # must stay prose and never become a pin.
 paese
 paesi
+vista
 dopo
 capire
 ergastolo

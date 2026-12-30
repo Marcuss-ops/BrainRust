@@ -41,7 +41,7 @@ pub(crate) const MAP_PRESENTATION_CEILING_US: i64 = 20_000_000;
 /// after the camera settles. These are the presentation policy the Go
 /// materializer used to apply after sealing; the resolver now owns them so the
 /// readable floor has a single editor.
-pub(crate) const MAP_CAMERA_DURATION_US: i64 = 15_000_000;
+pub(crate) const MAP_CAMERA_DURATION_US: i64 = 8_000_000;
 pub(crate) const MAP_CAMERA_LEAD_US: i64 = 2_000_000;
 pub(crate) const MAP_PIN_READ_DURATION_US: i64 = 1_000_000;
 

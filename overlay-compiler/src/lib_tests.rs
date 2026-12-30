@@ -178,6 +178,28 @@ fn map_presentation_extends_a_short_map_to_the_camera_minimum() {
 }
 
 #[test]
+fn map_camera_minimum_is_clamped_to_its_scene_end() {
+    let request = ResolveMapOverlapsRequest {
+        fps_num: 24,
+        fps_den: 1,
+        scene_windows: BTreeMap::from([("scene-1".to_owned(), [0, 15_500_000])]),
+        items: vec![map_item("map-a", 8_000_000, 1_000_000, 1)],
+        map_presentation: Some(crate::MapPresentationWindow {
+            camera_duration_us: 15_000_000,
+            camera_lead_us: 2_000_000,
+            pin_read_duration_us: 1_000_000,
+            readable_floor_us: 2_500_000,
+            presentation_ceiling_us: 20_000_000,
+            plan_end_us: 15_500_000,
+        }),
+    };
+    let edits = resolve_map_overlaps(request);
+    assert_eq!(edits[0].start_us, 8_000_000);
+    assert_eq!(edits[0].duration_us, 7_500_000);
+    assert_eq!(edits[0].end_ms, 15_500);
+}
+
+#[test]
 fn map_presentation_grows_with_the_pin_slots() {
     let edits = resolve_map_overlaps(presentation_request(
         vec![map_item("map-a", 0, 3_000_000, 7)],
