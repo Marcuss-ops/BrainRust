@@ -71,6 +71,49 @@ fn optional_chain_yields_to_overlapping_entity_portrait() {
 }
 
 #[test]
+fn two_entity_portraits_losing_to_the_same_chain_get_two_distinct_gaps() {
+    // Regression R61 08:15: both portraits lost to the same mixed chain and
+    // both picked the first free gap after it, ending at the same ms.
+    let mut chain = chain_item("timeline", 0, 8_000_000, &[(0, 8_000_000)]);
+    chain.params = Some(serde_json::json!({"chain_sequence_id": "required-dates"}));
+    let costanzo = overlay_item(
+        "portrait-costanzo",
+        "entity_image",
+        "ENTITY_IMAGE",
+        2_000_000,
+        2_500_000,
+    );
+    let maria = overlay_item(
+        "portrait-maria",
+        "entity_image",
+        "ENTITY_IMAGE",
+        3_000_000,
+        2_500_000,
+    );
+
+    let resolved = resolve_chain_overlaps_with_scene_ends(
+        vec![chain, costanzo, maria],
+        &chain_ends(20_000_000),
+    );
+    let first = resolved
+        .iter()
+        .find(|item| item.id == "portrait-costanzo")
+        .expect("first portrait");
+    let second = resolved
+        .iter()
+        .find(|item| item.id == "portrait-maria")
+        .expect("second portrait");
+    assert!(
+        first.window_us().1 <= second.window_us().0 || second.window_us().1 <= first.window_us().0,
+        "portraits must not overlap: {first:?} {second:?}"
+    );
+    assert_ne!(first.window_us(), second.window_us());
+    assert!(first.window_us().0 >= 8_000_000);
+    assert!(second.window_us().0 >= 8_000_000);
+    assert_plan_valid(resolved);
+}
+
+#[test]
 fn explicit_chain_keeps_its_sequence_and_reanchors_overlapping_entity_portrait() {
     let mut chain = chain_item("timeline", 0, 5_000_000, &[(0, 5_000_000)]);
     chain.params = Some(serde_json::json!({"chain_sequence_id": "required-dates"}));
@@ -82,12 +125,16 @@ fn explicit_chain_keeps_its_sequence_and_reanchors_overlapping_entity_portrait()
         2_500_000,
     );
 
-    let resolved = resolve_chain_overlaps_with_scene_ends(
-        vec![chain, portrait],
-        &chain_ends(10_000_000),
-    );
-    let timeline = resolved.iter().find(|item| item.id == "timeline").expect("date chain");
-    let portrait = resolved.iter().find(|item| item.id == "portrait").expect("portrait");
+    let resolved =
+        resolve_chain_overlaps_with_scene_ends(vec![chain, portrait], &chain_ends(10_000_000));
+    let timeline = resolved
+        .iter()
+        .find(|item| item.id == "timeline")
+        .expect("date chain");
+    let portrait = resolved
+        .iter()
+        .find(|item| item.id == "portrait")
+        .expect("portrait");
     assert_eq!((0, 5_000_000), timeline.window_us());
     assert_eq!((5_000_000, 7_500_000), portrait.window_us());
 }
@@ -937,12 +984,14 @@ fn general_chain_fuses_captioned_entity_images_into_a_sequence() {
 #[test]
 fn captioned_entity_image_overlapping_a_generic_chain_stays_independent() {
     let mut portrait = chain_entity_image("ada", "Ada Lovelace", 6_000_000, 2_500_000);
-    portrait.asset_refs.push(crate::editorial_plan_v2::AssetRefV2 {
-        asset_id: "ada-portrait".to_string(),
-        url: String::new(),
-        sha256: "a".repeat(64),
-        media_type: "image/jpeg".to_string(),
-    });
+    portrait
+        .asset_refs
+        .push(crate::editorial_plan_v2::AssetRefV2 {
+            asset_id: "ada-portrait".to_string(),
+            url: String::new(),
+            sha256: "a".repeat(64),
+            media_type: "image/jpeg".to_string(),
+        });
     let location = chain_item("location", 0, 2_500_000, &[(0, 2_500_000)]);
     let photo = chain_image("photo", 5_000_000, 5_000_000, "image_scale_reveal");
     let planned = super::coalesce_chained_overlays(
@@ -951,7 +1000,9 @@ fn captioned_entity_image_overlapping_a_generic_chain_stays_independent() {
         &chain_ends(20_000_000),
     );
     assert!(
-        planned.iter().any(|item| item.id == "ada" && item.kind == "entity_image"),
+        planned
+            .iter()
+            .any(|item| item.id == "ada" && item.kind == "entity_image"),
         "the verified portrait must stay independently placeable"
     );
 }

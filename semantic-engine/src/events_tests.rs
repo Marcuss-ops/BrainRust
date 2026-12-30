@@ -313,6 +313,7 @@ fn event(scene: &str, date: &str, person: &str) -> EventFrame {
         }],
         confidence_basis: vec!["trigger".to_string(), "participant".to_string()],
         source_fact_ids: vec![format!("fact_{scene}")],
+        occurrence_ids: vec![format!("ev_{scene}")],
     }
 }
 
@@ -368,6 +369,34 @@ fn cross_scene_events_merge_with_shared_identity_and_date_only() {
         &threads,
     );
     assert_eq!(different_person.len(), 2);
+}
+
+#[test]
+fn undated_events_share_identity_but_not_a_trigger() {
+    let threads = [thread("per_maya", &["s1", "s2"])];
+    let mut met = event("s1", "2019", "per_maya");
+    met.time = None;
+    met.place_id = Some("place-roma".to_string());
+    met.trigger = "met".to_string();
+    let mut married = event("s2", "2019", "per_maya");
+    married.time = None;
+    married.place_id = Some("place-roma".to_string());
+    married.trigger = "married".to_string();
+
+    let merged = merge_cross_scene(vec![met.clone(), married.clone()], &threads);
+    assert_eq!(
+        merged.len(),
+        2,
+        "same actor, place and missing date are not two mentions of one event"
+    );
+
+    let mut repeat = event("s2", "2019", "per_maya");
+    repeat.time = None;
+    repeat.place_id = Some("place-roma".to_string());
+    repeat.trigger = "met".to_string();
+    let merged = merge_cross_scene(vec![met, repeat], &threads);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].occurrence_ids, ["ev_s1", "ev_s2"]);
 }
 
 fn candidate(source: &str, text: &str, id: &str, kind: &str) -> Candidate {
@@ -504,6 +533,20 @@ fn italian_passive_trigger_uses_italian_voice_and_cues() {
     assert_eq!(frames.len(), 1);
     assert_eq!(frames[0].event_type, "arrest");
     assert_eq!(frames[0].participants[0].role, "patient");
+}
+
+#[test]
+fn italian_feminine_birth_participle_is_a_grounded_event_trigger() {
+    let source = "Anna Bianchi è nata.";
+    let candidates = vec![candidate(source, "Anna Bianchi", "per_1", "PERSON")];
+    let frames = extract_with_model(0, "s1", source, "it", &candidates);
+    assert_eq!(
+        frames.len(),
+        1,
+        "a feminine birth surface must be recognized"
+    );
+    assert_eq!(frames[0].event_type, "birth");
+    assert_eq!(frames[0].participants[0].entity_id, "per_1");
 }
 
 #[test]

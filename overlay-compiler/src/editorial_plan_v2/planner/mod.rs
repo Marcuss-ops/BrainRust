@@ -201,6 +201,13 @@ pub fn compile_plan_owned(
             candidates = kept;
         }
     }
+    // Map grouping is part of candidate shaping, before admission spends the
+    // run-level map budget. The budget counts rendered map overlays, not the
+    // individual place candidates that will share a grouped map; admitting
+    // first can spend ten slots on nearby city/country pins, regroup them into
+    // seven overlays, and drop later scenes even though the caller requested
+    // ten maps.
+    candidates = map_groups::group_map_items(candidates, &validated);
     let intake = new_intake(&validated, &candidates);
     let (mut items, mut intake, rejected) = admit(&validated, candidates, intake, &mut decisions);
     // Selection origin (ANIMRAND-16): anything that arrived with an entrance
@@ -289,11 +296,8 @@ pub fn compile_plan_owned(
     // admitted and cascaded set, never the pre-budget candidates. A map can
     // shorten an earlier map or shift/drop a colliding card, so items and the
     // intake accounting are re-sealed together afterwards.
-    // Grouping is an editorial decision that owns the map windows, so it runs
-    // before overlap resolution: the surviving map already carries its pins and
-    // their spoken schedule, and the resolver trims it against that schedule
-    // instead of re-deriving one downstream.
-    items = map_groups::group_map_items(items, request);
+    // Grouping already owns map windows before admission; overlap resolution
+    // sees the final grouped item and its pin schedule here.
     reanchor_metrics_after_dates(request, &mut items);
     let before_overlap = items.len();
     items = resolve_overlaps(request, items, &mut decisions);

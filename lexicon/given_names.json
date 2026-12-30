@@ -6,7 +6,7 @@
     "es": {"feminine": ["María", "Ana"], "masculine": ["Juan", "José"], "unknown": []},
     "fr": {"feminine": ["Marie", "Sophie"], "masculine": ["Jean", "Pierre"], "unknown": []},
     "id": {"feminine": ["Siti", "Dewi"], "masculine": ["Budi", "Agus"], "unknown": []},
-    "it": {"feminine": ["Anna", "Elena", "Maria", "Sara"], "masculine": ["Marco", "Luca"], "unknown": []},
+    "it": {"feminine": ["Anna", "Chiara", "Elena", "Giulia", "Maria", "Sara"], "masculine": ["Alberto", "Andrea", "Luca", "Marco", "Paolo"], "unknown": []},
     "nl": {"feminine": ["Emma", "Sara", "Sophie"], "masculine": ["Jan", "Daan", "Sem"], "unknown": []},
     "pl": {"feminine": ["Anna", "Ewa", "Maria", "Maja", "Oliwia"], "masculine": ["Jan", "Piotr"], "unknown": []},
     "pt": {"feminine": ["Inês", "Maria", "Ana"], "masculine": ["João", "Pedro"], "unknown": []},

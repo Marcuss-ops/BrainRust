@@ -444,14 +444,14 @@ pub(super) fn resolve_chain_overlaps_with_scene_ends_and_decisions(
     // Only surviving chains own timeline windows. A provisional chain that
     // loses to an earlier chain or to a resolved map must not push or suppress
     // a date card.
-    let owned = chain_ownership(&items, &dropped);
+    let mut owned = chain_ownership(&items, &dropped);
     let mut scene_bounds = scene_bounds_of(&items);
     for (scene_id, scene_end) in scene_ends {
         if let Some(bounds) = scene_bounds.get_mut(scene_id) {
             bounds.1 = bounds.1.max(*scene_end);
         }
     }
-    relayout_images_and_dates(&mut items, &owned, &scene_bounds);
+    relayout_images_and_dates(&mut items, &mut owned, &scene_bounds);
     items
         .into_iter()
         .enumerate()
@@ -556,10 +556,29 @@ fn entity_image_conflicted_chains(
 struct ChainOwnership {
     segments: Vec<(String, Vec<(i64, i64)>)>,
     containers: Vec<(String, i64, i64)>,
-    occupied_non_chain: Vec<(String, String, i64, i64)>,
+    occupied: Vec<(String, String, i64, i64)>,
 }
 
 impl ChainOwnership {
+    fn reserve_relocated(
+        &mut self,
+        id: String,
+        scene_id: String,
+        old: (i64, i64),
+        new: (i64, i64),
+    ) {
+        if old == new {
+            return;
+        }
+        if let Some(entry) = self.occupied.iter_mut().find(|entry| entry.0 == id) {
+            entry.1 = scene_id;
+            entry.2 = new.0;
+            entry.3 = new.1;
+        } else if new.1 > new.0 {
+            self.occupied.push((id, scene_id, new.0, new.1));
+        }
+    }
+
     fn covers(&self, scene_id: &str, start: i64, end: i64) -> bool {
         self.segments.iter().any(|(chain_scene, segments)| {
             chain_scene == scene_id
@@ -588,7 +607,7 @@ fn chain_ownership(items: &[PlanItemV2], dropped: &BTreeSet<usize>) -> ChainOwne
             (item.scene_id.clone(), start, end)
         })
         .collect();
-    let occupied_non_chain = items
+    let occupied = items
         .iter()
         .filter(|item| !is_chain_kind(&item.kind) && !is_background_template(&item.template_id))
         .map(|item| {
@@ -599,7 +618,7 @@ fn chain_ownership(items: &[PlanItemV2], dropped: &BTreeSet<usize>) -> ChainOwne
     ChainOwnership {
         segments,
         containers,
-        occupied_non_chain,
+        occupied,
     }
 }
 
@@ -625,27 +644,43 @@ fn scene_bounds_of(items: &[PlanItemV2]) -> HashMap<String, (i64, i64)> {
 /// anything that does not fit is zeroed here and dropped by the final filter.
 fn relayout_images_and_dates(
     items: &mut [PlanItemV2],
-    owned: &ChainOwnership,
+    owned: &mut ChainOwnership,
     scene_bounds: &HashMap<String, (i64, i64)>,
 ) {
     for item in items.iter_mut() {
-        if (is_plain_scene_image(item) || item.kind.trim() == "entity_image")
-            && !fit_image_between_chain_segments(
+        let old_window = item.window_us();
+        let moved = if is_plain_scene_image(item) || item.kind.trim() == "entity_image" {
+            let occupied = owned.occupied.clone();
+            if !fit_image_between_chain_segments(
                 item,
                 &owned.segments,
                 &owned.containers,
-                &owned.occupied_non_chain,
+                &occupied,
                 scene_bounds.get(&item.scene_id).copied(),
-            )
-        {
-            item.duration_us = 0;
-            continue;
-        }
-        if !is_timeline_date_card(item) {
-            continue;
-        }
-        if !fit_date_card_between_chain_segments(item, &owned.segments) {
-            item.duration_us = 0;
+            ) {
+                item.duration_us = 0;
+                continue;
+            }
+            true
+        } else if is_timeline_date_card(item) {
+            if !fit_date_card_between_chain_segments(item, &owned.segments) {
+                item.duration_us = 0;
+                continue;
+            }
+            true
+        } else {
+            false
+        };
+        // The occupancy snapshot must advance with every placement. Snapshotting
+        // it once before the loop made two portraits that lost to the same
+        // chain both choose the same first free gap (R61: 494953 ms twice).
+        if moved {
+            owned.reserve_relocated(
+                item.id.clone(),
+                item.scene_id.clone(),
+                old_window,
+                item.window_us(),
+            );
         }
     }
 }

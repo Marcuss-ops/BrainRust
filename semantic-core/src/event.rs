@@ -45,4 +45,9 @@ pub struct EventFrame {
     /// Entity facts whose source evidence overlaps this event mention.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source_fact_ids: Vec<String>,
+    /// Stable identities of every mention folded into this frame. Merging
+    /// never discards an occurrence: downstream planning needs one id per
+    /// visible event, not just the surviving cluster id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub occurrence_ids: Vec<String>,
 }

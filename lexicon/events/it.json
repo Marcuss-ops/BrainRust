@@ -14,6 +14,15 @@
       },
       {
         "lemma": "arrestare",
+        "voice": "passive",
+        "roles": {
+          "patient": "subject",
+          "agent": "object"
+        },
+        "surface": "arrestata"
+      },
+      {
+        "lemma": "arrestare",
         "voice": "active",
         "roles": {
           "agent": "subject",
@@ -86,6 +95,22 @@
         "surface": "nacque"
       },
       {
+        "lemma": "nascere",
+        "voice": "active",
+        "roles": {
+          "patient": "subject"
+        },
+        "surface": "nato"
+      },
+      {
+        "lemma": "nascere",
+        "voice": "active",
+        "roles": {
+          "patient": "subject"
+        },
+        "surface": "nata"
+      },
+      {
         "surface": "nascita",
         "lemma": "nascere",
         "voice": "nominal",
@@ -100,6 +125,22 @@
           "patient": "subject"
         },
         "surface": "morì"
+      },
+      {
+        "lemma": "morire",
+        "voice": "active",
+        "roles": {
+          "patient": "subject"
+        },
+        "surface": "morto"
+      },
+      {
+        "lemma": "morire",
+        "voice": "active",
+        "roles": {
+          "patient": "subject"
+        },
+        "surface": "morta"
       },
       {
         "surface": "morte",
@@ -118,6 +159,14 @@
         "surface": "condannato"
       },
       {
+        "lemma": "condannare",
+        "voice": "passive",
+        "roles": {
+          "patient": "subject"
+        },
+        "surface": "condannata"
+      },
+      {
         "lemma": "assolvere",
         "voice": "passive",
         "roles": {
@@ -134,6 +183,14 @@
           "patient": "subject"
         },
         "surface": "nominato"
+      },
+      {
+        "lemma": "nominare",
+        "voice": "passive",
+        "roles": {
+          "patient": "subject"
+        },
+        "surface": "nominata"
       },
       {
         "lemma": "dimettersi",
@@ -183,6 +240,15 @@
         "surface": "acquisì"
       },
       {
+        "lemma": "acquisire",
+        "voice": "active",
+        "roles": {
+          "agent": "subject",
+          "patient": "object"
+        },
+        "surface": "ha acquisito"
+      },
+      {
         "lemma": "fondersi",
         "voice": "active",
         "roles": {
@@ -216,6 +282,18 @@
           "agent"
         ],
         "surface": "lanciò"
+      },
+      {
+        "lemma": "lanciare",
+        "voice": "active",
+        "roles": {
+          "agent": "subject",
+          "patient": "object"
+        },
+        "pro_drop_roles": [
+          "agent"
+        ],
+        "surface": "ha lanciato"
       },
       {
         "lemma": "pubblicare",
@@ -283,6 +361,15 @@
         "surface": "attaccò"
       },
       {
+        "lemma": "attaccare",
+        "voice": "active",
+        "roles": {
+          "agent": "subject",
+          "patient": "object"
+        },
+        "surface": "ha attaccato"
+      },
+      {
         "surface": "attacco",
         "lemma": "attaccare",
         "voice": "nominal",
@@ -298,6 +385,15 @@
           "patient": "object"
         },
         "surface": "sconfiggere"
+      },
+      {
+        "lemma": "sconfiggere",
+        "voice": "active",
+        "roles": {
+          "winner": "subject",
+          "patient": "object"
+        },
+        "surface": "ha sconfitto"
       },
       {
         "lemma": "vincere",

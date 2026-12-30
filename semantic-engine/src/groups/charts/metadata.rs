@@ -298,6 +298,20 @@ pub(super) fn chart_subject_label(
                     // this excludes following predicates and clause text.
                     let suffix = source.get(point_end..scope_end)?.trim();
                     let clean = suffix.trim_end_matches([',', ';', '.', ':']);
+                    let cutoffs = &semantic_core::chart_cues::global().subject_verb_cutoffs;
+                    let descriptor_words = clean
+                        .split_whitespace()
+                        .take_while(|word| {
+                            let word = word
+                                .trim_matches(|character: char| !character.is_alphanumeric())
+                                .to_lowercase();
+                            !cutoffs.iter().any(|cutoff| cutoff == &word)
+                        })
+                        .take(5)
+                        .collect::<Vec<_>>();
+                    let last = descriptor_words.last()?;
+                    let descriptor_end = clean.find(last)? + last.len();
+                    let clean = clean.get(..descriptor_end)?;
                     let mut words = clean.split_whitespace();
                     let connector = words.next()?.to_lowercase();
                     if !matches!(

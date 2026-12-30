@@ -653,7 +653,7 @@ fn overlapping_numeric_spans_yield_one_chart_point() {
     ];
     let sentences = split_sentences(source, "en", None);
     let facts = numeric_facts(source, "en", &[], &[], &[]);
-    let points = chart_points(source, "en", &facts, &sentences, &entities);
+    let points = chart_points(source, "en", &facts, &[], &sentences, &entities);
     let values: Vec<f64> = points.iter().map(|p| p.value).collect();
     assert_eq!(values, vec![25.0, 1200.0]);
 }
@@ -681,7 +681,7 @@ fn inner_number_survives_when_outer_span_has_no_value() {
     ];
     let sentences = split_sentences(source, "en", None);
     let facts = numeric_facts(source, "en", &[], &[], &[]);
-    let points = chart_points(source, "en", &facts, &sentences, &entities);
+    let points = chart_points(source, "en", &facts, &[], &sentences, &entities);
     let values: Vec<f64> = points.iter().map(|p| p.value).collect();
     assert_eq!(values, vec![3.25]);
 }

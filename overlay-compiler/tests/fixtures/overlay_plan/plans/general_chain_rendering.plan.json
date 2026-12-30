@@ -311,10 +311,10 @@
         "map_overlays": 3,
         "max_overlays_per_scene": 8
       },
-      "candidates": 8,
+      "candidates": 7,
       "candidates_by_kind": {
         "image": 2,
-        "map": 2,
+        "map": 1,
         "organization": 1,
         "text_phrase": 3
       },

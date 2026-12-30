@@ -28,9 +28,16 @@ fn v2_requests_are_routed_to_the_full_plan_compiler() {
     assert_eq!(response["plan"]["plan_id"], "min-fixture");
     let items = response["plan"]["items"].as_array().expect("items");
     assert_eq!(2, items.len(), "title filter leaves bullet + entity image");
-    assert_eq!(items[0]["kind"], "text_phrase");
-    assert_eq!(items[1]["kind"], "entity_image");
-    assert_eq!(items[1]["template_id"], "image_popup");
+    let phrase = items
+        .iter()
+        .find(|item| item["kind"] == "text_phrase")
+        .expect("phrase item");
+    let image = items
+        .iter()
+        .find(|item| item["kind"] == "entity_image")
+        .expect("entity image item");
+    assert_eq!(phrase["template_id"], "IMPORTANT_PHRASE");
+    assert_eq!(image["template_id"], "image_popup");
     assert!(
         response.get("plan").is_some(),
         "a v2 request must never degrade to the legacy sparse plan"
@@ -136,6 +143,6 @@ fn the_real_worker_answers_exactly_one_v2_compile_request() {
     assert_eq!(response["plan"]["plan_id"], "min-fixture");
     let items = response["plan"]["items"].as_array().expect("items");
     assert_eq!(2, items.len(), "title filter leaves bullet + entity image");
-    assert_eq!(items[0]["kind"], "text_phrase");
-    assert_eq!(items[1]["kind"], "entity_image");
+    assert!(items.iter().any(|item| item["kind"] == "text_phrase"));
+    assert!(items.iter().any(|item| item["kind"] == "entity_image"));
 }

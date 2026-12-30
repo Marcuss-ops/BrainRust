@@ -340,8 +340,10 @@ pub(crate) fn extract_bounded_with_tokens(
                     if place.is_some() {
                         confidence_basis.push("place".to_string());
                     }
+                    let occurrence_id = format!("ev_{scene_index:04}_{trigger_start:08}");
                     frames.push(EventFrame {
-                        id: format!("ev_{scene_index:04}_{trigger_start:08}"),
+                        id: occurrence_id.clone(),
+                        occurrence_ids: vec![occurrence_id],
                         event_type: event_type.clone(),
                         trigger: trigger_surface.to_string(),
                         trigger_start_byte: trigger_start,

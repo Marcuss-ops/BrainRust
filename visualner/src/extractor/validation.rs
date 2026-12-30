@@ -152,6 +152,7 @@ pub(crate) fn validate_evidence(
         && c.text.split_whitespace().count() == 1
         && !has_structural_name_case(&c.text)
         && !is_exact_gazetteer_name(&c.text, language)
+        && !curated_given_name
         && !tokens
             .iter()
             .find(|token| token.start == c.start)

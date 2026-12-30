@@ -394,14 +394,14 @@ pub(super) fn measure_coverage(
     let empty = |(start_us, end_us): (i64, i64)| end_us.saturating_sub(start_us) > 0;
     let mut gaps: Vec<CoverageGapV2> =
         uncovered_intervals(&covered, coverage_start_us, plan_end_us)
-        .into_iter()
-        .filter(|gap| empty(*gap))
-        .map(|(start_us, end_us)| CoverageGapV2 {
-            start_us,
-            end_us,
-            duration_us: end_us - start_us,
-        })
-        .collect();
+            .into_iter()
+            .filter(|gap| empty(*gap))
+            .map(|(start_us, end_us)| CoverageGapV2 {
+                start_us,
+                end_us,
+                duration_us: end_us - start_us,
+            })
+            .collect();
     gaps.sort_by(|left, right| {
         right
             .duration_us

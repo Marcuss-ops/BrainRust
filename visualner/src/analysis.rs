@@ -232,6 +232,7 @@ fn analyze_with_context_mode(
         source_text,
         &options.language,
         &numeric_facts,
+        &temporal_facts,
         &sentences,
         &entities,
     );
@@ -285,16 +286,24 @@ fn numeric_facts(
         // redundant overlays such as "16" beside "December 16, 2026", or
         // "50" from the stage name "50 Cent".
         .filter(|span| {
-            !temporal_facts
-                .iter()
-                .any(|fact| span.start >= fact.start_byte && span.end <= fact.end_byte)
-                && !entities.iter().any(|entity| {
-                    matches!(
-                        entity.r#type.as_str(),
-                        "PERSON" | "ORG" | "PRODUCT" | "WORK" | "EVENT"
-                    ) && span.start >= entity.start
-                        && span.end <= entity.end
-                })
+            !temporal_facts.iter().any(|fact| {
+                span.start >= fact.start_byte
+                    && span.end <= fact.end_byte
+                    && !temporal_numeric_series_candidate(
+                        source_text,
+                        language,
+                        span.start,
+                        span.end,
+                        fact,
+                        temporal_facts,
+                    )
+            }) && !entities.iter().any(|entity| {
+                matches!(
+                    entity.r#type.as_str(),
+                    "PERSON" | "ORG" | "PRODUCT" | "WORK" | "EVENT"
+                ) && span.start >= entity.start
+                    && span.end <= entity.end
+            })
         })
         .filter_map(|span| {
             let surface = source_text.get(span.start..span.end)?;
@@ -371,6 +380,103 @@ fn numeric_facts(
     let mut out = merge_mixed_scales(source_text, language, out);
     out.sort_by_key(|fact| (fact.start_byte, fact.end_byte));
     out
+}
+
+fn temporal_numeric_series_candidate(
+    source: &str,
+    language: &str,
+    start: usize,
+    end: usize,
+    owner: &TemporalFact,
+    temporal_facts: &[TemporalFact],
+) -> bool {
+    let Some(surface) = source.get(start..end) else {
+        return false;
+    };
+    if !surface.chars().all(|character| character.is_ascii_digit()) {
+        return false;
+    }
+    if let Some((_, number)) = month_numeric_surface(owner) {
+        let same_month =
+            start == owner.end_byte.saturating_sub(number.len()) && end == owner.end_byte;
+        if same_month {
+            let sentence = semantic_core::sentences::split_sentences(source, language, None)
+                .into_iter()
+                .find(|sentence| sentence.start_byte <= start && end <= sentence.end_byte);
+            let distinct_months: std::collections::BTreeSet<String> = temporal_facts
+                .iter()
+                .filter(|fact| {
+                    sentence.as_ref().is_some_and(|sentence| {
+                        sentence.start_byte <= fact.start_byte && fact.end_byte <= sentence.end_byte
+                    })
+                })
+                .filter_map(month_numeric_surface)
+                .map(|(month, _)| month.to_lowercase())
+                .collect();
+            return distinct_months.len() >= 3;
+        }
+    }
+    if owner.start_byte != start || owner.end_byte != end {
+        return false;
+    }
+    let Ok(year_like_value) = surface.parse::<u32>() else {
+        return false;
+    };
+    let words = semantic_core::discourse::word_spans(source.get(..start).unwrap_or_default());
+    let previous = words
+        .last()
+        .map(|word| word.lowered.as_str())
+        .unwrap_or_default();
+    let previous_previous = words
+        .iter()
+        .rev()
+        .nth(1)
+        .map(|word| word.lowered.as_str())
+        .unwrap_or_default();
+    let cues = semantic_core::chart_cues::global();
+    let year_preposition = |word: &str| {
+        cues.year_context_cues
+            .iter()
+            .any(|cue| cue.eq_ignore_ascii_case(word))
+            && !cues
+                .year_suffix_cues
+                .iter()
+                .any(|cue| cue.eq_ignore_ascii_case(word))
+    };
+    let direct_year_marker = year_preposition(previous)
+        || (cues
+            .year_suffix_cues
+            .iter()
+            .any(|cue| cue.eq_ignore_ascii_case(previous))
+            && year_preposition(previous_previous));
+    let suffix = source.get(end..).unwrap_or_default().trim_start();
+    if (direct_year_marker || suffix.starts_with('\'') || suffix.starts_with('’'))
+        && semantic_core::chart_cues::year_context(source, start, end, year_like_value)
+    {
+        return false;
+    }
+    let has_year_anchor = temporal_facts.iter().any(|anchor| {
+        anchor.start_byte != start
+            && anchor.end_byte <= start
+            && start.saturating_sub(anchor.end_byte) <= 32
+            && anchor
+                .normalized
+                .as_deref()
+                .is_some_and(is_modern_calendar_year)
+    });
+    let has_named_subject = words.last().is_some_and(|word| {
+        start.saturating_sub(word.end) <= 2
+            && source[word.start..word.end]
+                .chars()
+                .next()
+                .is_some_and(char::is_uppercase)
+            && source[word.start..word.end]
+                .chars()
+                .filter(|character| character.is_alphabetic())
+                .count()
+                >= 2
+    });
+    has_year_anchor || has_named_subject || near_ordered_series_cue(source, start, end)
 }
 
 /// "3 milioni e mezzo" is one quantity. The digit scanner emits `3` and the
@@ -610,10 +716,11 @@ fn chart_points(
     source_text: &str,
     language: &str,
     numeric_facts: &[NumericFact],
+    temporal_facts: &[TemporalFact],
     sentences: &[SentenceSpan],
     entities: &[VisualEntity],
 ) -> Vec<ChartPoint> {
-    numeric_facts
+    let mut points: Vec<ChartPoint> = numeric_facts
         .iter()
         // A spelled NUMBER ("sedici anni", "cinque consulenze") is a grounded
         // fact but not a chart point: without a written unit or digit the
@@ -647,7 +754,221 @@ fn chart_points(
                 entity,
             })
         })
-        .collect()
+        .collect();
+
+    // Month-plus-number clauses can be parsed as full dates even when they
+    // form a monthly metric sequence ("January 100, February 200, March 350").
+    // Recover only the numeric tail when at least three distinct month facts
+    // occur in the same sentence; their source spans remain exact.
+    let monthly_numeric_dates: Vec<_> = temporal_facts
+        .iter()
+        .filter_map(|date| {
+            let sentence_index = sentence_index_of(sentences, date.start_byte)?;
+            let (month, number) = month_numeric_surface(date)?;
+            Some((date, sentence_index, month, number))
+        })
+        .collect();
+    for (date, sentence_index, _month, number) in &monthly_numeric_dates {
+        let month_count = monthly_numeric_dates
+            .iter()
+            .filter(|(_, candidate_sentence, _, _)| candidate_sentence == sentence_index)
+            .count();
+        if month_count < 3 {
+            continue;
+        }
+        let Some(value) = semantic_core::numbers::parse_scaled_value(number, language) else {
+            continue;
+        };
+        let sentence = sentences[*sentence_index];
+        let start = date.end_byte.saturating_sub(number.len());
+        if points
+            .iter()
+            .any(|point| point.start == start && point.end == date.end_byte)
+        {
+            continue;
+        }
+        points.push(ChartPoint {
+            text: number.to_string(),
+            kind: NumericKind::Number.as_wire().to_string(),
+            value,
+            label: source_text[sentence.start_byte..sentence.end_byte].to_string(),
+            sentence_index: *sentence_index,
+            start,
+            end: date.end_byte,
+            entity: None,
+        });
+    }
+
+    // A four-digit quantity may also be parsed as a year (notably 1200 or
+    // 1800). Keep the DATE fact authoritative for timelines, but expose the
+    // same grounded span as a chart point when neighboring facts establish a
+    // numeric series: either it follows an explicit year anchor in a sentence
+    // that already has numeric observations, or a named subject directly
+    // precedes it in a multi-subject comparison. This projects existing date,
+    // number and entity spans; it does not scan or invent a new value.
+    for date in temporal_facts {
+        if date.derived
+            || date.surface.is_empty()
+            || !date
+                .surface
+                .chars()
+                .all(|character| character.is_ascii_digit())
+            || !date
+                .normalized
+                .as_deref()
+                .is_some_and(|normalized| normalized.len() == 4)
+            || points
+                .iter()
+                .any(|point| point.start == date.start_byte && point.end == date.end_byte)
+        {
+            continue;
+        }
+        let Some(value) = semantic_core::numbers::parse_scaled_value(&date.surface, language)
+        else {
+            continue;
+        };
+        let Ok(year_like_value) = date.surface.parse::<u32>() else {
+            continue;
+        };
+        let prefix = source_text.get(..date.start_byte).unwrap_or_default();
+        let words = semantic_core::discourse::word_spans(prefix);
+        let previous = words
+            .last()
+            .map(|word| word.lowered.as_str())
+            .unwrap_or_default();
+        let previous_previous = words
+            .iter()
+            .rev()
+            .nth(1)
+            .map(|word| word.lowered.as_str())
+            .unwrap_or_default();
+        let cues = semantic_core::chart_cues::global();
+        let year_preposition = |word: &str| {
+            cues.year_context_cues
+                .iter()
+                .any(|cue| cue.eq_ignore_ascii_case(word))
+                && !cues
+                    .year_suffix_cues
+                    .iter()
+                    .any(|cue| cue.eq_ignore_ascii_case(word))
+        };
+        let preceding_year_noun = cues
+            .year_suffix_cues
+            .iter()
+            .any(|cue| cue.eq_ignore_ascii_case(previous))
+            && year_preposition(previous_previous);
+        let direct_year_preposition = year_preposition(previous) || preceding_year_noun;
+        let suffix = source_text
+            .get(date.end_byte..)
+            .unwrap_or_default()
+            .trim_start();
+        let attached_year_suffix = suffix.starts_with('\'') || suffix.starts_with('’');
+        if (direct_year_preposition || attached_year_suffix)
+            && semantic_core::chart_cues::year_context(
+                source_text,
+                date.start_byte,
+                date.end_byte,
+                year_like_value,
+            )
+        {
+            continue;
+        }
+        let Some(sentence_index) = sentence_index_of(sentences, date.start_byte) else {
+            continue;
+        };
+        let sentence = sentences[sentence_index];
+        if numeric_facts.is_empty() {
+            continue;
+        }
+        let has_year_anchor = temporal_facts.iter().any(|anchor| {
+            anchor.start_byte != date.start_byte
+                && anchor.start_byte >= sentence.start_byte
+                && anchor.end_byte <= sentence.end_byte
+                && anchor
+                    .normalized
+                    .as_deref()
+                    .is_some_and(is_modern_calendar_year)
+                && anchor.end_byte <= date.start_byte
+                && date.start_byte.saturating_sub(anchor.end_byte) <= 32
+        });
+        let has_subject = entities.iter().any(|entity| {
+            entity.start >= sentence.start_byte
+                && entity.end <= date.start_byte
+                && date.start_byte.saturating_sub(entity.end) <= 24
+                && semantic_core::entity_capabilities::entity_capabilities(&entity.r#type)
+                    .co_mention_subject
+        }) || {
+            let sentence_text = &source_text[sentence.start_byte..sentence.end_byte];
+            let relative_start = date.start_byte.saturating_sub(sentence.start_byte);
+            semantic_core::discourse::word_spans(sentence_text)
+                .into_iter()
+                .filter(|word| word.end <= relative_start)
+                .max_by_key(|word| word.end)
+                .is_some_and(|word| {
+                    relative_start.saturating_sub(word.end) <= 2
+                        && sentence_text[word.start..word.end]
+                            .chars()
+                            .next()
+                            .is_some_and(char::is_uppercase)
+                        && sentence_text[word.start..word.end]
+                            .chars()
+                            .filter(|character| character.is_alphabetic())
+                            .count()
+                            >= 2
+                })
+        };
+        if !has_year_anchor
+            && !has_subject
+            && !near_ordered_series_cue(source_text, date.start_byte, date.end_byte)
+        {
+            continue;
+        }
+        let entity = entities
+            .iter()
+            .position(|entity| entity.start == date.start_byte && entity.end == date.end_byte);
+        points.push(ChartPoint {
+            text: date.surface.clone(),
+            kind: NumericKind::Number.as_wire().to_string(),
+            value,
+            label: source_text[sentence.start_byte..sentence.end_byte].to_string(),
+            sentence_index,
+            start: date.start_byte,
+            end: date.end_byte,
+            entity,
+        });
+    }
+    points.sort_by_key(|point| point.start);
+    points
+}
+
+fn is_modern_calendar_year(normalized: &str) -> bool {
+    normalized
+        .parse::<u16>()
+        .is_ok_and(|year| (1900..=2099).contains(&year))
+}
+
+fn month_numeric_surface<'a>(date: &'a TemporalFact) -> Option<(&'a str, &'a str)> {
+    if !date
+        .normalized
+        .as_deref()
+        .is_some_and(|normalized| normalized.contains('-'))
+    {
+        return None;
+    }
+    let (month, number) = date.surface.rsplit_once(' ')?;
+    let month = month.trim();
+    let number = number.trim();
+    let month_name = month.to_lowercase();
+    if !semantic_core::lexicon::lexicon()
+        .month_typing_names
+        .iter()
+        .any(|candidate| candidate == &month_name)
+        || number.is_empty()
+        || !number.chars().all(|character| character.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((month, number))
 }
 
 /// A spelled value (`millecinquecento`, `zero`) is not a measurement by

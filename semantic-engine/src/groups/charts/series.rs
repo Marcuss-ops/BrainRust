@@ -341,7 +341,10 @@ pub(super) fn series_subject(
         }
     }
     match subjects.len() {
-        0 => syntactic_subject(bullet, tokens, language),
+        0 => match syntactic_subject(bullet, tokens, language) {
+            SeriesSubject::Unnamed => named_subject_from_surface(&bullet.text),
+            subject => subject,
+        },
         1 => {
             let id = subjects.remove(0);
             // A coordinated second name ("Rick Ross ed Eminem") may fall
@@ -352,6 +355,49 @@ pub(super) fn series_subject(
                 _ => SeriesSubject::One(id),
             }
         }
+        _ => SeriesSubject::Ambiguous,
+    }
+}
+
+/// Fallback when the optional UDPipe model did not produce named-token tags.
+/// It uses only capitalized source words and shared discourse stopwords; names
+/// separated by sentence-initial year cues still resolve to the same subject.
+fn named_subject_from_surface(text: &str) -> SeriesSubject {
+    let stopwords = &semantic_core::chart_cues::global().subject_stopwords;
+    let temporal_cues = &semantic_core::chart_cues::global().year_context_cues;
+    let mut groups: Vec<Vec<String>> = Vec::new();
+    let mut previous_was_name = false;
+    for word in semantic_core::discourse::word_spans(text) {
+        let surface = text.get(word.start..word.end).unwrap_or_default();
+        let is_name = surface.chars().next().is_some_and(char::is_uppercase)
+            && surface
+                .chars()
+                .filter(|character| character.is_alphabetic())
+                .count()
+                >= 2
+            && !["l'", "l’", "d'", "d’", "n'", "n’"]
+                .iter()
+                .any(|article| word.lowered.starts_with(article))
+            && !stopwords.iter().any(|stopword| stopword == &word.lowered)
+            && !temporal_cues
+                .iter()
+                .any(|cue| cue.eq_ignore_ascii_case(&word.lowered));
+        if !is_name {
+            previous_was_name = false;
+            continue;
+        }
+        if previous_was_name {
+            if let Some(group) = groups.last_mut() {
+                group.push(word.lowered);
+            }
+        } else {
+            groups.push(vec![word.lowered]);
+        }
+        previous_was_name = true;
+    }
+    match groups.len() {
+        0 => SeriesSubject::Unnamed,
+        1 => SeriesSubject::One(format!("surface:{}", groups.remove(0).join(" "))),
         _ => SeriesSubject::Ambiguous,
     }
 }

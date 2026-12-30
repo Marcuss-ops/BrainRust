@@ -2,9 +2,10 @@
 
 use semantic_core::EventFrame;
 
-/// Reconciles repeated, asserted event mentions across scenes. A shared
-/// participant is required, as is an exact shared date or place; conflicting
-/// explicit dates prevent a merge.
+/// Reconciles repeated, asserted event mentions across scenes. Place and a
+/// shared participant alone are NOT enough: two distinct events can happen in
+/// the same city. A merge needs an exact shared date, or an identical trigger
+/// repeated in the same place with no dates, and it preserves occurrence ids.
 pub(crate) fn merge_cross_scene(
     frames: Vec<EventFrame>,
     threads: &[semantic_core::EntityThread],
@@ -17,7 +18,11 @@ pub(crate) fn merge_cross_scene(
                 && frame.status == "asserted"
                 && shares_threaded_participant(existing, &frame, threads)
                 && compatible_dates(existing, &frame)
-                && (same_date(existing, &frame) || same_place(existing, &frame))
+                && (same_date(existing, &frame)
+                    || (same_place(existing, &frame)
+                        && same_trigger(existing, &frame)
+                        && date(existing).is_none()
+                        && date(&frame).is_none()))
         });
         if let Some(index) = match_index {
             let existing = &mut merged[index];
@@ -30,6 +35,16 @@ pub(crate) fn merge_cross_scene(
             existing.source_fact_ids.append(&mut frame.source_fact_ids);
             existing.source_fact_ids.sort();
             existing.source_fact_ids.dedup();
+            if existing.occurrence_ids.is_empty() {
+                existing.occurrence_ids.push(existing.id.clone());
+            }
+            for occurrence in frame.occurrence_ids.drain(..) {
+                if !existing.occurrence_ids.contains(&occurrence) {
+                    existing.occurrence_ids.push(occurrence);
+                }
+            }
+            existing.occurrence_ids.sort();
+            existing.occurrence_ids.dedup();
             for basis in frame.confidence_basis {
                 if !existing.confidence_basis.contains(&basis) {
                     existing.confidence_basis.push(basis);
@@ -79,4 +94,8 @@ fn same_date(left: &EventFrame, right: &EventFrame) -> bool {
 
 fn same_place(left: &EventFrame, right: &EventFrame) -> bool {
     matches!((&left.place_id, &right.place_id), (Some(a), Some(b)) if a == b)
+}
+
+fn same_trigger(left: &EventFrame, right: &EventFrame) -> bool {
+    left.trigger.eq_ignore_ascii_case(right.trigger.trim())
 }
