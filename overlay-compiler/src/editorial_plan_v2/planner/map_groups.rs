@@ -41,7 +41,7 @@ pub(crate) const MAP_PRESENTATION_CEILING_US: i64 = 20_000_000;
 /// after the camera settles. These are the presentation policy the Go
 /// materializer used to apply after sealing; the resolver now owns them so the
 /// readable floor has a single editor.
-pub(crate) const MAP_CAMERA_DURATION_US: i64 = 8_000_000;
+pub(crate) const MAP_CAMERA_DURATION_US: i64 = 15_000_000;
 pub(crate) const MAP_CAMERA_LEAD_US: i64 = 2_000_000;
 pub(crate) const MAP_PIN_READ_DURATION_US: i64 = 1_000_000;
 
@@ -557,6 +557,61 @@ mod tests {
                 .len()
         );
         assert_eq!(2, out[0].params.as_ref().unwrap()["map_group"]["count"]);
+    }
+
+    #[test]
+    fn grouped_maps_spend_the_run_budget_after_nearby_places_merge() {
+        // Four scenes contain nearby city/country candidates and six contain
+        // one place. Grouping yields ten visual maps from fourteen raw places.
+        // The caller's budget is ten rendered overlays, so every scene must
+        // survive admission; spending ten slots before grouping loses the
+        // final three scenes.
+        let mut request = super::super::tests::request();
+        let budgets = request.budgets.as_mut().expect("budgets");
+        budgets.map_overlays = 10;
+        budgets.max_per_scene = 2;
+        let presentation = &mut request.canvas.map_presentation;
+        presentation.group_nearby_places = true;
+        presentation.max_pins_per_group = 2;
+        let validated = super::super::ValidatedRequest::new(&request).expect("valid request");
+
+        let mut candidates = Vec::new();
+        for scene_index in 0..10 {
+            let scene = format!("scene-{scene_index:02}");
+            candidates.push(map_item(
+                &format!("place-{scene_index:02}-a"),
+                &format!("ent-{scene_index:02}-a"),
+                &scene,
+                0,
+                3_000_000,
+            ));
+            if scene_index < 4 {
+                candidates.push(map_item(
+                    &format!("place-{scene_index:02}-b"),
+                    &format!("ent-{scene_index:02}-b"),
+                    &scene,
+                    3_200_000,
+                    3_000_000,
+                ));
+            }
+        }
+
+        let grouped = group_map_items(candidates, &validated);
+        assert_eq!(
+            10,
+            grouped.len(),
+            "four nearby pairs should become four maps"
+        );
+        let intake = super::super::admission::new_intake(&validated, &grouped);
+        let mut decisions = Vec::new();
+        let (admitted, _, _) =
+            super::super::admission::admit(&validated, grouped, intake, &mut decisions);
+        assert_eq!(
+            10,
+            admitted.len(),
+            "the budget is for rendered map overlays"
+        );
+        assert!(admitted.iter().any(|item| item.scene_id == "scene-09"));
     }
 
     #[test]

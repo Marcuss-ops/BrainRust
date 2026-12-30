@@ -74,6 +74,20 @@ fn admission_order(candidates: &[PlanItemV2]) -> Vec<usize> {
         let right_is_phrase = right_item.kind == "text_phrase";
         admission_rank(left_item)
             .cmp(&admission_rank(right_item))
+            // A city scene can contain both its city and the country used as
+            // disambiguating context. If the scene has one overlay slot, the
+            // more specific place must win even when extraction listed the
+            // country first (otherwise a London scene can show the UK).
+            .then_with(|| {
+                if is_map(left_item)
+                    && is_map(right_item)
+                    && left_item.scene_id == right_item.scene_id
+                {
+                    map_scope_rank(left_item).cmp(&map_scope_rank(right_item))
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
             // Keep all phrase candidates in one contiguous ordering class.
             // Comparing priority only when BOTH items are phrases, then falling
             // back to request order for mixed pairs, is non-transitive (A < B,
@@ -91,6 +105,24 @@ fn admission_order(candidates: &[PlanItemV2]) -> Vec<usize> {
             .then_with(|| left.cmp(right))
     });
     order
+}
+
+fn map_scope_rank(item: &PlanItemV2) -> u8 {
+    let scope = item
+        .map
+        .as_ref()
+        .and_then(serde_json::Value::as_object)
+        .and_then(|map| map.get("scope"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    match scope.as_str() {
+        "city" | "municipality" | "locality" => 0,
+        "region" | "state" | "province" => 1,
+        "country" => 2,
+        _ => 3,
+    }
 }
 
 /// Admits every candidate exactly once. The selection walks the candidates in
@@ -1024,6 +1056,23 @@ mod tests {
             },
         ];
         assert_eq!(vec![1, 0], admission_order(&candidates));
+    }
+
+    #[test]
+    fn city_map_wins_over_country_context_in_one_scene_slot() {
+        let country = PlanItemV2 {
+            kind: "map".to_string(),
+            scene_id: "city-london".to_string(),
+            map: Some(json!({"scope": "country", "label": "Regno Unito"})),
+            ..Default::default()
+        };
+        let city = PlanItemV2 {
+            kind: "map".to_string(),
+            scene_id: "city-london".to_string(),
+            map: Some(json!({"scope": "city", "label": "Londra"})),
+            ..Default::default()
+        };
+        assert_eq!(vec![1, 0], admission_order(&[country, city]));
     }
 
     #[test]
