@@ -255,7 +255,7 @@ pub(super) fn project_scene(input: SceneProjection<'_>) -> SceneAnnotationsV2 {
             let Some(geo) = entity.geo.as_ref() else {
                 continue;
             };
-            if !is_place_entity_type(&entity.entity_type)
+            if !is_geographic_place(&entity.entity_type, &entity.canonical_name, language)
                 || !entity.plate_covered
                 || find_span(&scene.text, &entity.canonical_name).is_none()
             {
@@ -309,6 +309,11 @@ pub(super) fn project_entity(
         source_numeric_values,
     } = input;
     let kind = entity_kind(&entity.entity_type);
+    if kind == "location"
+        && semantic_core::entity_type_terms::is_media_outlet(&entity.canonical_name, language)
+    {
+        return;
+    }
     let score = if entity.confidence > 0.0 {
         entity.confidence
     } else {
@@ -328,7 +333,7 @@ pub(super) fn project_entity(
         }
         return;
     }
-    let Some(occurrence) = occurrence_for(timeline, scene, entity) else {
+    let Some(occurrence) = occurrence_for(timeline, scene, entity, language) else {
         return;
     };
     match kind.as_str() {
@@ -433,10 +438,16 @@ pub(super) fn project_entity(
     }
 }
 
+fn is_geographic_place(entity_type: &str, name: &str, language: &str) -> bool {
+    is_place_entity_type(entity_type)
+        && !semantic_core::entity_type_terms::is_media_outlet(name, language)
+}
+
 pub(super) fn occurrence_for<'a>(
     timeline: Option<&'a EntityTimelineV2>,
     scene: &SceneV2,
     entity: &RawEntityV2,
+    language: &str,
 ) -> Option<&'a crate::editorial_plan_v2::request::EntityOccurrenceV2> {
     let scene_timeline = timeline?
         .scenes
@@ -451,12 +462,13 @@ pub(super) fn occurrence_for<'a>(
             return Some(found);
         }
     }
-    if !is_place_entity_type(&entity.entity_type) {
+    if !is_geographic_place(&entity.entity_type, &entity.canonical_name, language) {
         return None;
     }
     let wanted = normalize_name(&entity.canonical_name);
     scene_timeline.entities.iter().find(|occurrence| {
-        is_place_entity_type(&occurrence.entity_type) && normalize_name(&occurrence.name) == wanted
+        is_geographic_place(&occurrence.entity_type, &occurrence.name, language)
+            && normalize_name(&occurrence.name) == wanted
     })
 }
 

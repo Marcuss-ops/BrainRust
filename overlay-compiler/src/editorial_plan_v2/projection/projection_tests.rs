@@ -448,3 +448,48 @@ fn unsupported_visual_recipe_and_non_object_payload_fail_closed() {
         .expect_err("non-object payload");
     assert!(error.to_string().contains("visual_payload"), "{error}");
 }
+
+fn request_with_media_outlet_misclassified_as_gpe(with_timing: bool) -> EditorialPlanV2Request {
+    let mut plan_request = request(json!({"maps": "on"}));
+    let scene = &mut plan_request.scenes[0];
+    scene.text = "Corriere della Sera pubblica un'intervista".to_string();
+    if !with_timing {
+        scene.voiceover = None;
+    }
+    let raw = scene.raw.as_mut().expect("raw scene");
+    let entity = &mut raw.primary_entities[0];
+    entity.entity_type = "GPE".to_string();
+    entity.canonical_name = "Corriere della Sera".to_string();
+    entity.stable_entity_id = "outlet-corriere".to_string();
+    entity.plate_covered = true;
+    entity.geo = Some(crate::editorial_plan_v2::request::RawGeoV2 {
+        latitude: 40.3535399,
+        longitude: 18.1747319,
+        scope: "city".to_string(),
+    });
+    if with_timing {
+        let timeline = plan_request.entity_timeline.as_mut().expect("entity timeline");
+        let occurrence = &mut timeline.scenes[0].entities[0];
+        occurrence.entity_id = "outlet-corriere".to_string();
+        occurrence.name = "Corriere della Sera".to_string();
+        occurrence.entity_type = "GPE".to_string();
+    }
+    plan_request
+}
+
+#[test]
+fn media_outlet_misclassified_as_gpe_never_projects_a_map() {
+    for with_timing in [false, true] {
+        let mut plan_request = request_with_media_outlet_misclassified_as_gpe(with_timing);
+        project_request(&mut plan_request);
+        let annotations = plan_request.scenes[0]
+            .annotations
+            .as_ref()
+            .expect("projected annotations");
+        assert!(
+            annotations.maps.is_empty(),
+            "media outlet must not become a map with_timing={with_timing}: {:?}",
+            annotations.maps
+        );
+    }
+}
