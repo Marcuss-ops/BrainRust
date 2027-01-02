@@ -2007,7 +2007,12 @@ fn metrics_overlapping_a_date_are_serialized_after_it_when_scene_has_room() {
 fn clip_start_transition_families_emit_clip_transition_items() {
     let mut request = request();
     request.canvas.light_leak_on_clip_start = true;
-    request.canvas.clip_transition_types = vec!["flash".to_string(), "dip_to_black".to_string()];
+    request.canvas.clip_transition_types = vec![
+        "flash".to_string(),
+        "dip_to_black".to_string(),
+        "whip_pan".to_string(),
+        "zoom_through".to_string(),
+    ];
     let scene_end_us = request.scenes[0].duration_us;
     let cut_us = scene_end_us / 2;
     let clip = |index: i64, asset: &str, start_us: i64| super::super::request::ClipV2 {
@@ -2036,7 +2041,10 @@ fn clip_start_transition_families_emit_clip_transition_items() {
             .and_then(|params| params.get("transition_type"))
             .and_then(|value| value.as_str())
             .unwrap_or("");
-        assert!(matches!(family, "flash" | "dip_to_black"));
+        assert!(matches!(
+            family,
+            "flash" | "dip_to_black" | "whip_pan" | "zoom_through"
+        ));
     }
     let mut repeat = request.clone();
     let compiled_repeat = compile_plan(&repeat).expect("plan");

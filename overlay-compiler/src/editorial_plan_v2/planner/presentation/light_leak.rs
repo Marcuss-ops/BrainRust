@@ -46,7 +46,12 @@ fn transition_family(seed: &str, clip: &ClipV2, families: &[String]) -> String {
     let candidates: Vec<String> = families
         .iter()
         .map(|family| family.trim().to_ascii_lowercase())
-        .filter(|family| matches!(family.as_str(), "light_leak" | "flash" | "dip_to_black"))
+        .filter(|family| {
+            matches!(
+                family.as_str(),
+                "light_leak" | "flash" | "dip_to_black" | "whip_pan" | "zoom_through"
+            )
+        })
         .collect();
     if candidates.is_empty() {
         return "light_leak".to_string();
@@ -59,8 +64,9 @@ fn transition_family(seed: &str, clip: &ClipV2, families: &[String]) -> String {
     candidates[(roll % candidates.len() as u64) as usize].clone()
 }
 
-/// Asset-less clip transition (flash or dip_to_black): the renderer lowers it
-/// to a full-canvas shape with an opacity peak over the sealed window.
+/// Asset-less clip transition (flash, dip_to_black, whip_pan or zoom_through):
+/// the renderer lowers it to shape layers with an opacity peak over the sealed
+/// window and, for whip_pan/zoom_through, native blur and motion.
 fn clip_transition_item(
     scene: &SceneV2,
     id: String,
